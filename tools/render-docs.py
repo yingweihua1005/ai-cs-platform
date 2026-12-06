@@ -85,6 +85,11 @@ CONTEXT_MEMORY_PARTS = [
     ("design-context-memory.md", "§4 上下文与记忆（详细方案：决策记录 / 分阶段实现 / E2E 矩阵）"),
 ]
 
+# 4.2 压缩收益守卫：独立方案（对 D1「SDK 已等价」判断的修正，待用户确认）
+COMPACTION_GUARD_PARTS = [
+    ("design-4.2-guard.md", "4.2 压缩收益守卫（接入点 / 三道守卫 / 多实例计数 / E2E 矩阵）"),
+]
+
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
 # 这样讲解内容不污染 spec.md 的契约结构，避免「四不像」。
 OVERVIEW_PARTS = [
@@ -660,6 +665,10 @@ def main():
          "R1 §4 上下文与记忆技术方案",
          "决策 D1~D4 · M1~M4 分阶段实施 · 多实例 E2E 矩阵",
          CONTEXT_MEMORY_PARTS),
+        ("R1-压缩收益守卫方案.html",
+         "R1 §4.2 压缩收益守卫技术方案",
+         "对 D1 的修正 · SDK 接入点 · 三道守卫 · 多实例熔断 · E2E 矩阵",
+         COMPACTION_GUARD_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",
