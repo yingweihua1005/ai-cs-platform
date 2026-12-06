@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 导读（第一章 · 商用级 Agent 最小闭环）</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">R1 导读（一页纸 / 能力地图 / 用户旅程 / 设计取舍 / 阅读路径）</a></li>
+<li class="lv2"><a href="#p1-a2">为什么有这一章</a></li>
+<li class="lv2"><a href="#p1-a3">能力地图：10 个 capability 怎么咬合</a></li>
+<li class="lv2"><a href="#p1-a4">一轮对话的用户旅程</a></li>
+<li class="lv2"><a href="#p1-a5">四个关键设计取舍</a></li>
+<li class="lv2"><a href="#p1-a6">怎么读这套文档</a></li>
+<li class="lv2"><a href="#p1-a7">术语速查</a></li>
+<li class="lv2"><a href="#p1-a8">还没定的事</a></li>
+<li><a href="#part2">提案（Why / What Changes / Impact / 非功能需求）</a></li>
+<li class="lv2"><a href="#p2-a2">Why</a></li>
+<li class="lv2"><a href="#p2-a3">What Changes</a></li>
+<li class="lv2"><a href="#p2-a4">Capabilities</a></li>
+<li class="lv3"><a href="#p2-a5">New Capabilities</a></li>
+<li class="lv3"><a href="#p2-a6">Modified Capabilities</a></li>
+<li class="lv2"><a href="#p2-a7">Impact</a></li>
+<li class="lv2"><a href="#p2-a8">非功能需求（商用线上标准）</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R1 导读（第一章 · 商用级 Agent 最小闭环）</h1>
+<p class="doc-meta">一页纸总览 · 能力地图 · 用户旅程 · 设计取舍 · 阅读路径</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">R1 导读（一页纸 / 能力地图 / 用户旅程 / 设计取舍 / 阅读路径）</div><div class="part-src">overview.md</div></div>
+<h1 id="p1-a1">R1 导读：商用级 Agent 最小闭环</h1>
+<blockquote>
+<p><strong>本文件是讲解性导读，不是规格。</strong> 规格的唯一事实源是 <code>specs/**/spec.md</code>；</p>
+<p>本文件不参与规格校验，但在 <code>openspec archive</code> 时随变更一起留档。</p>
+<p>HTML 由 <code>tools/render-docs.py</code> 从本文件与 <code>proposal.md</code> 生成，禁止手工编辑 HTML。</p>
+</blockquote>
+<h2 id="p1-a2">为什么有这一章</h2>
+<p>公司要的智能客服平台不是一次性 demo，而是按五次生产发布逐步演进的线上系统。R1 是第一次发布， 目标是交付一个<strong>能独立上线的最小闭环</strong>：用户提一个问题，系统经过完整守卫与上下文处理后， 由真实模型流式回答；必要时自主调用真实工具；全程可观测、可追溯、可在多实例下稳定运行。</p>
+<p>这一章刻意<strong>不做</strong> RAG（R2）、多智能体编排（R3）、Langfuse（R4）、金标集评测（R5）。 能力界面收窄，是为了把工程底座一次做对——后面四章都在这个底座上增量，不推翻重来。</p>
+<table>
+<thead>
+<tr><th></th><th>R1 的范围</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>交付</strong></td><td>租户登录、异步轮次、SSE 流式、主/小模型网关、短期+长期记忆、会话摘要、输入守卫、Function Calling + MCP、企微智能机器人长连接、traceId+诊断落库、多实例高可用高并发</td></tr>
+<tr><td><strong>不交付</strong></td><td>RAG 检索、多智能体编排、Langfuse 面板、评测金标集、Apollo 配置中心</td></tr>
+<tr><td><strong>完成定义</strong></td><td><code>tasks.md</code> 的 0~10 组全部完成，E2E 自测通过并输出测试报告，<code>openspec archive</code> 合入主规格</td></tr>
+<tr><td><strong>真实依赖</strong></td><td>主模型 <code>gpt-6-luna</code>、小模型 <code>agnes-2.5-flash</code>、MCP server 8081、MySQL、Redis、Kafka、企微机器人 BotID+Secret</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a3">能力地图：10 个 capability 怎么咬合</h2>
+<p>这 10 项不是 10 个并列功能，而是三层：</p>
+<ul><li><strong>入口与身份</strong> — <code>tenant-auth</code> 决定"你是谁、能看什么"；<code>wecom-channel</code> 把企微群里的 @ 提问变成同一套轮次提交。</li><li><strong>执行主干</strong> — <code>chat-turn</code> 管一轮的生命周期，<code>streaming-sse</code> 管怎么把过程推给客户端， <code>input-guard</code> 把住第一道门，<code>context-memory</code> 提供上下文，<code>model-gateway</code> 调模型， <code>tool-calling</code> 让模型能查真实业务数据。</li><li><strong>横切底座</strong> — <code>observability-baseline</code> 记录"这一轮到底怎么走的"； <code>multi-instance-ha</code> 不是第 10 个功能，而是<strong>约束前面所有功能</strong>的前提：任何跨请求状态必须共享存储， 任何单例资源必须选主，任何容量边界必须有界并背压。</li></ul>
+<h2 id="p1-a4">一轮对话的用户旅程</h2>
+<p>下面这张图把跨 capability 的主链路串起来。注意三个容易看错的地方：</p>
+<ol><li><strong>流式推送可能不在执行实例上</strong>——SSE 连接和执行线程天然可能落在不同 Pod，所以实时事件走 Redis Pub/Sub，不是进程内回调。</li><li><strong>企微长连接的持连接实例只有一个</strong>——但轮次执行经 Kafka 分发给任意实例，连接与执行解耦。</li><li><strong>终态顺序是硬约束</strong>——先落库、再落诊断、最后发 Kafka 事件，否则消费侧读不到证据。</li></ol>
+<div class="figure">
+<svg viewBox="0 0 680 410" xmlns="http://www.w3.org/2000/svg" width="100%" role="img" aria-label="R1 一轮对话主链路">
+  <defs>
+    <marker id="ovArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#185FA5" stroke="none"/>
+    </marker>
+  </defs>
+  <text x="24" y="20" font-family="sans-serif" font-size="15" font-weight="700" fill="#1f2329">R1 一轮对话主链路</text>
+
+  <text x="24" y="40" font-family="sans-serif" font-size="11" fill="#4a515b">请求线程 · 同步</text>
+  <rect x="24" y="48" width="176" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="112" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">用户提问</text>
+  <text x="112" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">HTTP / 企微 @机器人</text>
+  <rect x="232" y="48" width="196" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="330" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">鉴权 · 幂等 · 限流 · 租约</text>
+  <text x="330" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">tenant-auth / chat-turn</text>
+  <rect x="460" y="48" width="196" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="558" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">落轮次 + 首事件</text>
+  <text x="558" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">返回 turnId，异步执行</text>
+  <line fill="none" x1="200" y1="75" x2="232" y2="75" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+  <line fill="none" x1="428" y1="75" x2="460" y2="75" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+
+  <text x="24" y="142" font-family="sans-serif" font-size="11" fill="#4a515b">后台执行线程 · 异步</text>
+  <rect x="24" y="158" width="150" height="54" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
+  <text x="99" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#085041">诊断采集器</text>
+  <text x="99" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#0F6E56">traceId + 出向作用域</text>
+  <rect x="190" y="158" width="150" height="54" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
+  <text x="265" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#085041">输入守卫</text>
+  <text x="265" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#0F6E56">规则快筛 + 语义复核</text>
+  <rect x="356" y="158" width="150" height="54" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
+  <text x="431" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#085041">上下文构建</text>
+  <text x="431" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#0F6E56">短期 / 长期 / 摘要</text>
+  <rect x="522" y="158" width="134" height="54" rx="6" fill="#FAEEDA" stroke="#854F0B" stroke-width="1.5"/>
+  <text x="589" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#633C06">模型流式</text>
+  <text x="589" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#854F0B">MCP 工具循环</text>
+  <line fill="none" x1="174" y1="185" x2="190" y2="185" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+  <line fill="none" x1="340" y1="185" x2="356" y2="185" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+  <line fill="none" x1="506" y1="185" x2="522" y2="185" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+  <path d="M 558 102 V 130 H 99 V 158" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+
+  <text x="24" y="252" font-family="sans-serif" font-size="11" fill="#4a515b">终态与推送</text>
+  <rect x="24" y="268" width="190" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="119" y="290" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0C447C">终态收口</text>
+  <text x="119" y="308" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#185FA5">落库 → 诊断 → Kafka</text>
+  <rect x="240" y="268" width="190" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="335" y="290" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0C447C">实时推送</text>
+  <text x="335" y="308" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#185FA5">Redis Pub/Sub + SSE</text>
+  <rect x="456" y="268" width="200" height="54" rx="6" fill="#FAEEDA" stroke="#854F0B" stroke-width="1.5"/>
+  <text x="556" y="290" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#633C06">企微流式适配</text>
+  <text x="556" y="308" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#854F0B">全量累加 · 节流 · finish</text>
+  <line fill="none" x1="214" y1="295" x2="240" y2="295" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+  <line fill="none" x1="430" y1="295" x2="456" y2="295" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+  <path d="M 589 212 V 240 H 119 V 268" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow)"/>
+
+  <rect x="24" y="342" width="632" height="52" rx="6" fill="#F3E8FD" stroke="#6B21A8" stroke-width="1.5"/>
+  <text x="340" y="362" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#581C87">共享状态（任何跨实例一致的状态都在这里，不在 JVM 内存）</text>
+  <text x="340" y="381" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#6B21A8">MySQL：轮次/事件/诊断/记忆/账号　·　Redis：限流/租约/凭证/Pub-Sub/渠道映射　·　Kafka：终态事件/轮次分发/流式回传</text>
+</svg>
+</div>
+<h2 id="p1-a5">四个关键设计取舍</h2>
+<p><strong>1. 为什么提交和回答分开？</strong> <code>POST /api/turns</code> 立即返回 turnId，真正的模型执行丢进有界线程池。这样 HTTP 连接不会被长推理占住， 流式过程通过 SSE 单独订阅。代价是链路变长，所以必须有事件持久化和断线续读——这正是 <code>turn_event</code> 表存在的原因。</p>
+<p><strong>2. 为什么不用数据库轮询推 SSE？</strong> 300ms 级轮询在 N 个并发订阅下会产生约 N×3.3 QPS 的查询放大。实时走 Redis Pub/Sub， 数据库只在断线续读时低频兜底，查询量与订阅数解耦。这是高并发硬要求，不是性能优化选项。</p>
+<p><strong>3. 为什么企微渠道要选主 + 解耦？</strong> 官方规定同一机器人同时只能有一条有效长连接，多 Pod 各自建连会互相踢抢。所以用 Redis 租约选主。 但持连接实例是单点，若它一挂就把执行也绑死，整个渠道就废了——因此入站经 Kafka 分发给任意实例执行， 流式结果再回传给持连接实例推送。</p>
+<p><strong>4. 为什么区分 fail-fast 和 fail-closed？</strong> MCP、企微连接不可达必须 <strong>fail-fast</strong>（启动即报错），静默降级会让模型编造结果或用户消息黑洞； Redis / MySQL 不可达必须 <strong>fail-closed</strong>（拒绝提交并摘流量），因为限流、租约、幂等都依赖它们，绕过就状态失控； Kafka / Pub-Sub 不可达可以<strong>降级继续</strong>，因为终态事实源是数据库，MQ 只是通知通道。</p>
+<h2 id="p1-a6">怎么读这套文档</h2>
+<p>建议按这个顺序，不要从规格开始：</p>
+<ol><li><strong>本文（导读）</strong> — 先建立整体心智模型。</li><li><strong><code>proposal.md</code></strong> — 看 Why、改动范围、影响面、非功能需求。</li><li><strong><code>specs/</code></strong> — 按依赖顺序读：<code>tenant-auth</code> → <code>chat-turn</code> → <code>streaming-sse</code> → <code>model-gateway</code> → <code>context-memory</code> → <code>input-guard</code> → <code>tool-calling</code> → <code>wecom-channel</code> → <code>observability-baseline</code> → <code>multi-instance-ha</code>。重点看每条 Requirement 下的 Given/When/Then 场景。</li><li><strong><code>design.md</code></strong> — 看具体怎么实现、表结构、多实例语义、降级矩阵、风险。</li><li><strong><code>tasks.md</code></strong> — 看可执行任务与验收追溯关系。</li><li><strong><code>docs/R1-测试报告.md</code></strong> — 实现完成后才生成，逐项标注"已端到端验证 / 仅验证局部 / 未验证"。</li></ol>
+<h2 id="p1-a7">术语速查</h2>
+<table>
+<thead>
+<tr><th>术语</th><th>含义</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Capability</code></td><td>OpenSpec 的能力分组，一个 capability 对应一份规格文件</td></tr>
+<tr><td><code>Requirement</code></td><td>一条规范性要求，正文用 SHALL / MUST 表达强制程度</td></tr>
+<tr><td><code>Scenario</code></td><td>一条 Given/When/Then 验收场景，每条 Requirement 至少一条</td></tr>
+<tr><td><code>AT-*</code></td><td>验收场景编号，用于把需求追溯到可执行测试</td></tr>
+<tr><td><strong>fail-fast</strong></td><td>关键依赖缺失时启动即失败，不静默降级成"可用"假象</td></tr>
+<tr><td><strong>fail-closed</strong></td><td>共享存储故障时拒绝服务而非放行，避免状态失控</td></tr>
+<tr><td><strong>墙钟并集</strong></td><td>并行节点耗时按区间并集统计，避免累加值误导"哪一段慢"</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a8">还没定的事</h2>
+<p><code>design.md</code> §9 的容量绝对值（集群并发轮次数、提交吞吐、首字与完整轮次 P95、可用性目标、 单实例并发基线）需要拍板后才能做压测验收。规格与验收方式已按"有界容量 + 明确背压 + 压测验收"写好， 不依赖具体数值就能执行；但测试报告的通过阈值需要这些数字。</p>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">提案（Why / What Changes / Impact / 非功能需求）</div><div class="part-src">proposal.md</div></div>
+<h1 id="p2-a1">Proposal: R1 商用级 Agent 最小闭环</h1>
+<blockquote>
+<p>状态：<strong>需求文档，待确认</strong>。确认前不进入实现阶段。</p>
+<p>本文件 + <code>specs/</code> 下的增量规格共同构成第一章《需求文档》；<code>design.md</code> + <code>tasks.md</code> 构成《技术实现方案》。</p>
+</blockquote>
+<h2 id="p2-a2">Why</h2>
+<p>公司需要一个可独立上线、可演进的智能客服 Agent 平台。第一章要交付的不是骨架或演示，而是 <strong>一次完整生产发布</strong>：真实模型驱动的「提问 → 回复」闭环，具备租户隔离、流式输出、上下文记忆、 输入守卫、真实工具调用、企业微信接入，以及线上运行必需的可观测、幂等、限流与降级能力。 后续 R2~R5（RAG / 多智能体 / Langfuse / 评测）在此之上增量发布，不推翻本层。</p>
+<h2 id="p2-a3">What Changes</h2>
+<ul><li>新建独立 Maven 工程 <code>ai-cs-platform</code>，包根 <code>com.ai</code>，服务端口 <strong>7070</strong>，独立数据库与 Redis 键空间， 不影响现有 8080 / 8083 及其中间件。</li><li>建立租户 + 账号登录体系：所有业务数据带 <code>tenant_id</code>，账号密码 BCrypt，会话凭证 Redis 共享。</li><li>建立一轮对话的完整执行链路：幂等提交 → 限流 → 会话租约 → 异步执行 → SSE 事件流 → 终态收口。</li><li>接入两个<strong>真实</strong>模型：主模型 <code>gpt-6-luna</code>（对话主链路），小模型 <code>agnes-2.5-flash</code> @ <code>https://aigw.hnygtx.com/v1</code>（守卫语义复核、摘要、记忆蒸馏等旁路）。</li><li>实现短期记忆（多轮上下文 + token 预算压缩）、长期记忆（跨会话偏好召回）、会话摘要（会话关闭异步蒸馏）。</li><li>实现输入守卫：敏感词/注入规则的确定性快筛 + 小模型语义二级复核（只收紧不放松）。</li><li>实现工具调用：Function Calling 与真实 MCP server（8081，工具 <code>get_order</code> / <code>get_ticket</code> / <code>sum_amounts</code>）， 工具名/schema 以 MCP <code>tools/list</code> 为唯一事实源。</li><li>实现 HTTP + SSE 接入，并接入企业微信智能机器人渠道（<strong>长连接模式</strong>：主动 WebSocket 订阅、 分布式选主保单连接、增量转全量节流推送、终态强制收口、用户反馈事件落库）。</li><li>建立 R1 可观测基线：<code>traceId</code>、结构化日志、Micrometer 指标、轮次诊断落库（脱敏）。 本发布<strong>不引入 Langfuse</strong>（R4 范围），但埋好 OTel 语义约定与 traceId。</li><li>提供 Docker Compose 编排（只编排本应用，外部引用既有 MySQL/Redis/Kafka/ES）。</li><li>建立 E2E 自测与测试报告流程，含<strong>多实例 E2E、容量压测与故障注入</strong>。</li></ul>
+<h2 id="p2-a4">Capabilities</h2>
+<h3 id="p2-a5">New Capabilities</h3>
+<ul><li><code>tenant-auth</code>: 租户隔离、账号登录、会话凭证与鉴权</li><li><code>chat-turn</code>: 一轮对话的提交、幂等、限流、租约、异步执行与终态收口</li><li><code>streaming-sse</code>: HTTP + SSE 流式回复、断线续读、心跳与终态事件</li><li><code>model-gateway</code>: 主/小模型分级调用、超时重试、失败降级与兜底话术</li><li><code>context-memory</code>: 短期上下文、长期记忆召回、会话摘要蒸馏</li><li><code>input-guard</code>: 敏感词与提示词注入的规则快筛 + 语义二级复核</li><li><code>tool-calling</code>: Function Calling 与真实 MCP 工具发现/调用/结果回喂</li><li><code>wecom-channel</code>: 企微智能机器人长连接接入、连接选主、入站解析去重、身份映射、流式全量推送与反馈事件</li><li><code>observability-baseline</code>: traceId、结构化日志、指标、诊断落库与脱敏</li><li><code>multi-instance-ha</code>: 实例无状态、优雅停机、健康探针、并发容量与背压、共享存储故障降级、高并发流式推送、容量与高可用验收</li></ul>
+<h3 id="p2-a6">Modified Capabilities</h3>
+<p>（无。本工程为新建，<code>openspec/specs/</code> 当前为空。）</p>
+<h2 id="p2-a7">Impact</h2>
+<ul><li><strong>新增系统</strong>：<code>ai-cs-platform</code>（7070）、独立 schema、独立 Redis key 前缀 <code>aics:</code>、独立 Kafka topic 前缀 <code>aics.</code>。</li><li><strong>外部依赖（真实，非替身）</strong>：</li><ul><li>OpenAI 兼容主模型端点（<code>api.openai.com/v1</code>，<code>gpt-6-luna</code>）</li><li>小模型端点 <code>https://aigw.hnygtx.com/v1</code>（<code>agnes-2.5-flash</code>，已 curl 实测可用）</li><li>MCP server <code>http://127.0.0.1:8081/mcp</code>（<code>/Users/yingweihua/Documents/ChatGPT/AI/mcp-test-server</code>，用时启动）</li><li>MySQL 8.4（本机 3306）、Redis 7.2（本机 6379）、Kafka 3.9.0（Docker <code>gw-kafka</code>:9092）</li><li>Prometheus <code>cs-prometheus</code>:9090（<strong>只作为指标抓取方，本工程不占用 9090</strong>）</li><li>知识库服务 8083（R2 才调用，R1 不依赖）</li></ul><li><strong>不影响</strong>：现有 8080 客服平台、8083 知识库服务、其数据库与 Redis 键空间、所有已运行容器。</li><li><strong>待补真实契约（阻塞对应能力，不造替身）</strong>：无。企微智能机器人 BotID / Secret 已提供， 长连接模式<strong>不需要公网域名、不需要 AES 加解密、不需要 access_token</strong>，本地即可闭环验证。 真实约束是官方「同一机器人同时只能有一条有效长连接」，已用分布式选主解决（见 <code>design.md</code> §4.7）。</li><li><strong>非目标（本发布不做）</strong>：RAG 检索（R2）、多智能体编排（R3）、Langfuse（R4）、金标集评测（R5）、 Apollo 配置中心（后期接入，但配置形态已按可迁移设计）。</li></ul>
+<h2 id="p2-a8">非功能需求（商用线上标准）</h2>
+<table>
+<thead>
+<tr><th>项</th><th>要求</th></tr>
+</thead>
+<tbody>
+<tr><td>部署形态</td><td>K8s 多 Pod / 至少 2 实例共享同一 Redis+MySQL，无 JVM 内存态承载全局状态</td></tr>
+<tr><td><strong>无状态</strong></td><td>实例不持有任何跨请求/跨轮次/跨会话的进程内状态；全局一致状态一律 Redis/MySQL/Kafka</td></tr>
+<tr><td><strong>高可用</strong></td><td>单实例故障不中断服务；优雅停机主动释放租约；强制 kill 靠 TTL + 超时补偿自愈；探针存活与就绪解耦</td></tr>
+<tr><td><strong>高并发</strong></td><td>执行池/连接池/消费者并发全部有界 + 明确背压；租户级配额隔离；实时推送走 Redis Pub/Sub 不放大 DB 压力</td></tr>
+<tr><td>渠道单例</td><td>企微长连接全局单条，Redis 租约选主 + 看门狗续期 + 待命接管；连接与执行解耦</td></tr>
+<tr><td>容量验收</td><td>多实例压测 + 故障注入 + 优雅停机；单实例测试不算高可用通过</td></tr>
+<tr><td>编码规范</td><td>遵守《阿里巴巴 Java 开发手册》，与三层中文注释规范并行（<code>CONSTITUTION.md</code> §7）</td></tr>
+<tr><td>配置</td><td><code>@ConfigurationProperties</code> 类型化；关键地址/密钥缺失即启动失败（fail-fast）</td></tr>
+<tr><td>注释</td><td>类、方法、方法体内关键逻辑三层中文注释，与实现同 PR（<code>CONSTITUTION.md</code> §6）</td></tr>
+<tr><td>幂等</td><td>客户端提交带幂等键；同会话同一时刻只允许一轮执行（Redis 租约）</td></tr>
+<tr><td>降级</td><td>模型全失效推兜底话术并记终态失败；旁路能力失败不阻断主链路</td></tr>
+<tr><td>脱敏</td><td>PII 落库/日志/诊断详情前打码或令牌化</td></tr>
+<tr><td>可观测</td><td>每请求 traceId；核心指标可抓取；每条诊断可按 turnId 回查</td></tr>
+<tr><td>交付</td><td>Docker Compose 一键起本应用；E2E 自测通过后输出测试报告</td></tr>
+</tbody>
+</table>
+</section>
+
+<div class="footer">
+生成时间：2026-12-06 15:36:30 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

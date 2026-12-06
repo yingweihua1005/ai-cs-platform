@@ -1,0 +1,50 @@
+# =====================================================================
+# ai-cs-platform 本地交付编排
+#
+# 硬约束（用户要求 + CONSTITUTION §1）：
+#   - 只编排本应用，**不重建、不重启**既有 MySQL / Redis / Kafka / ES / Prometheus 容器；
+#   - 使用独立 project name，避免与既有 compose 项目互相影响；
+#   - 中间件地址通过环境变量注入，默认指向宿主机。
+#
+# 已知限制（实现阶段实测发现，需在 R1 交付时确认）：
+#   既有 Kafka 容器广播地址是 127.0.0.1:9092（KAFKA_ADVERTISED_LISTENERS），
+#   容器内的 127.0.0.1 不是宿主机，因此**容器内消费者无法完成元数据握手**。
+#   处理方式：R1 的多实例 E2E 用宿主机双进程（7070 / 7071）验证；
+#   容器化运行 Kafka 需要为其增加一个容器可达的广播监听器，
+#   这属于改动既有 Kafka 配置，需单独评估（不擅自修改现有环境）。
+# =====================================================================
+name: ai-cs-platform
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ai-cs-platform:1.0.0-SNAPSHOT
+    container_name: aics-app
+    restart: unless-stopped
+    ports:
+      # 宿主 7070 -> 容器 7070
+      - "7070:7070"
+    extra_hosts:
+      # 容器内用 host.docker.internal 访问宿主机上的 MySQL / Redis
+      - "host.docker.internal:host-gateway"
+    environment:
+      AICS_DB_URL: jdbc:mysql://host.docker.internal:3306/ai_cs_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      AICS_REDIS_HOST: host.docker.internal
+      AICS_REDIS_PORT: "6379"
+      # Kafka 同受广播地址限制，见文件头「已知限制」
+      AICS_KAFKA_BOOTSTRAP: host.docker.internal:9092
+      AICS_MCP_BASE_URL: http://host.docker.internal:8081/mcp
+      # 主模型出网代理：容器内访问宿主代理需用 host.docker.internal，
+      # 且宿主代理需允许来自容器网段的连接（Clash 默认只监听 127.0.0.1 时会失败）
+      AICS_PRIMARY_PROXY_HOST: host.docker.internal
+      AICS_PRIMARY_PROXY_PORT: "7890"
+    # 优雅停机：给在途轮次收口时间，与 application.yml 的 shutdown-phase 超时配合
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7070/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s

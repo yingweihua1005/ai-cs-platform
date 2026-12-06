@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  结构化日志配置。
+
+  设计要点：
+  1. 输出 JSON，便于按 traceId / tenantId / turnId 检索与告警聚合；
+  2. MDC 中的 traceId 由 TraceIdFilter 写入，必须在每一行日志里带出来——
+     否则「用户报障给一个 traceId」这件事就落不了地；
+  3. 日志中禁止出现密钥与未脱敏 PII（CONSTITUTION §7.2），业务代码在写日志前必须打码；
+  4. 不在日志里打印完整异常消息中的请求体片段（见 GlobalExceptionHandler 的处理方式）。
+-->
+<configuration>
+
+    <springProperty scope="context" name="appName" source="spring.application.name" defaultValue="ai-cs-platform"/>
+
+    <!-- 控制台：JSON 结构化输出 -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="net.logstash.logback.encoder.LoggingEventCompositeJsonEncoder">
+            <providers>
+                <timestamp>
+                    <fieldName>@timestamp</fieldName>
+                    <timeZone>Asia/Shanghai</timeZone>
+                </timestamp>
+                <pattern>
+                    <pattern>
+                        {
+                          "service": "${appName}",
+                          "level": "%level",
+                          "logger": "%logger{40}",
+                          "thread": "%thread",
+                          "traceId": "%mdc{traceId:-}",
+                          "message": "%message"
+                        }
+                    </pattern>
+                </pattern>
+                <!-- 异常堆栈单独作为字段，便于日志系统索引与折叠 -->
+                <stackTrace>
+                    <fieldName>stack</fieldName>
+                    <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
+                        <maxDepthPerThrowable>30</maxDepthPerThrowable>
+                        <maxLength>4096</maxLength>
+                        <shortenedClassNameLength>40</shortenedClassNameLength>
+                        <rootCauseFirst>true</rootCauseFirst>
+                    </throwableConverter>
+                </stackTrace>
+            </providers>
+        </encoder>
+    </appender>
+
+    <!-- 业务包默认 INFO；第三方框架降噪，避免把 SDK 的调试日志混进业务链路 -->
+    <logger name="com.ai" level="INFO"/>
+    <logger name="org.springframework" level="INFO"/>
+    <logger name="io.agentscope" level="INFO"/>
+    <logger name="io.modelcontextprotocol" level="INFO"/>
+    <logger name="org.apache.kafka" level="WARN"/>
+    <logger name="com.zaxxer.hikari" level="INFO"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

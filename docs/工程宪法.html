@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工程宪法（CONSTITUTION）</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">工程宪法（项目级硬规则）</a></li>
+<li class="lv2"><a href="#p1-a2">1. 项目定位</a></li>
+<li class="lv3"><a href="#p1-a3">1.0 场景只是载体，技术标准不因场景降级（最高优先级）</a></li>
+<li class="lv3"><a href="#p1-a4">1.1 反 demo 自检清单（每次交付前逐条核对，任一条不满足即未完成）</a></li>
+<li class="lv2"><a href="#p1-a5">2. 真实链路优先（禁止自造替身）</a></li>
+<li class="lv2"><a href="#p1-a6">3. 配置与 fail-fast</a></li>
+<li class="lv2"><a href="#p1-a7">4. 多实例高可用与高并发（默认前提，不可协商）</a></li>
+<li class="lv3"><a href="#p1-a8">4.1 实例无状态</a></li>
+<li class="lv3"><a href="#p1-a9">4.2 单例资源与执行能力解耦</a></li>
+<li class="lv3"><a href="#p1-a10">4.3 高可用</a></li>
+<li class="lv3"><a href="#p1-a11">4.4 高并发</a></li>
+<li class="lv3"><a href="#p1-a12">4.5 验证门槛</a></li>
+<li class="lv2"><a href="#p1-a13">5. 可观测与验收基线（从 R1 起生效）</a></li>
+<li class="lv2"><a href="#p1-a14">6. 代码与注释规范（用户强制要求）</a></li>
+<li class="lv2"><a href="#p1-a15">7. 工程分层、依赖与编码规范</a></li>
+<li class="lv3"><a href="#p1-a16">7.1 分层与依赖</a></li>
+<li class="lv3"><a href="#p1-a17">7.2 编码规范：遵守《阿里巴巴 Java 开发手册》</a></li>
+<li class="lv2"><a href="#p1-a18">8. 发布与变更</a></li>
+<li class="lv2"><a href="#p1-a19">9. 文档产物（Markdown 唯一事实源 + HTML 单向生成）</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">工程宪法（CONSTITUTION）</h1>
+<p class="doc-meta">项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">工程宪法（项目级硬规则）</div><div class="part-src">CONSTITUTION.md</div></div>
+<h1 id="p1-a1">工程宪法（CONSTITUTION）</h1>
+<p>本文件是 <code>ai-cs-platform</code> 的不可协商工程原则，是所有 OpenSpec 工件（proposal / specs / design / tasks） 与实现代码的共同约束。任何提案与本文件冲突时，先修改提案，不得绕过。</p>
+<h2 id="p1-a2">1. 项目定位</h2>
+<ul><li>面向公司级线上业务的智能客服 Agent 平台，按<strong>工业级商用线上应用</strong>标准建设，不是 demo、不是演示沙箱、不是教学玩具。</li><li>采用「5 次生产发布」逐步完善，每章（R1~R5）都是一次可独立上线的完整发布，含灰度、回滚、监控与 SLO。</li><li>现有 <code>customer-service-agent</code>(8080)、<code>knowledge-base-service</code>(8083) 是<strong>既有线上资产，不得影响、不得复用其数据库/Redis 键空间/端口</strong>。本工程只以 HTTP 客户端方式调用 8083 的能力。</li></ul>
+<h3 id="p1-a3">1.0 场景只是载体，技术标准不因场景降级（最高优先级）</h3>
+<ul><li><strong>智能客服只是业务落地场景，不是目标本身</strong>。本工程的真实目标是掌握工业级智能体应用开发技术， 对齐行业岗位能力要求（Agent 架构、RAG、工程化、评测、Prompt、工具调用/MCP、记忆与上下文、 可观测、成本治理、自我迭代等）。</li><li><strong>技术选型以「工业级、主流、成熟」为唯一判据</strong>：优先采用业界验证过的方案与模式 （如 OpenTelemetry 语义约定、Resilience4j 熔断重试、虚拟线程、Testcontainers、ArchUnit 架构门禁、 幂等/租约/背压/优雅停机等），不得因为「客服场景用不上」而选择简化实现或自造轮子。</li><li><strong>禁止以场景为借口降低标准</strong>：例如「客服对话短，不需要压缩」「只有单轮，不需要状态机」 「内部使用，不需要降级矩阵」这类推理一律不成立——能力要按通用工业级 Agent 平台来建。</li><li>场景的作用是提供真实数据与真实链路（真实模型、真实 MCP、真实渠道），用来验证技术方案， 而不是用来裁剪技术方案。业务复杂度可以刻意保持简单，工程复杂度必须完整。</li></ul>
+<h3 id="p1-a4">1.1 反 demo 自检清单（每次交付前逐条核对，任一条不满足即未完成）</h3>
+<table>
+<thead>
+<tr><th>#</th><th>demo 特征</th><th>本工程要求</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>硬编码假数据 / 写死返回</td><td>一律接真实组件；外部阻塞就停下如实报告</td></tr>
+<tr><td>2</td><td>内存 Map 当数据库、静态变量当缓存</td><td>全局状态进 Redis/MySQL/Kafka（§4.1）</td></tr>
+<tr><td>3</td><td>单实例能跑就算过</td><td>多实例 E2E + 故障注入 + 压测（§4.5）</td></tr>
+<tr><td>4</td><td>异常直接 <code>printStackTrace</code> 或吞掉</td><td>结构化日志 + 明确降级策略（§4.3、§7.2）</td></tr>
+<tr><td>5</td><td>配置写死在代码里</td><td><code>@ConfigurationProperties</code> + fail-fast（§3）</td></tr>
+<tr><td>6</td><td>没有超时、没有上限、没有拒绝</td><td>全链路有界 + 背压 + 明确拒绝（§4.4）</td></tr>
+<tr><td>7</td><td>密钥硬编码进代码或日志</td><td>配置注入 + 不入日志/诊断（§3、§7.2）</td></tr>
+<tr><td>8</td><td>「测试通过」= 交付</td><td>区分已端到端验证 / 仅验证局部 / 未验证（§2）</td></tr>
+<tr><td>9</td><td>无优雅停机，kill 就丢状态</td><td>优雅停机 + 租约主动释放 + 自愈（§4.3）</td></tr>
+<tr><td>10</td><td>无限流、无幂等、无租户隔离</td><td>限流/幂等/租户条件为强制项</td></tr>
+<tr><td>11</td><td>裸写代码无注释</td><td>三层中文注释（§6）+ 阿里规范（§7.2）</td></tr>
+<tr><td>12</td><td>需求在脑子里，代码即文档</td><td>SDD：规格是事实源，代码与规格同 PR（§8）</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a5">2. 真实链路优先（禁止自造替身）</h2>
+<ul><li><strong>禁止</strong>为「让流程跑通」而引入硬编码假数据、本地工具翻译层、模拟模型、空返回、占位实现、内存替身。</li><li>模型、MCP 工具、ES/知识库、MySQL、Redis、Kafka、企业微信回调，一律接<strong>真实组件</strong>。</li><li>工具名 / schema / 描述的单一事实来源是 MCP <code>tools/list</code>。业务代码与前端不得维护工具名清单、映射或翻译层。</li><li>遇到外部阻塞（凭证缺失、服务未连通、契约不明），<strong>停下来如实报告并等待真实契约</strong>，不得编造接口或降级成假实现。</li><li>验收标准是「真实链路是否成立」，不是「测试是否通过」。汇报必须区分「已端到端验证 / 仅验证局部 / 未验证」。</li></ul>
+<h2 id="p1-a6">3. 配置与 fail-fast</h2>
+<ul><li>配置统一走 <code>@ConfigurationProperties</code> 类型化绑定，禁止散落 <code>@Value</code>（后期接 Apollo 时不返工）。</li><li>关键外部地址、密钥、MCP 地址、渠道凭证<strong>必须显式提供，缺失即启动失败</strong>，不得静默回落到空值、沙箱假数据或「无工具」还继续启动。</li><li>当前阶段密钥明文写 <code>application.yml</code> 可接受；密钥不入库、不进日志、不进诊断详情。PII 落库前统一打码或令牌化。</li><li>环境相关值（端口、库名、key 前缀、topic 前缀）集中定义并文档化，禁止散落魔法值。</li></ul>
+<h2 id="p1-a7">4. 多实例高可用与高并发（默认前提，不可协商）</h2>
+<h3 id="p1-a8">4.1 实例无状态</h3>
+<ul><li>任何跨请求/跨轮次/跨会话状态（会话凭证、上下文、缓存、计数器、限流、去重、状态机、租约、序号、渠道连接持有权、渠道流式映射、反馈映射）一律放共享存储（MySQL / Redis / Kafka），<strong>不得用 JVM 进程内内存</strong>承载需要全局一致的状态。</li><li><strong>禁止以「性能优化」为名引入需要跨实例一致的进程内缓存</strong>。进程内可变状态的生命周期不得超过单次请求或单个轮次，且必须在结束时清理；超出该范围即违规。</li><li>任意实例必须能处理任意请求；扩容不得需要改配置或重启已有实例；实例重启不得丢业务状态。</li><li>全局唯一 ID 用 DB 自增 / Redis INCR / 分布式 ID，不用进程内 <code>AtomicLong</code> 冒充全局序号。</li></ul>
+<h3 id="p1-a9">4.2 单例资源与执行能力解耦</h3>
+<ul><li><strong>外部协议规定全局单例的资源</strong>（如企微智能机器人「同一 BotID 同时只能有一条有效长连接」），必须用分布式租约 + 看门狗续期选主，禁止多实例各自建连互相抢占；单点语义要在设计文档里显式承认并给出接管方案。</li><li>持连接的实例与执行轮次的实例必须分离，连接实例故障不得导致全部会话失去执行能力。</li><li>定时任务、扫描、清理、批量刷盘必须加分布式锁或 leader 选举，或天然幂等且无竞态。</li></ul>
+<h3 id="p1-a10">4.3 高可用</h3>
+<ul><li>必须实现<strong>优雅停机</strong>：停止接新轮次 → 在途轮次宽限期内收口到明确终态 → 主动释放全部租约（让备实例立即接管，不必等 TTL）→ 关闭消费者。超出宽限期强制标记中断终态，不留永久「处理中」。</li><li>强制 kill 场景必须有自愈：租约 TTL 到期可接管 + 悬挂轮次超时补偿收口。</li><li>必须提供<strong>存活与就绪两类探针</strong>：存活只反映进程自身（避免依赖抖动引发重启风暴），就绪反映依赖可达性（未就绪摘流量但不退出进程）。</li><li>每一类共享存储故障都必须有<strong>显式定义的降级行为</strong>（fail-closed / 降级继续 / fail-fast），禁止依赖框架默认行为；关键依赖不可用时不得静默返回错误结果或假装成功。</li></ul>
+<h3 id="p1-a11">4.4 高并发</h3>
+<ul><li>执行池、队列、模型并发、数据库与 Redis 连接池、消息消费并发<strong>全部有界可配</strong>，禁止无界排队；超容量必须明确拒绝并返回可重试错误。</li><li>必须有<strong>租户级配额隔离</strong>，单一租户不得打满全局容量拖垮其他租户。</li><li>高压下内存与连接数必须稳定在配置上限内，不允许持续增长至 OOM。</li><li><strong>实时推送不得放大共享存储压力</strong>：跨实例流式推送走共享发布订阅通道，数据库只做兜底与续读，禁止把高频轮询当实时主路径。</li><li>容量参数集中配置、按实例独立生效，扩容单机吞吐不改代码。</li></ul>
+<h3 id="p1-a12">4.5 验证门槛</h3>
+<ul><li>涉及共享状态、并发、可用性的改动，验证必须包含<strong>多实例 E2E</strong>（≥2 实例共享同一 Redis/DB/Kafka，验证聚合、去重、failover、跨实例推送），<strong>单实例测试不算通过</strong>。</li><li>高可用能力必须经<strong>故障注入</strong>（kill 实例、断开依赖）与<strong>优雅停机</strong>验证。</li><li>高并发能力必须经<strong>压测</strong>验证，并记录错误率、延迟分位、内存与连接数曲线。</li><li>设计文档与自测报告必须显式写明多实例语义、容量目标、故障降级行为，并逐项标注验证程度。</li></ul>
+<h2 id="p1-a13">5. 可观测与验收基线（从 R1 起生效）</h2>
+<ul><li>每轮/每请求有 <code>traceId</code>，全链路结构化日志；同步出向调用有耗时、状态、入参/返回摘要（脱敏后）记录。</li><li>指标走 Micrometer + Prometheus（现有 <code>cs-prometheus</code> 9090，<strong>本工程不得占用 9090</strong>）。</li><li>Langfuse 属于 R4 范围；R1 只埋 OTel 语义约定与 traceId，不引入 Langfuse 依赖，也不做假监控。</li><li>验收场景用 Given/When/Then 描述并映射到可执行测试；测试名带 AT 编号，CI 检查双向追溯无孤儿。</li></ul>
+<h2 id="p1-a14">6. 代码与注释规范（用户强制要求）</h2>
+<ul><li><strong>类</strong>：必须写类级 Javadoc，说明职责边界、生命周期、并发语义、与外部组件的关系；不写「这是一个 XX 类」这类废话。</li><li><strong>方法</strong>：必须写 Javadoc，含 <code>@param</code> / <code>@return</code>、异常与降级行为、幂等性、是否跨线程/跨请求。</li><li><strong>方法体内</strong>：每个关键判断分支、降级与兜底理由、关键常量/阈值的由来、共享状态的归属与失效条件，都要有中文注释解释「为什么这么写」。</li><li>注释必须与代码同 PR 维护；改逻辑不改注释视为未完成。</li></ul>
+<h2 id="p1-a15">7. 工程分层、依赖与编码规范</h2>
+<h3 id="p1-a16">7.1 分层与依赖</h3>
+<ul><li>包根 <code>com.ai</code>，一级包：<code>config</code> / <code>agent</code> / <code>common</code> / <code>utils</code> / <code>controller</code> / <code>service</code> / <code>mapper</code> / <code>entity</code> / <code>dto</code>。</li><li>依赖方向单向：<code>controller → service → agent/mapper</code>，<code>config</code> 只被依赖不反向依赖业务；<code>common</code> / <code>utils</code> 不得依赖 <code>service</code> / <code>controller</code>。</li><li>依赖注入统一<strong>构造器注入 + <code>final</code> 字段</strong>，禁止 <code>@Resource</code> / <code>@Autowired</code> 字段注入；注入接口而非实现类。</li><li>多构造器时显式标注使用的构造器；可选依赖用构造器参数级注解，不用字段注入。</li></ul>
+<h3 id="p1-a17">7.2 编码规范：遵守《阿里巴巴 Java 开发手册》</h3>
+<p>本工程代码一律遵守《阿里巴巴 Java 开发手册》（最新版），与 §6 注释规范并行，二者不互相替代。 实现阶段必须接入静态检查（IDEA 插件或 Maven 插件二选一），<strong>违规项清零后才算完成</strong>， 不得以「以后再改」「不影响功能」为由留下违规。</p>
+<p>重点强约束（手册中与本工程高相关的条目）：</p>
+<ul><li><strong>命名</strong>：类名 UpperCamelCase、方法/变量 lowerCamelCase、常量 UPPER_SNAKE_CASE； 禁止拼音与英文混合、禁止下划线开头结尾、禁止单字母命名（循环变量除外）；布尔变量不加 <code>is</code> 前缀。</li><li><strong>OOP</strong>：覆写方法必须 <code>@Override</code>；禁止使用过时的类与方法；<code>equals</code> 与 <code>hashCode</code> 必须同时重写； 包装数据类型相等判断用 <code>equals</code> 而非 <code>==</code>；浮点比较禁止直接用 <code>==</code>。</li><li><strong>集合处理</strong>：<code>Arrays.asList</code> 返回集合不可修改；<code>subList</code> 不可强转；<code>Collectors.toMap</code> 必须处理 key 冲突与 null； 遍历时禁止直接增删元素（用 <code>Iterator.remove</code> 或新集合）；<code>Map</code> 的 <code>keySet/values/entrySet</code> 按场景选用。</li><li><strong>并发处理</strong>：线程池<strong>禁止用 <code>Executors</code> 创建</strong>（必须显式 <code>ThreadPoolExecutor</code> 指定有界队列与拒绝策略， 这同时是 §4.4 背压要求）；不允许显式创建线程；<code>ThreadLocal</code> 必须回收（与 §4.1 无状态要求一致）； <code>SimpleDateFormat</code> 禁止作为静态变量；锁必须在 <code>finally</code> 释放；<code>volatile</code> 不保证原子性时必须用原子类或锁。</li><li><strong>控制语句</strong>：单方法不超过 80 行（超出必须拆分并说明理由）；<code>switch</code> 必须有 <code>default</code>； <code>if/else/for/while/do</code> 必须用大括号；避免深层嵌套（超过 3 层需重构）。</li><li><strong>异常与日志</strong>：捕获异常后不得吞掉（要么处理、要么抛出、要么记录并说明原因）； 禁止 <code>catch (Exception e) {}</code> 空块；日志必须用占位符而非字符串拼接；<strong>日志中禁止出现密钥与未脱敏 PII</strong>； <code>finally</code> 中不得 <code>return</code>。</li><li><strong>MySQL 规约</strong>：表名/字段名小写下划线；必备三字段 <code>id</code> / <code>created_at</code> / <code>updated_at</code>； 索引命名 <code>idx_</code> / <code>uk_</code>；禁止 <code>SELECT *</code>；分页查询必须带排序； varchar 必须指定长度。</li><li><strong>工程结构</strong>：分层清晰，禁止跨层调用；<code>entity</code> 不直接对外暴露（对外用 <code>dto</code>）。</li></ul>
+<h2 id="p1-a18">8. 发布与变更</h2>
+<ul><li>每次变更走 OpenSpec：<code>propose → specs → design → tasks → apply → verify → archive</code>，归档后增量规格合入 <code>openspec/specs/</code> 成为事实源。</li><li>实现前必须完成需求文档与技术实现方案并获确认；实现后必须 E2E 自测，通过后才输出测试报告。</li><li>规格是活文档：实现中发现的新约束必须回写到正确工件，禁止只改代码造成 spec drift。</li></ul>
+<h2 id="p1-a19">9. 文档产物（Markdown 唯一事实源 + HTML 单向生成）</h2>
+<ul><li><strong>唯一事实源是 Markdown</strong>：<code>openspec/</code> 下的工件与 <code>CONSTITUTION.md</code> 是机器可校验、进版本库、可被 <code>openspec validate</code> 检查的规格本体。</li><li><strong>HTML 是渲染产物，不是事实源</strong>：<code>docs/</code> 下的导读、需求文档、技术实现方案、工程宪法 HTML 一律由 <code>tools/render-docs.py</code> 从 Markdown 生成，<strong>禁止手工编辑 HTML</strong>。手工改 HTML 会制造第二份事实源，正是 SDD 要防止的 spec drift。</li><li><strong>讲解与规格分层，禁止混写</strong>：<code>specs/**/spec.md</code> 只放 <code>Requirement</code> / <code>Scenario</code> 契约内容，不加讲解性正文——实测这类正文虽能通过 <code>validate</code>，但 <code>archive</code> 时会被丢弃，形成「四不像」。讲解放在 <code>proposal.md</code> 与 change 根目录的 <code>overview.md</code>（实测归档时随变更留档，且不进主规格）。</li><li><strong>改内容的唯一路径</strong>：改 Markdown 工件 → 重新执行 <code>python3 tools/render-docs.py</code> → 提交时 Markdown 与 HTML 同在一个提交里。</li><li><strong>同步门禁</strong>：<code>python3 tools/render-docs.py --check</code> 用于校验 <code>docs/</code> 是否已与 Markdown 同步；不一致视为变更未完成，不得提交。</li><li>渲染器零第三方依赖（仅 Python 标准库），不引入构建链复杂度；产物自包含（内联 CSS、无外链资源），可离线打开、可直接分享。</li></ul>
+</section>
+
+<div class="footer">
+生成时间：2026-12-06 15:36:30 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,168 @@
+# =====================================================================
+# ai-cs-platform 应用配置（R1）
+#
+# 说明：
+# 1. 密钥一律不写入版本库：本文件只保留环境变量占位，真实值由环境变量注入
+#    （本地开发用 .env，见 .env.example）。缺失时 StartupConfigValidator 让进程
+#    启动失败（fail-fast），不会静默降级成「无模型也能启动」。
+# 2. 中间件地址默认指向本机宿主（MySQL 3306 / Redis 6379 / Kafka 9092），
+#    容器化运行时用环境变量覆盖，见 docker-compose.yml。
+# 3. 端口固定 7070：9090 已被 Prometheus 占用，不得使用。
+# =====================================================================
+server:
+  port: 7070
+  # 优雅停机：收到 SIGTERM 后先停止接收新请求，给在途请求收口时间（tasks 9.2）
+  shutdown: graceful
+
+spring:
+  application:
+    name: ai-cs-platform
+  main:
+    # 显式声明 Servlet：工程里引了 webflux 仅为了 WebClient，不启用 WebFlux 服务器
+    web-application-type: servlet
+  lifecycle:
+    # 优雅停机宽限期：超过后容器强制退出，在途轮次由看门狗标记中断终态
+    timeout-per-shutdown-phase: 30s
+
+  datasource:
+    # 独立库 ai_cs_platform，与 8080 平台的 customer_service 完全隔离
+    url: ${AICS_DB_URL:jdbc:mysql://127.0.0.1:3306/ai_cs_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${AICS_DB_USER:root}
+    password: ${AICS_DB_PASSWORD:root}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # 连接池必须有界：默认 10 在多实例高并发下偏小，但也不能无界（会拖垮 MySQL）
+      maximum-pool-size: ${AICS_DB_POOL_MAX:20}
+      minimum-idle: ${AICS_DB_POOL_MIN:5}
+      # 取连接超时短一些：宁可快速失败触发 fail-closed，也不要线程长时间挂起
+      connection-timeout: 5000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+
+  data:
+    redis:
+      host: ${AICS_REDIS_HOST:127.0.0.1}
+      port: ${AICS_REDIS_PORT:6379}
+      database: ${AICS_REDIS_DB:0}
+      timeout: 2000ms
+      # 键空间隔离靠 key 前缀 aics:（见 RedisKeys），不靠 database 序号，
+      # 这样即使运维把不同系统放进同一 db 也不会互相读到对方的键。
+
+  kafka:
+    bootstrap-servers: ${AICS_KAFKA_BOOTSTRAP:127.0.0.1:9092}
+    producer:
+      # 终态事件不能丢：acks=all + 幂等生产者，避免 broker 故障时静默丢事件
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+    consumer:
+      group-id: aics-core
+      auto-offset-reset: earliest
+      # 关闭自动提交：消费成功后再提交，避免多实例下「处理失败但位点已推进」
+      enable-auto-commit: false
+      max-poll-records: 50
+
+  flyway:
+    enabled: true
+    # 首次迁移时允许建立基线，避免对已存在的库报校验失败
+    baseline-on-migrate: true
+    locations: classpath:db/migration
+    # 迁移失败必须启动失败，禁止「表结构没到位但应用照常启动」
+    validate-on-migrate: true
+
+mybatis-plus:
+  configuration:
+    # 下划线转驼峰：表字段 user_message → 属性 userMessage
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      # 主键策略：数据库自增（全局唯一，不依赖进程内计数器）
+      id-type: auto
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # 只暴露必要端点；health 用于 K8s 探针，prometheus 用于指标抓取
+        include: health,info,prometheus
+  endpoint:
+    health:
+      # 开启 liveness / readiness 探针分组（tasks 9.3）
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+# =====================================================================
+# 平台业务配置（类型化绑定到 com.ai.config.AiCsProperties）
+# =====================================================================
+ai:
+  cs:
+    model:
+      # 主模型：对话主链路。实测该端点在境内直连不可达（CONNECT tunnel failed 502），
+      # 本地开发必须走代理；生产网络可直连时把 proxy-host 留空即可。
+      primary:
+        base-url: ${AICS_PRIMARY_BASE_URL:https://api.openai.com/v1}
+        model-id: ${AICS_PRIMARY_MODEL_ID:gpt-6-luna}
+        # 密钥禁止写入版本库：本文件只留环境变量占位，无默认值。
+        # 缺失时 StartupConfigValidator 会让进程启动失败（fail-fast），不会静默降级。
+        # 本地开发在项目根目录建 .env（已被 .gitignore 排除）后用
+        # `set -a && source .env && set +a && mvn spring-boot:run` 启动。
+        api-key: ${AICS_PRIMARY_API_KEY}
+        proxy-host: ${AICS_PRIMARY_PROXY_HOST:127.0.0.1}
+        proxy-port: ${AICS_PRIMARY_PROXY_PORT:7890}
+        # 主链路预算给足（长回答 + 工具循环），但必须有界
+        timeout-ms: 45000
+        # 仅对 5xx 与网络错误重试；4xx 不重试
+        max-retries: 2
+      # 小模型：守卫语义复核 / 会话摘要 / 记忆蒸馏等同步旁路。
+      # 旁路预算必须显著短于主链路，否则守卫会把整轮拖慢。
+      small:
+        base-url: ${AICS_SMALL_BASE_URL:https://aigw.hnygtx.com/v1}
+        model-id: ${AICS_SMALL_MODEL_ID:agnes-2.5-flash}
+        # 同上：密钥只走环境变量，禁止写入版本库
+        api-key: ${AICS_SMALL_API_KEY}
+        timeout-ms: 1500
+        max-retries: 1
+
+    mcp:
+      # 工具能力的事实源：启动时对它做 tools/list，不可达则启动失败（不做「无工具」静默启动）
+      base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
+      timeout-ms: 5000
+
+    wecom:
+      # 默认关闭：未接入渠道时只跑 HTTP + SSE 链路。
+      # 启用前必须填入真实 BotID / Secret（企微后台创建智能机器人后获取），
+      # 填了再把 enabled 改成 true；缺失时启动会直接失败，不会用假连接顶替。
+      enabled: ${AICS_WECOM_ENABLED:false}
+      bot-id: ${AICS_WECOM_BOT_ID:}
+      secret: ${AICS_WECOM_SECRET:}
+      ws-url: wss://openws.work.weixin.qq.com
+      # 渠道限流 30 条/分钟，逐 token 推送会立刻打爆，必须时间窗合并
+      stream-flush-interval-ms: 900
+      # 单次推送内容上限（UTF-8 字节），超限按字节安全截断
+      max-content-bytes: 20480
+      # 官方硬时限 10 分钟；留出余量在安全阈值处主动收口
+      stream-deadline-ms: 540000
+
+    capacity:
+      # 轮次执行池：全部有界 + 明确拒绝策略（tasks 0.7 / 9.4）。
+      # 绝对值为初版默认，design.md §9 的容量目标待拍板，拍板后只改配置不改代码。
+      turn-executor-core-size: 8
+      turn-executor-max-size: 32
+      turn-executor-queue-capacity: 200
+      # 单租户并发配额：打满只影响该租户，不影响其他租户
+      tenant-max-concurrent-turns: 50
+      # 单用户提交频率
+      user-turns-per-minute: 20
+      # 会话租约 TTL：进程被 kill 后靠它自愈
+      session-lease-ttl-ms: 60000
+      # SSE 心跳：防止中间代理把空闲连接掐掉
+      sse-heartbeat-ms: 15000

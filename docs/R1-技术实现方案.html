@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 技术实现方案（第一章 · 商用级 Agent 最小闭环）</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">技术设计（架构 / 数据模型 / 关键链路 / 多实例语义 / 测试策略 / 风险）</a></li>
+<li class="lv2"><a href="#p1-a2">1. 技术栈与版本（已核实的真实版本）</a></li>
+<li class="lv3"><a href="#p1-a3">真实模型配置（curl 实测）</a></li>
+<li class="lv2"><a href="#p1-a4">2. 工程结构与依赖方向</a></li>
+<li class="lv2"><a href="#p1-a5">3. 数据模型（新库 `ai_cs_platform`）</a></li>
+<li class="lv2"><a href="#p1-a6">4. 关键链路设计</a></li>
+<li class="lv3"><a href="#p1-a7">4.1 提交 → 回复（异步 + SSE）</a></li>
+<li class="lv3"><a href="#p1-a8">4.2 SSE（跨实例实时推送 + 持久化兜底）</a></li>
+<li class="lv3"><a href="#p1-a9">4.3 出向调用作用域</a></li>
+<li class="lv3"><a href="#p1-a10">4.4 工具调用</a></li>
+<li class="lv3"><a href="#p1-a11">4.5 守卫</a></li>
+<li class="lv3"><a href="#p1-a12">4.6 上下文/记忆</a></li>
+<li class="lv3"><a href="#p1-a13">4.7 渠道接入（企微智能机器人 · 长连接）</a></li>
+<li class="lv2"><a href="#p1-a14">5. 多实例语义与故障降级</a></li>
+<li class="lv3"><a href="#p1-a15">5.1 共享存储故障降级矩阵（必须显式决策，禁止默认行为）</a></li>
+<li class="lv3"><a href="#p1-a16">5.2 优雅停机与健康探针</a></li>
+<li class="lv3"><a href="#p1-a17">5.3 并发容量与背压</a></li>
+<li class="lv2"><a href="#p1-a18">6. 可观测与配置</a></li>
+<li class="lv2"><a href="#p1-a19">7. 测试策略（实现后执行，本阶段不出报告）</a></li>
+<li class="lv2"><a href="#p1-a20">8. 风险与待确认项</a></li>
+<li class="lv2"><a href="#p1-a21">9. 容量与高可用目标</a></li>
+<li><a href="#part2">任务清单（可执行、可追溯到验收场景）</a></li>
+<li class="lv2"><a href="#p2-a2">0. 工程与 SDD 骨架</a></li>
+<li class="lv2"><a href="#p2-a3">1. 数据层与租户（tenant-auth）</a></li>
+<li class="lv2"><a href="#p2-a4">2. 轮次与 SSE（chat-turn / streaming-sse）</a></li>
+<li class="lv2"><a href="#p2-a5">3. 模型网关（model-gateway）</a></li>
+<li class="lv2"><a href="#p2-a6">4. 上下文与记忆（context-memory）</a></li>
+<li class="lv2"><a href="#p2-a7">5. 输入守卫（input-guard）</a></li>
+<li class="lv2"><a href="#p2-a8">6. 工具调用（tool-calling）</a></li>
+<li class="lv2"><a href="#p2-a9">7. 渠道接入（wecom-channel · 企微智能机器人长连接）</a></li>
+<li class="lv2"><a href="#p2-a10">8. 可观测基线（observability-baseline）</a></li>
+<li class="lv2"><a href="#p2-a11">9. 多实例高可用与高并发（multi-instance-ha）</a></li>
+<li class="lv2"><a href="#p2-a12">10. 横切门禁（每一组交付前都必须重跑，不是最后才做）</a></li>
+<li class="lv2"><a href="#p2-a13">11. E2E 自测与测试报告（最后执行）</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R1 技术实现方案（第一章 · 商用级 Agent 最小闭环）</h1>
+<p class="doc-meta">技术设计 + 可执行任务清单</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">技术设计（架构 / 数据模型 / 关键链路 / 多实例语义 / 测试策略 / 风险）</div><div class="part-src">design.md</div></div>
+<h1 id="p1-a1">Design: R1 商用级 Agent 最小闭环（技术实现方案）</h1>
+<blockquote>
+<p>状态：<strong>技术实现方案，待确认</strong>。确认前不写实现代码。</p>
+<p>需求来源：<code>proposal.md</code> + <code>specs/**/spec.md</code>（9 个 capability，共 30+ 验收场景）。</p>
+</blockquote>
+<h2 id="p1-a2">1. 技术栈与版本（已核实的真实版本）</h2>
+<table>
+<thead>
+<tr><th>层</th><th>选型</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td>运行时</td><td>JDK 21</td><td>虚拟线程用于并行旁路；<code>JAVA_HOME=/opt/homebrew/opt/openjdk@21</code></td></tr>
+<tr><td>框架</td><td>Spring Boot 3.5.x</td><td>parent 统一管理依赖版本</td></tr>
+<tr><td>Agent 框架</td><td>AgentScope Java <strong>2.0.4</strong></td><td>本地 <code>~/.m2</code> 已有 jar，可离线编译；<strong>不 import 其 BOM</strong>（会覆盖 Spring Boot 的 Jackson/JUnit/Reactor 版本矩阵）</td></tr>
+<tr><td>ORM</td><td>MyBatis-Plus</td><td>构造器注入 Mapper；<code>tenant_id</code> 用统一租户处理器注入，禁止手写漏条件</td></tr>
+<tr><td>存储</td><td>MySQL 8.4（本机 3306）</td><td>新库 <code>ai_cs_platform</code>，含账号表在内全部自建</td></tr>
+<tr><td>缓存/状态</td><td>Redis 7.2（本机 6379）</td><td>key 前缀 <code>aics:</code>，与 8080 的 <code>cs:</code> 完全隔离</td></tr>
+<tr><td>消息</td><td>Kafka 3.9.0（<code>gw-kafka</code>:9092）</td><td>topic 前缀 <code>aics.</code>；<strong>不引入 RocketMQ</strong>（本地无镜像，且无事务消息需求）</td></tr>
+<tr><td>检索</td><td>ES 8.17.4 → 经 8083 知识库服务</td><td><strong>R1 不接入</strong>，R2 才调用；不直连 ES 索引</td></tr>
+<tr><td>SDD</td><td>OpenSpec CLI 1.4.1</td><td><code>spec-driven</code> schema，工件链 proposal→specs→design→tasks</td></tr>
+<tr><td>交付</td><td>Docker Compose v5.1.1</td><td>只编排本应用；外部中间件用 <code>external</code> 引用，不重启既有容器</td></tr>
+<tr><td>端口</td><td><strong>7070</strong></td><td>已确认空闲；9090 归 Prometheus，不得占用</td></tr>
+</tbody>
+</table>
+<h3 id="p1-a3">真实模型配置（curl 实测）</h3>
+<pre><code class="lang-yaml">ai:
+  cs:
+    model:
+      primary:
+        base-url: https://api.openai.com/v1
+        model-id: gpt-6-luna
+        api-key: &lt;从现有 8080 平台 application.yml 复制，不在此文档明文&gt;
+      small:
+        base-url: https://aigw.hnygtx.com/v1
+        model-id: agnes-2.5-flash
+        api-key: &lt;用户 2026-12-06 提供的真实 key&gt;</code></pre>
+<p>分工：<code>primary</code> 走对话主链路；<code>small</code> 走守卫语义复核、摘要、记忆蒸馏、意图旁路等同步旁路， 独立短超时（默认 1200ms 级，不复用主链路 45s 预算）。两个端点都是 OpenAI 兼容协议，共用一套 流式客户端实现、两套配置实例。</p>
+<h2 id="p1-a4">2. 工程结构与依赖方向</h2>
+<pre><code>ai-cs-platform/
+├── CONSTITUTION.md                 # 工程硬规则（含注释规范）
+├── pom.xml                         # Spring Boot parent + 按需引 AgentScope artifact
+├── docker-compose.yml              # 只编排 ai-cs-platform
+├── openspec/                       # SDD 工件（事实源）
+│   ├── config.yaml                 # context + rules（注释门禁、验收门禁）
+│   ├── specs/                      # 归档后的主规格
+│   └── changes/r1-core-agent-loop/ # 本次变更
+└── src/main/java/com/ai/
+    ├── config/       # 类型化配置、构造器装配、Redis/Kafka/线程池/租户处理器
+    ├── agent/        # AgentScope 装配、模型网关、工具注册、上下文构建、守卫
+    ├── common/       # 统一响应、错误码、常量、异常、上下文（traceId/租户）
+    ├── utils/        # 无状态工具：脱敏、JSON、时间、签名、XML
+    ├── controller/   # HTTP + SSE 入口（渠道无 HTTP 回调入口，长连接客户端在 service 层）
+    ├── service/      # 业务编排：账号、会话、轮次、诊断、渠道、记忆
+    ├── mapper/       # MyBatis-Plus Mapper
+    ├── entity/       # 与表一一对应
+    └── dto/          # 请求/响应/事件对象</code></pre>
+<p>依赖方向单向：<code>controller → service → agent/mapper</code>；<code>common</code>/<code>utils</code> 不依赖 <code>service</code>/<code>controller</code>； <code>config</code> 只被依赖。全部构造器注入 + <code>final</code> 字段（见 CONSTITUTION §7）。</p>
+<h2 id="p1-a5">3. 数据模型（新库 <code>ai_cs_platform</code>）</h2>
+<table>
+<thead>
+<tr><th>表</th><th>关键字段</th><th>约束/用途</th></tr>
+</thead>
+<tbody>
+<tr><td><code>tenant</code></td><td><code>id</code>, <code>name</code>, <code>status</code></td><td>租户主数据</td></tr>
+<tr><td><code>account</code></td><td><code>id</code>, <code>tenant_id</code>, <code>username</code>, <code>password_hash</code>(BCrypt), <code>status</code></td><td><code>uk(tenant_id, username)</code></td></tr>
+<tr><td><code>channel_identity</code></td><td><code>id</code>, <code>tenant_id</code>, <code>channel</code>, <code>external_user_id</code>, <code>external_chat_id</code>, <code>chat_type</code>, <code>user_id</code>, <code>session_id</code></td><td><code>uk(tenant_id, channel, external_user_id, external_chat_id)</code>；群聊/单聊会话隔离</td></tr>
+<tr><td><code>session</code></td><td><code>id</code>, <code>tenant_id</code>, <code>user_id</code>, <code>title</code>, <code>status</code>, <code>closed_at</code></td><td>会话生命周期</td></tr>
+<tr><td><code>turn</code></td><td><code>id</code>, <code>tenant_id</code>, <code>session_id</code>, <code>user_id</code>, <code>idempotency_key</code>, <code>user_message</code>, <code>status</code>, <code>answer</code>, <code>error_reason</code>, <code>trace_id</code>, <code>created_at</code>, <code>finished_at</code></td><td><code>uk(tenant_id, user_id, idempotency_key)</code> 幂等</td></tr>
+<tr><td><code>turn_event</code></td><td><code>id</code>, <code>turn_id</code>, <code>seq</code>, <code>type</code>, <code>payload</code></td><td><code>uk(turn_id, seq)</code>；SSE 续读与渠道补偿</td></tr>
+<tr><td><code>turn_diagnostic</code></td><td><code>turn_id</code>(uk), <code>tenant_id</code>, <code>session_id</code>, <code>user_id</code>, <code>user_message_masked</code>, <code>status</code>, <code>total_ms</code>, <code>detail_json</code></td><td>诊断详情 JSON 树打码后落库</td></tr>
+<tr><td><code>long_term_memory</code></td><td><code>id</code>, <code>tenant_id</code>, <code>user_id</code>, <code>content</code>, <code>source</code>, <code>status</code>, <code>expires_at</code></td><td>稳定偏好，排除 PII/一次性数据</td></tr>
+<tr><td><code>session_summary</code></td><td><code>id</code>, <code>session_id</code>(uk), <code>tenant_id</code>, <code>summary_json</code></td><td>关闭会话异步蒸馏，幂等</td></tr>
+<tr><td><code>channel_msg_dedup</code></td><td><code>tenant_id</code>, <code>channel</code>, <code>msg_id</code>, <code>turn_id</code>, <code>created_at</code></td><td>渠道重复投递去重，带 TTL 清理</td></tr>
+<tr><td><code>channel_feedback</code></td><td><code>id</code>, <code>tenant_id</code>, <code>turn_id</code>, <code>feedback_id</code>, <code>rating</code>, <code>comment</code>, <code>created_at</code></td><td>企微用户反馈，R5 评测真实数据入口；<code>uk(feedback_id)</code></td></tr>
+</tbody>
+</table>
+<p>渠道层的<strong>连接态与流式态不入库</strong>（<code>req_id</code> / <code>stream.id</code> / 连接租约 / feedback 映射都在 Redis）： 它们是秒级生命周期的高频可变状态，落库会带来无意义写放大；Redis TTL 已覆盖 24h 回复窗口。 <code>channel_identity</code> 额外落 <code>external_chat_id</code> + <code>chat_type</code>，因为群聊与单聊必须视为独立会话。</p>
+<p>所有业务表带 <code>tenant_id</code>；MyBatis-Plus 租户处理器统一注入条件，配合 <code>ThreadLocal</code> 租户上下文 （<code>config</code>+<code>common</code> 提供），请求入口设置、出口清理，避免线程池复用串租户。</p>
+<h2 id="p1-a6">4. 关键链路设计</h2>
+<h3 id="p1-a7">4.1 提交 → 回复（异步 + SSE）</h3>
+<p><code>POST /api/turns</code>（同步，立即返回）→ 鉴权/租户上下文 → 幂等键校验（唯一键冲突即返回已有 turnId） → Redis 限流（<code>aics:rl:turn:{tenant}:{user}</code>）→ 会话租约（<code>aics:lease:session:{id}</code>，SET NX PX） → 生成 turnId + traceId → 落 <code>turn</code>、<code>turn_event(seq=1, turn_started)</code> → 投递到独立线程池 → 返回 turnId。线程池内：建诊断采集器（唯一时间原点）→ 绑定出向调用作用域 （try-with-resources，close 必须恢复上一层，防线程池复用串轮）→ 守卫 → 上下文构建 → 模型流式 → 事件循环（一边写节点一边发 SSE 事件）→ 终态收口。</p>
+<p>终态三条路径（成功/失败/中断）统一：落 <code>turn.status</code> → 写 <code>turn_event(turn_finished)</code> → <strong>落诊断</strong> → 发布 Kafka <code>aics.turn.terminal</code> → 释放租约。顺序是硬约束，否则消费侧读不到证据。</p>
+<h3 id="p1-a8">4.2 SSE（跨实例实时推送 + 持久化兜底）</h3>
+<p><code>GET /api/turns/{turnId}/events?after=N</code>：</p>
+<ul><li><strong>实时主路径</strong>：执行实例把每个事件写入 <code>turn_event</code> 后，同时向 Redis Pub/Sub 频道 <code>aics:turn:events:{turnId}</code> 发布；持有 SSE 连接的实例（可能是另一台）订阅该频道实时推给客户端。 <strong>轮次执行与 SSE 连接天然可能落在不同实例</strong>，所以推送必须走共享通道，不能靠进程内回调。</li><li><strong>兜底路径</strong>：<code>after=N</code> 续读与 Pub/Sub 丢失补偿，统一从 <code>turn_event</code> 表按序号补齐。 兜底轮询用低频（1s 级）+ 仅在无实时事件时触发，避免退化成高频轮询。</li><li>心跳 15s；收到 <code>turn_finished</code> 收尾；超时发合成终态。</li><li>事件持久化使断线续读与企微出站补偿共用同一事实源。</li></ul>
+<p><strong>为什么不能只靠轮询</strong>：300ms 级 DB 轮询在 N 个并发订阅下会产生约 N×3.3 QPS 的查询放大， 订阅量一上来就把数据库打成瓶颈。实时走 Pub/Sub 后，数据库查询量与订阅数解耦， 这是高并发场景的硬要求（见 <code>specs/multi-instance-ha</code>）。</p>
+<h3 id="p1-a9">4.3 出向调用作用域</h3>
+<p><code>OutboundCallTracer</code> 风格设计：<code>ThreadLocal&lt;Scope&gt;</code> 保存「本轮诊断写入口 + 时钟 + parentSeq + turnId」， <code>ScopeHandle implements AutoCloseable</code> 只记住上一层作用域，<code>close()</code> 恢复。底层模型客户端/工具客户端 只认识 tracer，不认识诊断采集器，避免把采集器层层透传。混合并行场景每个虚拟线程各自 open，天然隔离。 R1 只做 traceId + 结构化日志 + 本地诊断落库，<strong>不引入 Langfuse</strong>，但 span 命名按 OTel <code>gen_ai.*</code> / <code>execute_tool</code> 语义约定，R4 接 OTLP 时无需重命名。</p>
+<h3 id="p1-a10">4.4 工具调用</h3>
+<p>启动时对 <code>http://127.0.0.1:8081/mcp</code> 做 <code>tools/list</code>，用返回的 name/description/inputSchema 注册 Function Calling 定义；调用走 Streamable HTTP。AgentScope 2.0.4 已含 <code>io.modelcontextprotocol.sdk:mcp:0.17.2</code>， 优先用其客户端能力，不自己拼协议帧。单工具超时以「工具失败结果」回喂模型，不中断整轮。 真实 server 提供 <code>get_order</code>/<code>get_ticket</code>/<code>sum_amounts</code>，读本机 <code>order-service</code> 库（与 8080 共用该 MCP server 是允许的：它是独立测试服务，不是 8080 工程的替身）。</p>
+<h3 id="p1-a11">4.5 守卫</h3>
+<p>规则组（确定性正则快筛）→ 三级判定。可疑才走 <code>small</code> 模型语义复核，只收紧不放松。 放行时用 <code>&lt;user_input&gt;</code> 标签包裹用户原文，注入的系统事实/记忆放标签外。输出事件落库前打码。 <code>DiagnosticPayloadSanitizer</code> 按 JSON 树打码，避免整串正则把长数字 ID 误判成银行卡破坏结构。</p>
+<h3 id="p1-a12">4.6 上下文/记忆</h3>
+<p>短期：按会话读最近 N 轮，token 预算超限触发真实模型压缩；三明治中间件（压缩前快照 → 框架压缩 → 收益守卫校验：摘要失败占位串或压缩后 ≥ 压缩前 70% 则还原），状态存 Redis 多 Pod 共享。 长期：会话关闭后异步蒸馏 → 0~3 条稳定偏好，排除订单号/单笔金额/PII → 落 <code>long_term_memory</code>； 新轮次按 <code>tenant+user</code> 召回注入。摘要落 <code>session_summary</code>，<code>uk(session_id)</code> 幂等。</p>
+<h3 id="p1-a13">4.7 渠道接入（企微智能机器人 · 长连接）</h3>
+<p><strong>接入形态</strong>：企业微信智能机器人 API 模式 + <strong>长连接（WebSocket）</strong>。本服务主动连接 <code>wss://openws.work.weixin.qq.com</code>，发送 <code>aibot_subscribe</code>（BotID + Secret）完成订阅。 相比 URL 回调模式：无需公网域名、无需 AES 加解密、无需验签、无需 access_token 体系， 本地开发与内网部署均可直接跑通。凭证只有 <code>bot-id</code> + <code>secret</code> 两项。</p>
+<p><strong>为什么必须做连接单例</strong>：官方约束「每个智能机器人同一时间只能保持一个有效长连接， 新连接完成订阅后会踢掉旧连接」。多 Pod 若各自建连会互相踢抢，渠道直接不可用。 因此必须分布式选主：Redis 租约 <code>aics:channel:conn:{botId}</code>（SET NX PX + 看门狗续期）， 只有持租约的实例建连；主实例故障租约过期后待命实例接管。官方建议的正是主备切换而非多连接。</p>
+<p><strong>为什么连接实例与执行实例必须解耦</strong>：持连接的实例是单点，但轮次执行不该被它绑死—— 否则该实例一挂，所有会话的执行能力全丢。设计：</p>
+<ol><li>持连接实例收到 <code>aibot_msg_callback</code> → 去重 → 身份映射 → 创建轮次；</li><li>通过 Kafka <code>aics.turn.dispatch</code> 把轮次分发给<strong>任意实例</strong>执行（consumer group 分担）；</li><li>执行实例产出的流式内容经 Kafka <code>aics.channel.stream.{botId}</code> 回传；</li><li>持连接实例消费回传内容，按 <code>req_id</code> + <code>stream.id</code> 调 <code>aibot_respond_msg</code> 推送。</li></ol>
+<p><code>req_id</code> / <code>stream.id</code> / <code>turnId</code> 三者映射存 Redis（TTL 覆盖 24 小时回复窗口），不存 JVM 内存。</p>
+<p><strong>流式适配层（与 SSE 链路的关键差异）</strong>：</p>
+<ul><li>模型增量 <code>text_delta</code> <strong>必须累加为全量</strong>后再推送——<code>stream.content</code> 语义是「截至当前的完整文本」， 不是增量；直接转发增量 token 会导致客户端显示错乱。</li><li><code>stream.id</code> 首次回复时生成，同一轮次内固定复用；<code>finish=true</code> 后不可再更新。</li><li><strong>节流是硬需求</strong>：渠道限流单会话 30 条/分钟、1000 条/小时，逐 token 推送会立刻打爆。 按 800ms~1s 时间窗合并全量后推送一次。</li><li><strong>10 分钟看门狗</strong>：从首次推送起 10 分钟内必须 <code>finish=true</code>，否则流被服务端自动结束。 独立看门狗在安全阈值处主动收口并把轮次标记为超时终态。</li><li>内容上限 20480 字节（UTF-8），按字节安全截断；<code>content</code> 支持 Markdown，RAG 引用/代码块可正常渲染。</li><li>终态四条路径（成功 / 失败 / 守卫拦截 / 超时）<strong>都必须</strong>发出 <code>finish=true</code>，不允许流永久悬挂。</li></ul>
+<p><strong>入站解析要点</strong>：</p>
+<ul><li><code>chattype=group</code> 时带 <code>chatid</code>，正文需去掉开头的 <code>@机器人</code> 前缀；<code>single</code> 时以 <code>userid</code> 作会话标识。</li><li><code>body.msgid</code> 用于去重（<code>channel_msg_dedup</code>）。</li><li>R1 只处理 <code>text</code>；image/voice/file/video/mixed 按 <code>req_id</code> 回一条「暂不支持」说明，不抛异常。</li><li><code>from.userid</code> 可能是加密标识（R1 只做稳定映射，不做明文转换；明文转换需自建应用对接，R1 不引入）。</li></ul>
+<p><strong>反馈事件</strong>：<code>stream.feedback.id</code> 与 <code>turn_id</code> 的映射存 Redis，用户反馈事件按 id 反查后落库。 这是 R5 评测体系的真实数据入口，R1 就要把映射建好，不留到后面补。</p>
+<p><strong>主动推送 <code>aibot_send_msg</code></strong>：能力保留但 R1 不作为主链路使用（前提是用户曾在该会话发过消息）。</p>
+<h2 id="p1-a14">5. 多实例语义与故障降级</h2>
+<table>
+<thead>
+<tr><th>状态</th><th>存放</th><th>多实例保障</th></tr>
+</thead>
+<tbody>
+<tr><td>会话凭证、租约、限流、压缩状态</td><td>Redis <code>aics:*</code></td><td>SET NX PX / 原子递增；无 JVM 内存态</td></tr>
+<tr><td><strong>企微长连接持有权</strong></td><td>Redis <code>aics:channel:conn:{botId}</code></td><td>SET NX PX + 看门狗续期；单 BotID 全局唯一连接</td></tr>
+<tr><td><strong><code>req_id</code> / <code>stream.id</code> / <code>turnId</code> 映射</strong></td><td>Redis <code>aics:channel:stream:{turnId}</code></td><td>TTL 覆盖 24h 回复窗口；跨实例可恢复</td></tr>
+<tr><td>渠道反馈 id → <code>turn_id</code></td><td>Redis <code>aics:channel:feedback:{id}</code></td><td>反馈事件可反查轮次</td></tr>
+<tr><td>轮次、事件、诊断、记忆、账号</td><td>MySQL</td><td>唯一键幂等 + 租户条件</td></tr>
+<tr><td>终态事件、异步蒸馏触发、<strong>渠道轮次分发</strong></td><td>Kafka <code>aics.*</code></td><td>consumer group 分担；消费侧幂等</td></tr>
+<tr><td><strong>渠道流式内容回传</strong></td><td>Kafka <code>aics.channel.stream.{botId}</code></td><td>按 botId 分区，保证同会话顺序</td></tr>
+<tr><td>全局序号</td><td>DB 自增 / Redis INCR</td><td>不用进程内 AtomicLong</td></tr>
+<tr><td>定时清理（去重表、过期记忆）</td><td>分布式锁或幂等批扫</td><td>单 Pod 执行或天然无竞态</td></tr>
+</tbody>
+</table>
+<p><strong>渠道层的单点语义（必须显式承认）</strong>：长连接是全局单例，持连接实例故障到租约过期之间 渠道不可用（秒级窗口）。这是官方协议约束，不是本设计取舍。缓解手段：租约 TTL 取短 + 看门狗续期 + 待命实例快速接管；连接断开事件触发立即重连。执行能力不受影响—— 非连接实例仍可正常处理 HTTP/SSE 链路的轮次。</p>
+<h3 id="p1-a15">5.1 共享存储故障降级矩阵（必须显式决策，禁止默认行为）</h3>
+<table>
+<thead>
+<tr><th>故障</th><th>降级行为</th><th>理由</th></tr>
+</thead>
+<tbody>
+<tr><td>Redis 不可达</td><td><strong>fail-closed</strong>：提交直接拒绝并返回可重试错误；就绪探针转未就绪摘流量</td><td>限流、会话租约、幂等、渠道连接选主都依赖 Redis，绕过会状态失控（超发、并发同会话、连接互踢）</td></tr>
+<tr><td>MySQL 不可达</td><td><strong>fail-closed</strong>：提交拒绝；就绪探针未就绪</td><td>轮次与事件是事实源，写不进去就不能对外承诺</td></tr>
+<tr><td>Kafka 不可达</td><td><strong>降级继续</strong>：轮次终态仍落库、SSE 仍可读终态；事件投递失败记诊断并告警</td><td>终态事实源是 DB，MQ 只是通知通道，不能因通知失败丢业务结果</td></tr>
+<tr><td>Redis Pub/Sub 不可用</td><td><strong>降级继续</strong>：SSE 退化为低频轮询 <code>turn_event</code> 表，延迟升高但内容完整</td><td>持久化事件表是兜底事实源</td></tr>
+<tr><td>主模型/降级模型全不可用</td><td>推兜底话术 + 落失败终态</td><td>不把底层错误裸露给用户</td></tr>
+<tr><td>小模型旁路超时</td><td>保守降级（守卫只收紧不放松；摘要/蒸馏跳过）</td><td>旁路失败不阻断主链路</td></tr>
+<tr><td>MCP server 不可达</td><td><strong>启动即失败</strong>，不做「无工具」静默启动</td><td>工具能力是契约的一部分，静默缺失会让模型编造结果</td></tr>
+<tr><td>企微长连接不可达</td><td>启动明确报错 + 持续重连告警，不静默降级成「渠道已就绪」</td><td>假就绪会让用户消息黑洞</td></tr>
+<tr><td>单实例崩溃</td><td>其余实例继续服务；租约 TTL 到期后可接管；悬挂轮次由超时补偿收口</td><td>多实例高可用的基本要求</td></tr>
+</tbody>
+</table>
+<h3 id="p1-a16">5.2 优雅停机与健康探针</h3>
+<ul><li><strong>优雅停机</strong>（SIGTERM）：置「不再接收新轮次」→ 在途轮次在宽限期内收口到明确终态并发布事件 → 主动释放会话租约与企微连接租约（<strong>主动释放让备实例立即接管，不必等 TTL</strong>） → 关闭 Kafka 消费者（触发 rebalance）→ 超出宽限期强制标记中断终态。 强制 kill 场景靠租约 TTL + 超时补偿兜底，不留永久「处理中」轮次。</li><li><strong>探针</strong>：liveness 只反映进程自身（避免依赖抖动引发重启风暴）； readiness 反映 Redis/MySQL/Kafka/模型可达性，未就绪即从负载均衡摘除但不退出进程。</li></ul>
+<h3 id="p1-a17">5.3 并发容量与背压</h3>
+<ul><li>轮次执行池：有界线程池 + 有界队列 + 明确拒绝策略（返回可重试容量错误），禁止无界排队。</li><li>模型并发、DB 连接池、Redis 连接池、Kafka 消费者并发：全部有界配置，按实例独立生效。</li><li><strong>租户级配额</strong>：防止单一租户打满全局容量拖垮其他租户。</li><li>容量参数集中在配置里，扩容单机吞吐不改代码。</li><li>内存与连接数在高压下必须稳定在配置上限内，不允许持续增长至 OOM。</li></ul>
+<h2 id="p1-a18">6. 可观测与配置</h2>
+<ul><li>Micrometer + Prometheus registry，指标名 <code>aics_turn_total</code>、<code>aics_model_call_ms</code>、 <code>aics_tool_call_total</code>、<code>aics_guard_block_total</code>、<code>aics_rate_limit_total</code>、<code>aics_model_degraded_total</code>。 现有 <code>cs-prometheus</code> 抓取 7070 的 <code>/actuator/prometheus</code>，<strong>本工程不启动也不占用 9090</strong>。</li><li>配置类：<code>AiCsProperties</code> 顶层 + <code>ModelProperties</code> / <code>ChannelProperties</code> / <code>McpProperties</code> / <code>GuardProperties</code> / <code>MemoryProperties</code> 等嵌套，全部 <code>@ConfigurationProperties(prefix="ai.cs")</code>， 启动 <code>@Validated</code> + 显式 fail-fast 检查。后期 Apollo 迁移只换配置源，不动业务代码。</li><li><code>application.yml</code> 明文密钥仅本地；<code>.gitignore</code> 排除 <code>application-local.yml</code>，避免误提交。</li></ul>
+<h2 id="p1-a19">7. 测试策略（实现后执行，本阶段不出报告）</h2>
+<ol><li><strong>单元层</strong>：守卫规则、脱敏、租户处理器、幂等键、压缩收益守卫。</li><li><strong>集成层</strong>：MyBatis-Plus 真实 MySQL、Redis 租约/限流、MCP <code>tools/list</code> 与真实工具调用、 两个真实模型的流式调用、SSE 断线续读。</li><li><strong>E2E 层</strong>（真实链路，非 mock）：</li><ul><li>登录 → 提交 → SSE 逐字 → 终态 → 诊断可回查</li><li>注入攻击被拦且无模型调用记录</li><li>模型自主调用 <code>get_order</code> 并基于真实订单数据作答</li><li>多轮指代接续、会话关闭蒸馏、新会话召回长期记忆</li><li>幂等重提、并发租约、中断、模型全失败兜底</li><li>渠道（企微长连接）：连接选主、订阅、入站解析与去重、身份映射、增量转全量节流推送、终态收口</li></ul><li><strong>多实例 E2E</strong>：起 2 个实例（7070 + 7071）共享同一 Redis/MySQL，验证凭证共享、租约互斥、 事件不重不漏、跨实例 SSE 实时推送、企微连接选主与主备接管、故障转移。</li><li><strong>容量与高可用验收</strong>（见 §9）：多实例压测 + 故障注入 + 优雅停机。</li><li>通过后输出 <code>docs/R1-测试报告.md</code>，明确区分「已端到端验证 / 仅验证局部 / 未验证」。</li></ol>
+<h2 id="p1-a20">8. 风险与待确认项</h2>
+<table>
+<thead>
+<tr><th>#</th><th>事项</th><th>影响</th><th>处理</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>企微长连接是全局单连接，持连接实例是单点</td><td>该实例故障到租约过期之间渠道不可用（秒级）</td><td>官方协议约束，非设计取舍。短租约 TTL + 看门狗续期 + 待命实例接管；执行能力与连接解耦，不受影响</td></tr>
+<tr><td>2</td><td>8081 MCP server 当前未启动</td><td>工具调用 E2E 无法执行</td><td>测试前按 README 拉起（JDK21 + Maven），不写替身</td></tr>
+<tr><td>3</td><td><code>gpt-6-luna</code> key 明文在 8080 配置里</td><td>需复制到新工程</td><td>用户自行填入新 <code>application.yml</code>，不在此文档明文</td></tr>
+<tr><td>4</td><td>AgentScope 2.0.4 与 Spring Boot 3.5 依赖矩阵</td><td>可能版本冲突</td><td>不 import BOM；冲突用 <code>dependencyManagement</code> 显式收敛</td></tr>
+<tr><td>5</td><td>第一章能力面较宽（9 capability）</td><td>实现周期长</td><td>按 <code>tasks.md</code> 的增量顺序推进，每个增量结束都能跑通并留验证记录</td></tr>
+<tr><td>6</td><td>企微 Secret 已在截图/对话中暴露</td><td>凭证泄露风险</td><td>R1 上线前在企微后台刷新一次（旧 Secret 立即失效），同步更新配置</td></tr>
+<tr><td>7</td><td>渠道限流 30 条/分钟与流式体验冲突</td><td>逐 token 推送会被限流</td><td>增量累加为全量 + 时间窗合并节流，这是硬需求不是优化项</td></tr>
+<tr><td>8</td><td>10 分钟流式时限 vs 长工具链</td><td>流被服务端自动结束</td><td>独立看门狗在安全阈值强制 <code>finish=true</code> 收口并记超时终态</td></tr>
+<tr><td>9</td><td><strong>目标并发/吞吐/SLA 绝对值尚未给定</strong></td><td>无法定义压测通过阈值</td><td>规格已按「有界容量 + 明确背压 + 压测验收」定义；绝对值待用户拍板后写入 §9</td></tr>
+<tr><td>10</td><td>SSE 原方案（300ms 轮询 DB）在高并发下会打爆数据库</td><td>订阅量上升即瓶颈</td><td>已改为 Redis Pub/Sub 实时主路径 + DB 低频兜底（§4.2）</td></tr>
+<tr><td>11</td><td><strong>主模型端点境内直连不可达</strong>（实测 <code>CONNECT tunnel failed 502</code>）</td><td>不配代理则主链路全部失败</td><td>出向客户端按端点支持代理配置（<code>ai.cs.model.primary.proxy-host/port</code>）；生产网络可直连时留空即可，不写死在代码里</td></tr>
+<tr><td>12</td><td><strong>既有 Kafka 广播地址为 <code>127.0.0.1:9092</code></strong>（<code>KAFKA_ADVERTISED_LISTENERS</code>）</td><td>容器内 <code>127.0.0.1</code> 不是宿主机，容器化运行无法完成元数据握手</td><td>不擅自改既有 Kafka 配置。R1 多实例 E2E 用宿主机双进程（7070/7071）验证；容器化消费 Kafka 需为其增加容器可达的广播监听器，属独立事项</td></tr>
+<tr><td>13</td><td><strong>Maven 全局 settings 把 <code>*</code> 镜像到不可达的公司 nexus</strong></td><td>联网构建失败；离线构建时本地已缓存依赖被判 <code>present, but unavailable</code>（来源 id 不匹配）</td><td>提供可选项目级 <code>tools/maven-settings.xml</code>（id=central 指向中央仓库），<code>mvn -s tools/maven-settings.xml</code> 兜底；不改全局配置，nexus 恢复后仍走公司治理</td></tr>
+<tr><td>14</td><td>技术选型不得因「客服场景」降级</td><td>用场景当借口会选到简化实现，达不到工业级能力要求</td><td>见 CONSTITUTION §1.0：场景只是载体，选型以工业级主流成熟方案为唯一判据（如熔断重试用 Resilience4j 而非手写、追踪按 OTel 语义约定、架构约定用 ArchUnit 门禁）</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a21">9. 容量与高可用目标</h2>
+<p><strong>设计原则</strong>：容量能力靠「无状态 + 共享存储 + 有界资源 + 明确背压 + 水平扩容」实现， 不靠单机堆硬件。所有容量参数有界、可配、按实例独立生效。</p>
+<p><strong>待用户拍板的绝对指标</strong>（未定前不写入代码默认值，配置项先留占位）：</p>
+<table>
+<thead>
+<tr><th>指标</th><th>建议值</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td>集群目标并发轮次</td><td>待定</td><td>同时在执行的轮次数（= 集群执行池总容量）</td></tr>
+<tr><td>提交吞吐</td><td>待定</td><td>每秒可接受的提问提交数</td></tr>
+<tr><td>首字延迟 P95</td><td>待定</td><td>提交到首个 <code>delta</code> 事件</td></tr>
+<tr><td>完整轮次 P95</td><td>待定</td><td>受模型耗时主导</td></tr>
+<tr><td>可用性目标</td><td>待定</td><td>如 99.9%，需明确是否含模型供应商故障</td></tr>
+<tr><td>实例数与扩容基线</td><td>待定</td><td>单实例可承载的并发轮次，用于反推实例数</td></tr>
+</tbody>
+</table>
+<p><strong>验收方式（不依赖具体数值即可执行）</strong>：</p>
+<ol><li>多实例压测：按目标并发施压，验证错误率、延迟分位、内存与连接数稳定在上限内， 无状态错乱、无重复执行、无事件丢失。</li><li>故障注入：随机 kill 实例，验证服务不中断、在途轮次收口、租约可接管。</li><li>优雅停机：验证流量平滑转移、在途轮次收口、租约主动释放。</li><li>订阅放大验证：并发 SSE 订阅数增长时，数据库查询量不随之线性增长。</li><li>租户隔离验证：单租户打满容量时其他租户仍可用。</li></ol>
+<p><strong>未验证即未通过</strong>：单实例测试结果不得作为高可用能力通过的依据。</p>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">任务清单（可执行、可追溯到验收场景）</div><div class="part-src">tasks.md</div></div>
+<h1 id="p2-a1">Tasks: R1 商用级 Agent 最小闭环</h1>
+<blockquote>
+<p>状态：<strong>待确认，确认后才执行</strong>。任务编号与 <code>specs/**/spec.md</code> 的验收场景通过 AT 编号追溯；</p>
+<p>实现阶段每个任务完成后必须留下真实验证记录，禁止以「测试通过」冒充「链路成立」。</p>
+<p><strong>本清单是实现阶段的唯一进度事实源</strong>：每条任务都带「判据」，判据是<strong>可机械验证</strong>的完成标准</p>
+<p>（命令输出、表结构、接口响应、日志字段、指标可抓取）。做不到判据就不算完成，不允许「基本好了」。</p>
+<p>第 10 组「横切门禁」在<strong>每一组交付前</strong>都要重跑一遍，不是最后才做。</p>
+</blockquote>
+<h2 id="p2-a2">0. 工程与 SDD 骨架</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 <code>com.ai</code>， 一级包 <code>config/agent/common/utils/controller/service/mapper/entity/dto</code>。 判据：<code>mvn -q compile</code> 通过；9 个一级包目录均存在；<code>application.yml</code> 中 <code>server.port=7070</code>。</span></li><li class="task done"><span class="box"></span><span class="txt">0.2 依赖矩阵：MyBatis-Plus、Redis、Kafka、Micrometer + Prometheus registry、 AgentScope 2.0.4 按需 artifact（<strong>不 import 其 BOM</strong>）、MCP SDK。 判据：<code>mvn dependency:tree</code> 无版本冲突；<code>mvn -o compile</code> 离线可编译；未引入 agentscope BOM。</span></li><li class="task done"><span class="box"></span><span class="txt">0.3 <code>openspec/config.yaml</code> 配置 <code>context</code>（技术栈、包结构、商用标准）与 <code>rules</code> （注释门禁、验收场景门禁、真实链路门禁、阿里 Java 规范门禁、无状态/多实例门禁）。 判据：<code>openspec validate --all --strict</code> 通过。</span></li><li class="task done"><span class="box"></span><span class="txt">0.4 <code>AiCsProperties</code> 类型化配置 + 启动 fail-fast 校验（模型地址与密钥、MCP 地址、数据库、 Redis、企微 BotID+Secret）。 判据：任一关键项缺失时<strong>启动失败</strong>并打印缺失项名；不得静默降级成「无模型/无工具也能启动」。</span></li><li class="task"><span class="box"></span><span class="txt">0.5 <code>docker-compose.yml</code>：只编排本应用，外部引用已有 MySQL/Redis/Kafka，独立 project name。 判据：<code>docker compose config</code> 通过；<code>docker compose up -d</code> 后既有容器 <code>docker ps</code> 的 Uptime 不变。</span></li><li class="task"><span class="box"></span><span class="txt">0.6 编码规范落地：引入阿里 Java 规范检查（IDEA 插件 / Maven 静态检查二选一），与 <code>CONSTITUTION.md</code> §7.2 对齐。 判据：检查可运行；当前代码违规数为 0；规则集覆盖命名/OOP/集合/并发/异常日志/MySQL。</span></li><li class="task"><span class="box"></span><span class="txt">0.7 容量参数集中配置：执行池、连接池、消费者并发、租户配额、超时与队列上限全部有界可配。 判据：代码中无容量魔法值；全部可在 yml 覆盖；绝对指标缺口处显式标注「待拍板」（见 <code>design.md</code> §9）。</span></li><li class="task done"><span class="box"></span><span class="txt">0.8 文档产物链路：<code>tools/render-docs.py</code> 单向生成四份 HTML；工件变更后重跑。 判据：<code>python3 tools/render-docs.py --check</code> 通过；<code>docs/</code> 下无手工编辑痕迹。</span></li><li class="task"><span class="box"></span><span class="txt">0.9 请求级 traceId 基线：入口生成/透传 traceId，写入 MDC，日志按结构化输出。 判据：同一请求的所有日志行含同一 traceId；日志中无密钥、无未脱敏 PII。</span></li><li class="task"><span class="box"></span><span class="txt">0.10 全局异常处理与统一错误响应（认证失败、参数错误、限流、内部错误）。 判据：四类错误均返回统一结构与稳定错误码；响应体不含堆栈与内部类名。</span></li><li class="task"><span class="box"></span><span class="txt">0.11 测试基线：JUnit5 + 断言库可运行，关键路径测试不使用 mock 冒充真实链路。 判据：<code>mvn test</code> 通过；测试代码中无「假模型/假 MCP/内存替身」充当被测对象。</span></li></ul>
+<h2 id="p2-a3">1. 数据层与租户（tenant-auth）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">1.1 建库 <code>ai_cs_platform</code> + 版本化迁移机制（推荐 Flyway，<code>db/migration/V*__*.sql</code>）。 判据：启动时自动迁移；重复启动不报错；迁移脚本纳入版本库。</span></li><li class="task"><span class="box"></span><span class="txt">1.2 建全部 11 张表：<code>tenant</code>、<code>account</code>、<code>channel_identity</code>、<code>session</code>、<code>turn</code>、<code>turn_event</code>、 <code>turn_diagnostic</code>、<code>long_term_memory</code>、<code>session_summary</code>、<code>channel_msg_dedup</code>、<code>channel_feedback</code>。 判据：<code>SHOW TABLES</code> 返回 11 张；每表含 <code>id</code>/<code>created_at</code>/<code>updated_at</code>；varchar 均指定长度。</span></li><li class="task"><span class="box"></span><span class="txt">1.3 索引与唯一约束：幂等键、事件序号、渠道身份、诊断 turnId、摘要 sessionId。 判据：<code>uk(tenant_id,user_id,idempotency_key)</code>、<code>uk(turn_id,seq)</code>、<code>uk(tenant_id,channel,external_user_id,external_chat_id)</code>、 <code>uk(turn_id)</code>（诊断）、<code>uk(session_id)</code>（摘要）均存在；索引命名符合 <code>idx_</code>/<code>uk_</code>。</span></li><li class="task"><span class="box"></span><span class="txt">1.4 entity / mapper（MyBatis-Plus），与表一一对应，不跨层暴露 entity。 判据：11 个 entity + 对应 mapper 编译通过；对外接口只出 <code>dto</code>。</span></li><li class="task"><span class="box"></span><span class="txt">1.5 请求级租户上下文：入口设置、请求结束清理（ThreadLocal 必须回收）。 判据：线程池复用后新请求读不到上一次租户；<code>finally</code> 中清理；无 ThreadLocal 泄漏。</span></li><li class="task"><span class="box"></span><span class="txt">1.6 租户行处理器：MyBatis-Plus 自动注入 <code>tenant_id</code> 条件，配置白名单表。 判据：任意业务查询 SQL 自动带 <code>tenant_id</code>；白名单表（<code>tenant</code> 等）不加条件。</span></li><li class="task"><span class="box"></span><span class="txt">1.7 账号登录：BCrypt 校验、凭证签发、Redis 共享会话、注销失效。 判据：登录成功返回凭证；Redis 中存在会话键且带 TTL；注销后该凭证立即失效。</span></li><li class="task"><span class="box"></span><span class="txt">1.8 统一认证过滤器与失败响应。 判据：无凭证/过期凭证/伪造凭证均返回统一 401 结构；不区分「用户不存在」与「密码错误」。</span></li><li class="task"><span class="box"></span><span class="txt">1.9 验证：跨租户访问被拒、双实例凭证共享、密钥缺失启动失败。 判据：租户 A 访问租户 B 的 sessionId 返回 403/404 且无数据泄漏；7070 签发的凭证在 7071 可用。</span></li></ul>
+<h2 id="p2-a4">2. 轮次与 SSE（chat-turn / streaming-sse）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">2.1 幂等提交接口 <code>POST /api/turns</code> + 幂等键唯一约束。 判据：同幂等键重复提交返回同一 turnId，不产生第二条 <code>turn</code> 记录。</span></li><li class="task"><span class="box"></span><span class="txt">2.2 Redis 限流（租户 + 用户维度）。 判据：超阈值返回明确限流错误码；限流计数存 Redis，多实例共享同一配额。</span></li><li class="task"><span class="box"></span><span class="txt">2.3 会话租约：<code>SET NX PX</code> 获取、终态释放、TTL 兜底自愈。 判据：同会话并发提交只有一轮进入执行；进程被 kill 后租约按 TTL 自动过期并可被新请求获取。</span></li><li class="task"><span class="box"></span><span class="txt">2.4 轮次与事件落库：<code>turn</code> + <code>turn_event(seq)</code>，<code>seq</code> 全局唯一。 判据：<code>seq</code> 由 DB/Redis 生成，不用进程内 <code>AtomicLong</code>；同 turn 的 seq 连续且不重复。</span></li><li class="task"><span class="box"></span><span class="txt">2.5 有界执行池 + 有界队列 + 明确拒绝策略。 判据：线程池<strong>不用 <code>Executors</code> 创建</strong>；队列满时按既定策略拒绝并返回明确错误，不静默丢弃。</span></li><li class="task"><span class="box"></span><span class="txt">2.6 SSE 端点 <code>GET /api/turns/{turnId}/events?after=N</code>：续读、心跳、终态、超时收尾。 判据：<code>after=N</code> 只补发 seq&gt;N 的事件；15s 心跳可观测；收到 <code>turn_finished</code> 后连接正常收尾。</span></li><li class="task"><span class="box"></span><span class="txt">2.7 实时推送走 Redis Pub/Sub <code>aics:turn:events:{turnId}</code>，支持执行实例与 SSE 实例不同。 判据：7070 执行、7071 订阅可实时收到事件；进程内无跨请求回调依赖。</span></li><li class="task"><span class="box"></span><span class="txt">2.8 <code>turn_event</code> 表降为低频兜底与断线续读。 判据：正常流式期间无高频 DB 轮询；断线重连后事件不丢不重。</span></li><li class="task"><span class="box"></span><span class="txt">2.9 三条终态路径收口（成功 / 失败 / 中断）+ Kafka <code>aics.turn.terminal</code>。 判据：三条路径均落 <code>turn.status</code>、写 <code>turn_finished</code>、<strong>先落诊断再发事件</strong>、释放租约。</span></li><li class="task"><span class="box"></span><span class="txt">2.10 轮次中断（用户取消）能力。 判据：取消后轮次进入中断终态，不再产生模型输出，事件流正常收尾。</span></li><li class="task"><span class="box"></span><span class="txt">2.11 验证：重复提交、并发租约、断线续读、中断、双实例租约互斥。 判据：五项均有真实运行记录（请求/响应或日志），不是单元测试断言。</span></li></ul>
+<h2 id="p2-a5">3. 模型网关（model-gateway）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">3.1 OpenAI 兼容流式客户端（主/小模型共用实现，配置区分实例）。 判据：真实调用可拿到增量 <code>text_delta</code>；两套配置指向不同端点与模型名。</span></li><li class="task"><span class="box"></span><span class="txt">3.2 超时 / 重试 / 降级 / 兜底话术。 判据：5xx 与网络错误按策略重试；4xx 不重试；全部供应商失效时推兜底话术并记失败终态。</span></li><li class="task"><span class="box"></span><span class="txt">3.3 接入真实 <code>gpt-6-luna</code>（主）与 <code>agnes-2.5-flash</code>（小）。 判据：两个模型均有真实调用成功记录；小模型走配置化短旁路预算。</span></li><li class="task"><span class="box"></span><span class="txt">3.4 token 计量与预算控制。 判据：单轮 token 用量可从诊断/指标读出；超预算有明确行为（截断或拒绝），不静默超发。</span></li><li class="task"><span class="box"></span><span class="txt">3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。 判据：五项均有真实运行证据；降级路径不产生「假装成功」的答复。</span></li></ul>
+<h2 id="p2-a6">4. 上下文与记忆（context-memory）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">4.1 短期上下文构建：按会话读最近 N 轮，注入位置在用户输入标签之外。 判据：第二轮提问能接续第一轮指代；注入内容不出现在 <code>&lt;user_input&gt;</code> 标签内。</span></li><li class="task"><span class="box"></span><span class="txt">4.2 token 预算 + 三明治压缩中间件（快照 → 真实模型压缩 → 收益守卫还原）。 判据：摘要失败占位串或压缩后 token ≥ 原 70% 时<strong>还原压缩前上下文</strong>；压缩状态存 Redis。</span></li><li class="task"><span class="box"></span><span class="txt">4.3 长期记忆召回与注入（<code>long_term_memory</code>，ACTIVE 且未过期）。 判据：跨会话可召回同一用户的稳定偏好；过期与停用记忆不被注入。</span></li><li class="task"><span class="box"></span><span class="txt">4.4 会话关闭异步蒸馏：产出 <code>session_summary</code> + 0~3 条长期记忆。 判据：关闭后异步产出摘要；蒸馏排除订单号/单笔金额/PII；失败有明确告警与重试语义。</span></li><li class="task"><span class="box"></span><span class="txt">4.5 <code>session_summary</code> 幂等（<code>uk(session_id)</code>）。 判据：重复关闭同一会话不产生第二条摘要。</span></li><li class="task"><span class="box"></span><span class="txt">4.6 验证：多轮指代接续、压缩无收益还原、跨会话召回、重复关闭幂等、双实例上下文共享。 判据：五项均有真实运行证据；双实例下同一会话上下文一致。</span></li></ul>
+<h2 id="p2-a7">5. 输入守卫（input-guard）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">5.1 规则组确定性快筛 + 三级判定（放行 / 可疑 / 拦截）。 判据：注入样例命中拦截；正常业务提问放行；判定结果写入诊断节点。</span></li><li class="task"><span class="box"></span><span class="txt">5.2 拦截终态：直接产出安全话术，不进入主模型。 判据：被拦轮次的诊断中<strong>无主模型调用记录</strong>，终态为明确状态。</span></li><li class="task"><span class="box"></span><span class="txt">5.3 <code>&lt;user_input&gt;</code> 结构隔离 + 输出侧敏感信息打码。 判据：落库与日志中的手机号等 PII 已打码；注入内容位于标签之外。</span></li><li class="task"><span class="box"></span><span class="txt">5.4 可疑输入走小模型语义复核，<strong>只收紧不放松</strong>。 判据：判攻击 → 升级拦截；判无害 → 剥离危险片段后放行；不存在「复核后放宽」的路径。</span></li><li class="task"><span class="box"></span><span class="txt">5.5 复核失败保守降级。 判据：小模型超时/失败时不放宽判定，轮次落到明确终态。</span></li><li class="task"><span class="box"></span><span class="txt">5.6 验证：注入被拦、正常放行、升级拦截、剥离放行、复核失败保守处理。 判据：五项均有真实运行证据。</span></li></ul>
+<h2 id="p2-a8">6. 工具调用（tool-calling）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">6.1 启动时对 <code>http://127.0.0.1:8081/mcp</code> 做 <code>tools/list</code>，以返回值为<strong>唯一事实源</strong>。 判据：工具名/描述/schema 全部来自 <code>tools/list</code>；代码中无工具名清单或映射表。</span></li><li class="task"><span class="box"></span><span class="txt">6.2 MCP 不可达时 fail-fast。 判据：8081 未启动时应用启动失败并明确报错，不以「无工具」静默启动。</span></li><li class="task"><span class="box"></span><span class="txt">6.3 Function Calling 定义注册与模型侧工具选择。 判据：模型能自主决定调用哪个工具；无工具需求时不产生调用。</span></li><li class="task"><span class="box"></span><span class="txt">6.4 工具执行 + 结果回喂闭环 + 单工具超时预算。 判据：真实 <code>get_order</code> 查到数据并被模型用于作答；单工具超时以「工具失败结果」回喂，不中断整轮。</span></li><li class="task"><span class="box"></span><span class="txt">6.5 工具调用诊断节点 + 出向作用域正确恢复。 判据：诊断中可见工具节点与耗时；线程池复用后不串轮。</span></li><li class="task"><span class="box"></span><span class="txt">6.6 验证：真实 <code>get_order</code> 查询作答、工具超时回喂、无工具直答、线程池复用不串轮。 判据：四项均有真实运行证据（真实 MCP server，非替身）。</span></li></ul>
+<h2 id="p2-a9">7. 渠道接入（wecom-channel · 企微智能机器人长连接）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">7.1 分布式选主：Redis 租约 <code>aics:channel:conn:{botId}</code>（SET NX PX + 看门狗续期 + 释放）。 判据：双实例同时启动只有一个建连；待命实例不建连；主实例释放后待命实例可接管。</span></li><li class="task"><span class="box"></span><span class="txt">7.2 WebSocket 客户端：连接 <code>wss://openws.work.weixin.qq.com</code> → <code>aibot_subscribe</code>（BotID+Secret） → 心跳 → 断线退避重连 → 订阅失败明确告警。<strong>无官方 Java SDK，按协议自行实现</strong>。 判据：真实建连并订阅成功；断网后自动重连；订阅失败有明确错误日志而非静默。</span></li><li class="task"><span class="box"></span><span class="txt">7.3 入站解析：<code>aibot_msg_callback</code>（群聊去 <code>@机器人</code> 前缀 / 单聊取 userid）、<code>msgid</code> 去重。 判据：群聊与单聊均能正确取到提问正文；重复 <code>msgid</code> 不产生第二轮。</span></li><li class="task"><span class="box"></span><span class="txt">7.4 身份映射：<code>channel_identity</code> 落库，群聊与单聊会话隔离。 判据：同一用户在不同群得到不同会话；映射唯一约束生效。</span></li><li class="task"><span class="box"></span><span class="txt">7.5 非文本消息处理：image/voice/file/video/mixed 回「暂不支持」说明。 判据：按 <code>req_id</code> 回一条说明；不抛异常、不产生悬挂流。</span></li><li class="task"><span class="box"></span><span class="txt">7.6 连接实例与执行实例解耦：入站经 Kafka <code>aics.turn.dispatch</code> 分发任意实例执行； 流式内容经 <code>aics.channel.stream.{botId}</code> 回传。 判据：执行落在非持连接实例时仍能正常回推；持连接实例故障不导致全部会话失去执行能力。</span></li><li class="task"><span class="box"></span><span class="txt">7.7 <code>req_id</code> / <code>stream.id</code> / <code>turnId</code> 映射存 Redis（TTL 覆盖 24 小时回复窗口）。 判据：映射不存 JVM 内存；TTL 期内可反查；过期后明确失败而非错推。</span></li><li class="task"><span class="box"></span><span class="txt">7.8 流式适配层：增量 <code>text_delta</code> 累加为全量 → 时间窗节流（≤30 条/分钟）→ <code>aibot_respond_msg</code>（<code>stream.id</code> 复用、20480 字节安全截断）。 判据：客户端显示不出现重复/断裂文本；高频增量下不触发渠道限流；超长内容按字节安全截断。</span></li><li class="task"><span class="box"></span><span class="txt">7.9 终态收口：成功 / 失败 / 守卫拦截 / 超时四条路径<strong>都</strong>发 <code>finish=true</code>；10 分钟看门狗强制收口。 判据：四条路径均实测收口；无永久悬挂流。</span></li><li class="task"><span class="box"></span><span class="txt">7.10 反馈事件：<code>stream.feedback.id</code> 反查 <code>turn_id</code> 落 <code>channel_feedback</code>。 判据：真实反馈事件可反查到轮次并落库（这是 R5 评测的数据入口）。</span></li><li class="task"><span class="box"></span><span class="txt">7.11 验证：真实企微群内 @机器人 提问并收到流式答复、双实例只有一条连接、主实例 kill 后备实例接管、 重复 msgid 不产生第二轮、增量未按全量推送会显示错乱（<strong>反向验证</strong>）、高频增量被节流、 超时看门狗收口、反馈可反查轮次、凭证缺失 fail-fast。 判据：九项均有真实运行证据；<strong>不使用假连接、模拟回调或本地假消息</strong>。</span></li></ul>
+<h2 id="p2-a10">8. 可观测基线（observability-baseline）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">8.1 轮次诊断采集器：时间线节点、指标字段、墙钟并集口径。 判据：诊断可按 turnId 回查；并行节点耗时按区间并集统计，不出现「累加值大于总耗时」。</span></li><li class="task"><span class="box"></span><span class="txt">8.2 出向调用作用域：<code>ScopeHandle</code> + try-with-resources，close 恢复上一层。 判据：线程池复用后不串轮；异常路径也正确恢复。</span></li><li class="task"><span class="box"></span><span class="txt">8.3 终态前落库，且诊断失败不阻断主链路。 判据：落库失败只告警；轮次结果仍正常返回。</span></li><li class="task"><span class="box"></span><span class="txt">8.4 Micrometer 指标 + Prometheus 可抓取。 判据：<code>/actuator/prometheus</code> 可抓取到轮次、模型、工具、SSE 相关指标。</span></li><li class="task"><span class="box"></span><span class="txt">8.5 脱敏：诊断详情 JSON 树打码 + 用户提问摘要截断。 判据：详情脱敏后仍是合法 JSON；长数字 ID 不被误判成银行卡而破坏结构。</span></li><li class="task"><span class="box"></span><span class="txt">8.6 验证：失败轮次仍有完整链路、诊断写入失败不阻断、并行耗时口径、指标可抓取、脱敏后 JSON 合法。 判据：五项均有真实运行证据。</span></li></ul>
+<h2 id="p2-a11">9. 多实例高可用与高并发（multi-instance-ha）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">9.1 无状态审查：逐类确认会话凭证、限流、租约、压缩状态、渠道连接持有权、流式映射、反馈映射、序号 全部在 Redis/MySQL；进程内只保留请求级与单轮级状态且必然清理。 判据：产出审查清单并逐项标注存放位置；发现 JVM 内存态即视为未完成。</span></li><li class="task"><span class="box"></span><span class="txt">9.2 优雅停机：停止接新轮次 → 在途轮次宽限期内收口 → 主动释放会话租约与企微连接租约 → 关闭消费者； 超宽限期强制标记中断终态。 判据：<code>SIGTERM</code> 后无悬挂轮次、无租约残留、无事件丢失。</span></li><li class="task"><span class="box"></span><span class="txt">9.3 健康探针：liveness 只看进程自身；readiness 覆盖 Redis/MySQL/Kafka/模型可达性。 判据：依赖不可用时 readiness 失败摘流量，但进程不被重启。</span></li><li class="task"><span class="box"></span><span class="txt">9.4 容量与背压：有界执行池 + 有界队列 + 明确拒绝策略；模型并发/连接池/消费者并发有界可配；租户级配额隔离。 判据：超容量时明确拒绝而非堆积；单租户打满不影响其他租户。</span></li><li class="task"><span class="box"></span><span class="txt">9.5 共享存储故障降级按 <code>design.md</code> §5.1 矩阵实现。 判据：Redis/MySQL 不可达 fail-closed；Kafka 与 Pub/Sub 降级继续；模型全失效兜底；MCP 与企微连接不可达 fail-fast。</span></li><li class="task"><span class="box"></span><span class="txt">9.6 验证：任意实例处理任意请求、实例重启不丢状态、扩容不改行为、kill 实例后自愈、 优雅停机无悬挂轮次、Redis 不可用时明确拒绝、超容量明确拒绝、内存与连接数稳定在上限内。 判据：八项均有真实运行证据（双实例起）。</span></li></ul>
+<h2 id="p2-a12">10. 横切门禁（每一组交付前都必须重跑，不是最后才做）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">10.1 三层中文注释：类级（职责/生命周期/并发语义）、方法级（参数/返回/异常与降级/幂等/跨线程）、 方法体内关键分支（为什么这么判断、降级理由、关键常量由来、多实例状态归属）。 判据：抽查无裸方法；改逻辑未同步注释视为未完成。</span></li><li class="task"><span class="box"></span><span class="txt">10.2 阿里 Java 规范违规清零。 判据：静态检查违规数为 0；重点项（线程池不用 <code>Executors</code>、<code>ThreadLocal</code> 回收、日志占位符、 禁止 <code>SELECT *</code>、异常不吞）全部满足。</span></li><li class="task"><span class="box"></span><span class="txt">10.3 无替身：无硬编码假数据、无内存 Map 冒充数据库、无模拟模型、无空返回/占位实现绕过阻塞。 判据：遇到环境阻塞时停下如实报告，不自造接口；代码中无「临时替身」标记残留。</span></li><li class="task"><span class="box"></span><span class="txt">10.4 无 JVM 内存态承载全局一致状态。 判据：与 9.1 审查清单一致；新增共享状态必须落 Redis/MySQL/Kafka。</span></li><li class="task"><span class="box"></span><span class="txt">10.5 fail-fast / fail-closed 按矩阵执行，无静默降级。 判据：关键依赖缺失启动失败；共享存储故障拒绝服务；非关键依赖降级有告警。</span></li><li class="task"><span class="box"></span><span class="txt">10.6 幂等与多实例语义：重复请求不产生重复副作用；序号/ID 全局唯一。 判据：重复提交、重复消费、重复关闭三类均有幂等验证。</span></li><li class="task"><span class="box"></span><span class="txt">10.7 安全与隐私基线：日志与落库无密钥、无未脱敏 PII。 判据：抽查日志与诊断详情；密钥只出现在配置中。</span></li><li class="task"><span class="box"></span><span class="txt">10.8 规格追溯：每条 Requirement 的验收场景都有对应测试或真实运行记录。 判据：抽查若干条 <code>Scenario</code> 能定位到测试方法名或验证记录；无孤儿场景。</span></li><li class="task"><span class="box"></span><span class="txt">10.9 文档同步：工件与 HTML 一致。 判据：<code>python3 tools/render-docs.py --check</code> 通过；<code>openspec validate --all --strict</code> 通过。</span></li></ul>
+<h2 id="p2-a13">11. E2E 自测与测试报告（最后执行）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">11.1 按 <code>design.md</code> §7 跑完单元/集成/E2E 全场景，两个真实模型 + 真实 MCP server 均在线。 判据：全场景有真实运行记录；模型与 MCP 均为真实服务。</span></li><li class="task"><span class="box"></span><span class="txt">11.2 起 2 个实例（7070 / 7071）共享 Redis+MySQL，完成多实例 E2E 与故障转移验证， 含企微长连接选主与主备接管（<strong>渠道是唯一有单点语义的部分，必须实测</strong>）。 判据：双实例下功能与单实例一致；kill 主实例后渠道自动接管。</span></li><li class="task"><span class="box"></span><span class="txt">11.3 容量压测：按 <code>design.md</code> §9 目标并发施压，记录错误率、延迟分位、内存与连接数曲线。 判据：验证无状态错乱、无重复执行、无事件丢失；阈值若为占位值须在报告中标注。</span></li><li class="task"><span class="box"></span><span class="txt">11.4 故障注入：随机 kill 实例、断开 Redis/Kafka，验证降级矩阵与自愈行为符合设计。 判据：每种故障的实际行为与 <code>design.md</code> §5.1 一致，有证据。</span></li><li class="task"><span class="box"></span><span class="txt">11.5 优雅停机验证：流量平滑转移、在途轮次收口、租约主动释放。 判据：停机期间无请求失败（超出预期窗口的除外并说明）。</span></li><li class="task"><span class="box"></span><span class="txt">11.6 输出 <code>docs/R1-测试报告.md</code>，逐项标注「已端到端验证 / 仅验证局部 / 未验证」及证据。 判据：报告覆盖全部 11 组任务；未验证项如实列出，不得省略。</span></li><li class="task"><span class="box"></span><span class="txt">11.7 <code>openspec validate r1-core-agent-loop --strict</code> 通过后 <code>openspec archive</code>，增量规格合入主规格。 判据：归档成功；<code>openspec/specs/</code> 下出现 10 个 capability 的主规格。</span></li></ul>
+</section>
+
+<div class="footer">
+生成时间：2026-12-06 15:36:30 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  项目级 Maven settings（可选，仅在需要时显式启用）：
+      mvn -s tools/maven-settings.xml clean package
+
+  为什么需要它：
+  本机全局 ~/.m2/settings.xml 把 mirrorOf=* 指向公司 nexus
+  （http://nexus.wanshifu.com/repository/maven-public/）。该 nexus 不可达时会出现两类失败：
+    1. 联网构建：所有依赖都去请求不可达的镜像，直接失败；
+    2. 离线/联网复用缓存：本地仓库里明明有 jar，但 _remote.repositories 记录的来源 id
+       可能是 central 也可能是 wanshifu，与当前解析上下文里的仓库 id 不匹配时，
+       会被判定为「present, but unavailable」。
+
+  本文件的做法：
+  声明两个仓库 id（central 与 wanshifu），URL 都指向 Maven 中央仓库。
+  这样无论本地缓存记录的来源是哪一个，都能被接受；同时联网时可以从中央仓库补齐。
+  注意：id 只是标识符，两个 id 指向同一地址不会造成重复下载。
+
+  使用边界（重要）：
+  1. 本文件不替代公司 nexus：nexus 可达时请继续用全局 settings（不加 -s 参数），
+     以便走公司统一的制品治理与审计。
+  2. 本文件不修改任何全局配置，对其他工程无副作用。
+  3. 不要把本文件设为默认构建路径；它只是「公司 nexus 故障时」的兜底手段。
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                              https://maven.apache.org/xsd/settings-1.0.0.xsd">
+
+    <profiles>
+        <profile>
+            <id>central-fallback</id>
+            <repositories>
+                <repository>
+                    <id>central</id>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                </repository>
+                <repository>
+                    <!-- id 与公司 nexus 一致，仅为复用本地已缓存、来源标记为 wanshifu 的构件 -->
+                    <id>wanshifu</id>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                </repository>
+            </repositories>
+            <pluginRepositories>
+                <pluginRepository>
+                    <id>central</id>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                </pluginRepository>
+                <pluginRepository>
+                    <id>wanshifu</id>
+                    <url>https://repo.maven.apache.org/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                </pluginRepository>
+            </pluginRepositories>
+        </profile>
+    </profiles>
+
+    <activeProfiles>
+        <activeProfile>central-fallback</activeProfile>
+    </activeProfiles>
+
+</settings>

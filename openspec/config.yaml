@@ -1,0 +1,57 @@
+# OpenSpec 项目配置（SDD 门禁）
+#
+# schema：工作流 schema，spec-driven = proposal → specs → design → tasks。
+# context：注入所有工件生成指令的项目上下文，让每次产出都带着同一套技术事实与标准。
+# rules：按工件 id 追加的硬规则（与 schema 内置 guidance 叠加，不替换）。
+#
+# 这些规则与 CONSTITUTION.md 同源：CONSTITUTION 是人读的原则，本文件是工具可读的约束。
+
+schema: spec-driven
+
+context: |
+  项目：ai-cs-platform —— 公司级智能客服 Agent 平台，按工业级商用线上应用标准建设，不是 demo。
+  重要定位：智能客服只是业务落地场景，真实目标是掌握工业级智能体应用开发技术；
+  技术选型以「工业级、主流、成熟」为唯一判据，不得因为「客服场景用不上」而降级或自造轮子。
+
+  技术栈（已核实的真实版本）：
+  - JDK 21、Spring Boot 3.5.16（parent 管理依赖；不 import AgentScope BOM）
+  - AgentScope Java 2.0.4（core / harness / extensions-model-openai / extensions-redis）
+  - MyBatis-Plus 3.5.18、MySQL 8.4、Flyway、Redis 7.2、Kafka 3.9.0（spring-kafka）
+  - Resilience4j 2.4.0（熔断/重试，禁止手写重试）、Micrometer + Prometheus
+  - MCP SDK 0.17.2、logstash-logback-encoder 8.0、ArchUnit 1.3.0（架构门禁）
+  - 端口 7070；独立库 ai_cs_platform；Redis key 前缀 aics:；Kafka topic 前缀 aics.
+  - 既有资产 8080 / 8083 不得影响、不得复用其库/键空间/端口
+
+  工程结构：包根 com.ai，一级包 config / agent / common / utils / controller / service /
+  mapper / entity / dto；依赖方向单向 controller → service → agent/mapper；
+  依赖注入一律构造器注入 + final 字段，禁止 @Resource/@Autowired 字段注入。
+
+  真实依赖：主模型 gpt-6-luna（api.openai.com/v1，需出网代理）、小模型 agnes-2.5-flash
+  （aigw.hnygtx.com/v1，可直连）、MCP server 127.0.0.1:8081、企微智能机器人长连接（BotID+Secret）。
+
+  多实例为默认前提：任何跨请求/跨轮次/跨会话状态一律在 MySQL/Redis/Kafka，
+  不得用 JVM 进程内内存承载需要全局一致的状态；外部协议规定全局单例的资源必须分布式选主。
+
+rules:
+  proposal:
+    - 必须写清「交付什么 / 不交付什么 / 完成定义 / 真实依赖」，非目标要显式列出。
+    - 非功能需求必须覆盖：无状态、高可用、高并发、容量验收、幂等、降级、脱敏、可观测。
+    - 不得把「待补真实契约」写成可以先做替身的许可；外部阻塞只能如实标注并 fail-fast。
+  specs:
+    - spec.md 只放 Requirement / Scenario 契约内容，禁止混入讲解性正文
+      （实测：讲解正文能过 validate，但 archive 时会被丢弃，形成四不像）；讲解放 overview.md / proposal.md。
+    - 每条 Requirement 必须用 SHALL / MUST 表达强制程度，且至少一个 Scenario。
+    - Scenario 必须用恰好四个 #（#### Scenario:），用 WHEN/THEN 或 GIVEN/WHEN/THEN 表达。
+    - 验收场景必须可验证：能对应到真实运行证据或测试断言，禁止「体验良好」这类不可验证表述。
+  design:
+    - 每个关键链路必须写明失败降级行为与多实例语义；共享存储故障要给出显式决策矩阵
+      （fail-closed / fail-fast / 降级继续），禁止依赖框架默认行为。
+    - 引入外部协议或 SDK 时必须核实真实契约（字段名、限流、时限、单例约束），不得凭印象设计。
+    - 实现阶段发现的新约束必须回写本文件（风险表），禁止只改代码造成 spec drift。
+    - 技术选型优先采用业界成熟方案并说明理由；不得因业务场景简单而选择简化实现。
+  tasks:
+    - 每条任务必须带「判据」，且判据是可机械验证的（命令输出、表结构、接口响应、日志字段、指标可抓取）。
+    - 任务粒度必须可独立验证；禁止把多个可独立验证的功能塞进一条任务。
+    - 必须包含横切门禁组（注释、阿里规范、无替身、无 JVM 内存态、fail-fast、幂等、隐私、规格追溯、文档同步），
+      并声明该组在每一组交付前重跑。
+    - 必须包含多实例 E2E、容量压测、故障注入、优雅停机与测试报告任务；单实例测试不算高可用通过。
