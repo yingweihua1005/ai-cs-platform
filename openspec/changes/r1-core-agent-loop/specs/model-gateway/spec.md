@@ -11,7 +11,7 @@
 #### Scenario: 旁路调用小模型
 - **GIVEN** 输入守卫判定为可疑需要语义复核
 - **WHEN** 触发复核
-- **THEN** 向 `https://aigw.hnygtx.com/v1` 以 `agnes-2.5-flash` 发起真实调用，其结果影响放行或拦截
+- **THEN** 向 `https://your-ai-gateway.example.com/v1` 以 `agnes-2.5-flash` 发起真实调用，其结果影响放行或拦截
 
 ### Requirement: 超时、重试与降级
 系统 SHALL 为模型调用设置独立超时与可重试判定（4xx 参数错误等不可重试），主模型失败时按配置降级；全部路径耗尽 MUST 推送兜底话术并把终态记为模型降级失败。

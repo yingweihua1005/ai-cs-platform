@@ -29,7 +29,7 @@ R1 用最简方式实现（请求头声明租户与用户标识，入口校验�
   静态页面随应用部署在 `src/main/resources/static/`，采用 HTML + CSS + jQuery，不引入前端构建链。
 - 建立一轮对话的完整执行链路：幂等提交 → 限流 → 会话租约 → 异步执行 → 事件流 → 终态收口。
 - 接入两个**真实**模型：主模型 `gpt-6-luna`（对话主链路），小模型 `agnes-2.5-flash`
-  @ `https://aigw.hnygtx.com/v1`（守卫语义复核、摘要、记忆蒸馏等旁路）。
+  @ `https://your-ai-gateway.example.com/v1`（守卫语义复核、摘要、记忆蒸馏等旁路）。
 - 实现短期记忆（多轮上下文 + token 预算压缩）、长期记忆（跨会话偏好召回）、会话摘要（会话关闭异步蒸馏）。
 - 实现输入守卫：敏感词/注入规则的确定性快筛 + 小模型语义二级复核（只收紧不放松）。
 - 实现工具调用：Function Calling 与真实 MCP 端点，工具定义以端点 `tools/list` 为唯一事实源，
@@ -72,7 +72,7 @@ R1 用最简方式实现（请求头声明租户与用户标识，入口校验�
 - **新增系统**：`ai-cs-platform`（7070）、独立 schema、独立 Redis key 前缀 `aics:`、独立 Kafka topic 前缀 `aics.`。
 - **外部依赖（真实，非替身）**：
   - OpenAI 兼容主模型端点（`api.openai.com/v1`，`gpt-6-luna`）
-  - 小模型端点 `https://aigw.hnygtx.com/v1`（`agnes-2.5-flash`，已 curl 实测可用）
+  - 小模型端点 `https://your-ai-gateway.example.com/v1`（`agnes-2.5-flash`，已 curl 实测可用）
   - 工具端点 `http://127.0.0.1:8081/mcp`（`/Users/yingweihua/Documents/ChatGPT/AI/mcp-test-server`，
     用时启动）。它是独立测试服务，不是 8080 工程的替身；端点地址来自配置，代码不硬编码
   - MySQL 8.4（本机 3306）、Redis 7.2（本机 6379）、Kafka 3.9.0（Docker `gw-kafka`:9092）

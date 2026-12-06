@@ -145,7 +145,7 @@ ai:
       # 小模型：守卫语义复核 / 会话摘要 / 记忆蒸馏等同步旁路。
       # 旁路预算必须显著短于主链路，否则守卫会把整轮拖慢。
       small:
-        base-url: ${AICS_SMALL_BASE_URL:https://aigw.hnygtx.com/v1}
+        base-url: ${AICS_SMALL_BASE_URL:https://your-ai-gateway.example.com/v1}
         model-id: ${AICS_SMALL_MODEL_ID:agnes-2.5-flash}
         # 同上：密钥只走环境变量，禁止写入版本库
         api-key: ${AICS_SMALL_API_KEY}

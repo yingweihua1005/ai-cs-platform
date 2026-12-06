@@ -231,7 +231,7 @@ li.gwt-a .kw { color: #6b21a8; }
         model-id: gpt-6-luna
         api-key: &lt;从现有 8080 平台 application.yml 复制，不在此文档明文&gt;
       small:
-        base-url: https://aigw.hnygtx.com/v1
+        base-url: https://your-ai-gateway.example.com/v1
         model-id: agnes-2.5-flash
         api-key: &lt;用户 2026-12-06 提供的真实 key&gt;</code></pre>
 <p>分工：<code>primary</code> 走对话主链路；<code>small</code> 走守卫语义复核、摘要、记忆蒸馏、意图旁路等同步旁路， 独立短超时（默认 1200ms 级，不复用主链路 45s 预算）。两个端点都是 OpenAI 兼容协议，共用一套 流式客户端实现、两套配置实例。</p>
@@ -500,7 +500,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-06 20:53:02 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-06 21:13:16 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

@@ -58,7 +58,7 @@ context: |
   （瓶颈在模型 IO 不在日志；换 log4j2 需排除 spring-boot-starter-logging 并重写全部日志配置）。
 
   真实依赖：主模型 gpt-6-luna（api.openai.com/v1，需出网代理）、小模型 agnes-2.5-flash
-  （aigw.hnygtx.com/v1，可直连）、工具端点 MCP server 127.0.0.1:8081（独立测试服务，
+  （your-ai-gateway.example.com/v1，可直连）、工具端点 MCP server 127.0.0.1:8081（独立测试服务，
   非 8080 工程替身）、企微智能机器人长连接（BotID+Secret）。
 
   多实例为默认前提：任何跨请求/跨轮次/跨会话状态一律在 MySQL/Redis/Kafka，

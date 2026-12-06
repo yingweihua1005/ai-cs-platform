@@ -32,7 +32,7 @@ ai:
         model-id: gpt-6-luna
         api-key: <从现有 8080 平台 application.yml 复制，不在此文档明文>
       small:
-        base-url: https://aigw.hnygtx.com/v1
+        base-url: https://your-ai-gateway.example.com/v1
         model-id: agnes-2.5-flash
         api-key: <用户 2026-12-06 提供的真实 key>
 ```

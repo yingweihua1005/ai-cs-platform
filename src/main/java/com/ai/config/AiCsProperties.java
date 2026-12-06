@@ -50,7 +50,7 @@ public class AiCsProperties {
      *
      * <p>主/小模型是两套独立配置实例，但共用同一套 OpenAI 兼容流式客户端实现（tasks 3.1）。
      * 两者端点不同：主模型在 {@code api.openai.com}（本地需出网代理），小模型在自建网关
-     * {@code aigw.hnygtx.com}（可直连）。
+     * {@code your-ai-gateway.example.com}（可直连）。
      */
     @Data
     public static class Model {
