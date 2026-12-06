@@ -168,6 +168,13 @@ ai:
       # trigger-messages 留空=只按 token 触发；E2E 验证时临时传 --ai.cs.compaction.trigger-messages=2。
       trigger-tokens: 32000
       keep-tokens: 8000
+      # 收益守卫（tasks 4.2）：压缩失败/无收益不提交，保留原文并熔断。
+      # min-shrink-ratio=0.30：压缩后 token 必须小于原来的 70%（对应原判据「≥原 70% 则还原」）。
+      # max-consecutive-failures=3：连续失败 3 次后本会话暂停自动压缩，Redis 跨实例共享计数。
+      # failure-ttl-hours=24：失败计数 TTL 兜底，超时自动清零避免永久熔断。
+      min-shrink-ratio: 0.30
+      max-consecutive-failures: 3
+      failure-ttl-hours: 24
 
     wecom:
       # 默认关闭：未接入渠道时只跑 HTTP + SSE 链路。

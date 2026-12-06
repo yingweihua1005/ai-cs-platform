@@ -88,6 +88,7 @@ CONTEXT_MEMORY_PARTS = [
 # 4.2 压缩收益守卫：独立方案（对 D1「SDK 已等价」判断的修正，待用户确认）
 COMPACTION_GUARD_PARTS = [
     ("design-4.2-guard.md", "4.2 压缩收益守卫（接入点 / 三道守卫 / 多实例计数 / E2E 矩阵）"),
+    ("test-report-4.2.md", "4.2 自测报告（真实 E2E 证据 / 单测 / 未验证边界）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。

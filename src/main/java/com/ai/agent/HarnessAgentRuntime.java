@@ -1,5 +1,7 @@
 package com.ai.agent;
 
+import com.ai.agent.memory.CompactionFailureCounter;
+import com.ai.agent.memory.GuardedCompactionMiddleware;
 import com.ai.config.AiCsProperties;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
@@ -19,11 +21,14 @@ import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.IsolationScope;
 import io.agentscope.harness.agent.filesystem.spec.RemoteFilesystemSpec;
 import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
+import io.agentscope.harness.agent.workspace.WorkspaceManager;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
@@ -61,6 +66,9 @@ public class HarnessAgentRuntime {
 
     /** Spring Boot 的 Redis 连接属性（spring.data.redis），避免重复造配置。 */
     private final RedisProperties redisProperties;
+
+    /** 压缩失败计数/熔断（Redis 共享，多实例一致）。 */
+    private final CompactionFailureCounter compactionFailureCounter;
 
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
@@ -106,18 +114,34 @@ public class HarnessAgentRuntime {
         RemoteFilesystemSpec filesystem = new RemoteFilesystemSpec(store.baseStore())
                 .isolationScope(IsolationScope.USER);
 
-        // 上下文压缩（tasks 4.2，阈值进 AiCsProperties 不硬编码）：
+        // 上下文压缩（tasks 4.2 + 收益守卫，阈值进 AiCsProperties 不硬编码）：
         //   triggerTokens=32k：客服单轮会话通常远小于此，触发即压缩，token 成本可控；
         //   keepTokens=8k：压缩后原样保留最近 8k token 原文，近期指代连贯性依赖它；
         //   摘要模型不指定（null=主模型）：压缩要吃下 32k 历史，agnes 窗口未验证不敢用。
+        // 方案 B（design-4.2-guard.md §3.1）：常规压缩交给守卫中间件独占；
+        // 传给 SDK 的 config 用「常规永不触发」阈值，只为保留 compactionHook 供应急兜底
+        // （forceCompactAndRetry 用其硬编码 triggerMessages=1，不受此 config 影响）。
         AiCsProperties.Compaction cc = properties.getCompaction();
-        CompactionConfig.Builder ccb = CompactionConfig.builder()
+        CompactionConfig neverTrigger = CompactionConfig.builder()
+                .triggerTokens(Integer.MAX_VALUE)
+                .triggerMessages(Integer.MAX_VALUE)
+                .keepTokens(cc.getKeepTokens())
+                .build();
+        CompactionConfig.Builder guardCcb = CompactionConfig.builder()
                 .triggerTokens(cc.getTriggerTokens())
                 .keepTokens(cc.getKeepTokens());
         if (cc.getTriggerMessages() != null) {
-            ccb.triggerMessages(cc.getTriggerMessages());
+            guardCcb.triggerMessages(cc.getTriggerMessages());
         }
-        CompactionConfig compaction = ccb.build();
+        CompactionConfig realCompaction = guardCcb.build();
+
+        // 守卫中间件需要 WorkspaceManager 做 memory flush，但它在 build() 之后才能从 agent 取到；
+        // 用 Supplier 延迟解析（中间件在推理期才真正调用，那时 agent 已装配完成）。
+        Supplier<WorkspaceManager> wsManagerRef = () -> agent.getWorkspaceManager();
+        GuardedCompactionMiddleware guardedCompaction = new GuardedCompactionMiddleware(
+                wsManagerRef, primary, realCompaction, compactionFailureCounter, jedis,
+                cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(),
+                Duration.ofHours(cc.getFailureTtlHours()));
 
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         agent = HarnessAgent.builder()
@@ -126,18 +150,21 @@ public class HarnessAgentRuntime {
                 .sysPrompt(SYSTEM_PROMPT)
                 .model(primary)
                 .fallbackModel(fallback)
-                .distributedStore(store)
-                .stateStore(stateStore)
-                .filesystem(filesystem)
-                .compaction(compaction)
+                .distributedStore(store)//底座门面
+                .stateStore(stateStore)//短期记忆
+                .filesystem(filesystem)//filesystem 是 workspace 文件空间，长期记忆文件是其中最重要的一类，但不是全部。AGENTS.md / KNOWLEDGE.md / skills/ —— 工作约定、知识、技能文件（既不是短期也不是长期记忆，是 agent 的静态工作资料）
+                .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
+                .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交
                 .maxIters(10)
                 .build();
 
         log.info("HarnessAgent 装配完成：primary={} fallback={} stateStore=RedisAgentStateStore "
-                        + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={}",
+                        + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={} "
+                        + "guard=minShrink{}/maxFail{}/ttl{}h",
                 model.getPrimary().getModelId(), model.getSmall().getModelId(),
                 cc.getTriggerTokens(), cc.getKeepTokens(),
-                cc.getTriggerMessages() == null ? "null" : cc.getTriggerMessages());
+                cc.getTriggerMessages() == null ? "null" : cc.getTriggerMessages(),
+                cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(), cc.getFailureTtlHours());
     }
 
     /**

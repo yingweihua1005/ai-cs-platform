@@ -161,6 +161,18 @@ public class AiCsProperties {
 
         /** 按消息条数触发压缩（可空=只用 token 阈值）。E2E 验证时临时设 2，生产留空。 */
         private Integer triggerMessages;
+
+        /**
+         * 收益守卫最小收缩率（tasks 4.2）：压缩后 token 必须小于原来的 {@code (1 - ratio)}。
+         * 默认 0.30 对应原判据「压缩后 ≥ 原 70% 则还原」。0=不检查收缩（仅 E2E 对照用）。
+         */
+        private Double minShrinkRatio = 0.30;
+
+        /** 收益守卫连续失败熔断阈值：达到后本会话暂停自动压缩，默认 3（Claude Code 生产值）。 */
+        private Integer maxConsecutiveFailures = 3;
+
+        /** 失败计数 Redis TTL（小时）：兜底自动清零，避免永久熔断。默认 24。 */
+        private Integer failureTtlHours = 24;
     }
 
     /**

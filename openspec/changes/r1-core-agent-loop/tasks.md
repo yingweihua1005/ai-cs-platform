@@ -159,14 +159,18 @@
       隔离键为 `(tenant:userId, sessionId)`；初版误用 `streamEvents(Msg)` 单参重载（内部 `RuntimeContext.empty()`，
       sessionId 回落到 agent 名）导致全平台共用一个会话槽，已修正为 `streamEvents(Msg, RuntimeContext)`。
       E2E：会话 10 记住「张三」并在第二轮复述；新建会话 11 回答不知道；租户 2 同 userId 回答不知道（三层隔离均验证）。
-- [ ] 4.2 token 预算 + 三明治压缩中间件（快照 → 真实模型压缩 → 收益守卫还原）。
-      判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**还原压缩前上下文**；压缩状态存 Redis。
-      （进度备注 2026-12-06 M1：按 design-context-memory.md D1 改 SDK CompactionConfig 配置化
-      （ai.cs.compaction，trigger 32k/keep 8k，生产默认）。E2E 实测（keep500+trigger4 临时配置）：
-      触发 39 条 ≥ 4 → cutoff=31 保留带 8 条 → memory flush → 原始消息 offload 归档
-      sessions/23.jsonl → 39 条压缩为 1 条摘要(__compaction_summary__)+8 尾部=9 条；压缩后指代
-      接续全对；7071 实例共享 Redis 无缝接管压缩后会话。收益守卫语义核实：压缩只压保留带之外
-      （keepTokens 内不压，源码 findTokenBasedCutoff）；「safe cutoff=0 跳过」为正确行为非静默丢失。
+- [x] 4.2 token 预算 + 收益守卫压缩（SDK CompactionConfig 配置化触发 + 自研 GuardedCompactionMiddleware）。
+      判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**不提交、保留压缩前上下文**；失败计数与压缩
+      状态存 Redis（多实例共享）。
+      （2026-12-06 完成：按 design-context-memory.md D1 用 SDK CompactionConfig（trigger 32k/keep 8k）；
+      再按 design-4.2-guard.md（方案 B）修正 D1「SDK 已等价」判断，加自研收益守卫——SDK 侧传「常规
+      永不触发」配置仅保留应急兜底 hook，真实配置由 order=2 守卫中间件独占；三道守卫 G1 摘要非空非
+      占位串 / G2 收缩≥30% / G3 Redis 连续失败<3 熔断，任一不过则不调用 applyToContext、原文完整保留。
+      E2E + 6 项单测全通过，详见 docs/R1-4.2收益守卫自测报告.html：
+      ①真实压缩放行 758→412 token(9→3 条) + 压缩后指代接续全对(SR-900/12000、SR-200/1500)；
+      ②G2 无收益拒绝(634→541、526→679 均拒绝)；③G3 连续失败 3 次熔断、对话照常 SUCCEEDED；
+      ④跨实例共享：7070 累积计数=3 被 7071 读到并熔断；⑤成功后计数清零；⑥生产配置 32k/8k 冒烟通过；
+      ⑦G1 占位串/空摘要 6 项单测全过。Webpack 构建 + 全量测试 9/9 通过。）
 - [ ] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
       判据：跨会话可召回同一用户的稳定偏好；过期与停用记忆不被注入。
 - [ ] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。

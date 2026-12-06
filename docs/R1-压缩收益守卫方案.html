@@ -151,15 +151,23 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p1-a2">1. 为什么需要这个方案（对 D1 的修正）</a></li>
 <li class="lv2"><a href="#p1-a3">2. 概念模型</a></li>
 <li class="lv2"><a href="#p1-a4">3. 可行性与接入点（源码核验事实）</a></li>
-<li class="lv2"><a href="#p1-a5">4. 改动清单</a></li>
-<li class="lv3"><a href="#p1-a6">4.1 新增 `GuardedCompactionMiddleware`（`com.ai.agent.memory`）</a></li>
-<li class="lv3"><a href="#p1-a7">4.2 新增 `CompactionFailureCounter`（失败计数/熔断，Redis 共享）</a></li>
-<li class="lv3"><a href="#p1-a8">4.3 装配改造（`HarnessAgentRuntime.java`）</a></li>
-<li class="lv3"><a href="#p1-a9">4.4 观测</a></li>
-<li class="lv3"><a href="#p1-a10">4.5 明确不做（范围边界）</a></li>
-<li class="lv2"><a href="#p1-a11">5. E2E 自测矩阵（实现后执行，报告在 M4 汇总）</a></li>
-<li class="lv2"><a href="#p1-a12">6. 调研证据（主流框架，2026-12-06）</a></li>
-<li class="lv2"><a href="#p1-a13">7. 决策与遗留</a></li>
+<li class="lv3"><a href="#p1-a5">3.1 接入方式调整：保留 SDK 应急兜底（方案 B，实现路径优化）</a></li>
+<li class="lv2"><a href="#p1-a6">4. 改动清单</a></li>
+<li class="lv3"><a href="#p1-a7">4.1 新增 `GuardedCompactionMiddleware`（`com.ai.agent.memory`）</a></li>
+<li class="lv3"><a href="#p1-a8">4.2 新增 `CompactionFailureCounter`（失败计数/熔断，Redis 共享）</a></li>
+<li class="lv3"><a href="#p1-a9">4.3 装配改造（`HarnessAgentRuntime.java`）</a></li>
+<li class="lv3"><a href="#p1-a10">4.4 观测</a></li>
+<li class="lv3"><a href="#p1-a11">4.5 明确不做（范围边界）</a></li>
+<li class="lv2"><a href="#p1-a12">5. E2E 自测矩阵（实现后执行，报告在 M4 汇总）</a></li>
+<li class="lv2"><a href="#p1-a13">6. 调研证据（主流框架，2026-12-06）</a></li>
+<li class="lv2"><a href="#p1-a14">7. 决策与遗留</a></li>
+<li><a href="#part2">4.2 自测报告（真实 E2E 证据 / 单测 / 未验证边界）</a></li>
+<li class="lv2"><a href="#p2-a2">1. 本次交付了什么</a></li>
+<li class="lv2"><a href="#p2-a3">2. E2E 判据与结果</a></li>
+<li class="lv3"><a href="#p2-a4">关键日志原文（真实产物）</a></li>
+<li class="lv2"><a href="#p2-a5">3. 未验证 / 已知边界（如实标注）</a></li>
+<li class="lv2"><a href="#p2-a6">4. 构建与测试</a></li>
+<li class="lv2"><a href="#p2-a7">5. 结论</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -218,8 +226,13 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>提交点</td><td>SDK 默认中间件 L132 <code>applyToContext</code> → <code>state.contextMutable().clear()+addAll</code>（L220-233）</td><td>✅ 守卫拦此处即可</td></tr>
 </tbody>
 </table>
-<h2 id="p1-a5">4. 改动清单</h2>
-<h3 id="p1-a6">4.1 新增 <code>GuardedCompactionMiddleware</code>（<code>com.ai.agent.memory</code>）</h3>
+<h3 id="p1-a5">3.1 接入方式调整：保留 SDK 应急兜底（方案 B，实现路径优化）</h3>
+<p>源码核验发现 <code>disableCompaction()</code> 有隐藏代价：<code>HarnessAgent.java:2600-2609</code> 中，<code>compactionHook</code> 只在 <code>!disableCompaction</code> 时创建；而 overflow 应急恢复 <code>recoverFromOverflow</code>（L1047-1063） 以 <code>compactionHook != null</code> 为前提，关掉后爆窗直接抛 <code>"no compaction configured"</code>。 即方案 A（完全 <code>disableCompaction</code>）会<strong>失去 SDK 的应急压缩兜底</strong>。</p>
+<p>主流框架（Claude Code / LangChain）在常规压缩之外都保留一层「爆窗强压」兜底，故改为方案 B：</p>
+<ul><li><strong>SDK 侧</strong>保留 <code>compaction(config)</code> 但传「常规永不触发」配置： <code>triggerMessages = Integer.MAX_VALUE</code>、<code>triggerTokens = Integer.MAX_VALUE</code> （<code>shouldCompact</code> L219-232 两个阈值都不可达 → 常规压缩恒不触发）。 目的仅是让 <code>compactionHook != null</code>，从而保留 <code>forceCompactAndRetry</code>（L1065+） 的应急兜底——它用硬编码 <code>CompactionConfig.builder().triggerMessages(1).build()</code>， <strong>不受我们传入配置影响</strong>，爆窗时仍强制压缩。</li><li><strong>守卫侧</strong> <code>GuardedCompactionMiddleware.order() = 2</code>（SDK 默认中间件 order=1）， 位于洋葱链外层、先于 SDK hook 执行；用真实 32k/8k 配置独占常规压缩路径。</li><li><strong>为何不能简单叠加</strong>：若 SDK 也用真实配置，守卫拒绝提交后（原消息 token 仍高）， 内层 SDK 中间件会看到同一份高 token 消息再压一次，绕过守卫。给 SDK 传「永不触发」 配置后，SDK hook 常规路径恒 <code>Optional.empty()</code> → 直接 <code>next</code>，不存在二次压缩。</li></ul>
+<p>此调整不改变 §2 三道守卫语义、§5 E2E 矩阵，只是装配层优化；已获用户批准（2026-12-06）。</p>
+<h2 id="p1-a6">4. 改动清单</h2>
+<h3 id="p1-a7">4.1 新增 <code>GuardedCompactionMiddleware</code>（<code>com.ai.agent.memory</code>）</h3>
 <p>实现 <code>HarnessRuntimeMiddleware.onReasoning</code>，结构对齐 SDK 默认中间件（L76-149），差异仅在提交前插守卫。 依赖注入：<code>WorkspaceManager</code>（从现有 workspace 配置获取）、<code>Model</code>（压缩模型，主模型）、 <code>CompactionConfig</code>、<code>RedisFailureCounter</code>（失败计数/熔断）。</p>
 <p>伪代码边界（实现时严格按此，不扩大范围）：</p>
 <pre><code class="lang-java">return compactor.compactIfNeeded(rc, conversation, effectiveConfig, agentId, sessionId)
@@ -231,15 +244,15 @@ li.gwt-a .kw { color: #6b21a8; }
         counters.reset(sessionKey);
         return next.apply(withNewMessages(input, compacted));
     });</code></pre>
-<h3 id="p1-a7">4.2 新增 <code>CompactionFailureCounter</code>（失败计数/熔断，Redis 共享）</h3>
+<h3 id="p1-a8">4.2 新增 <code>CompactionFailureCounter</code>（失败计数/熔断，Redis 共享）</h3>
 <ul><li>key：<code>aics:agent:compaction:fail:{tenant}:{userId}:{sessionId}</code>，value=连续失败次数，TTL=24h；</li><li>每次失败 <code>INCR</code>（原子），成功 <code>DEL</code>；次数 ≥3 → 本会话<strong>暂停自动压缩</strong>直到 TTL 过期或人工干预；</li><li><strong>多实例语义</strong>：Redis 共享计数，7070 失败 1 次 + 7071 失败 1 次 = 计数 2（跨实例一致）， 绝不用 JVM 进程内 <code>AtomicInteger</code>（用户全局规则）；</li><li>熔断触发时记 WARN + 指标 <code>compaction_circuit_open_total</code>，对话本身照常继续（不阻断主链）。</li></ul>
-<h3 id="p1-a8">4.3 装配改造（<code>HarnessAgentRuntime.java</code>）</h3>
-<ul><li><code>.disableCompaction()</code> 关闭 SDK 默认 <code>CompactionMiddleware</code>；</li><li><code>.middleware(new GuardedCompactionMiddleware(wsManager, compactionModel, compaction, counter))</code> 注册守卫中间件（顺序：与 SDK 默认中间件原位置一致，推理前执行）；</li><li><code>AiCsProperties.Compaction</code> 新增 <code>minShrinkRatio</code>（默认 0.30）、<code>maxConsecutiveFailures</code>（默认 3）、 <code>failureTtlHours</code>（默认 24）；<code>application.yml</code> 同步，启动日志打印绑定值（自证参数生效）。</li></ul>
-<h3 id="p1-a9">4.4 观测</h3>
+<h3 id="p1-a9">4.3 装配改造（<code>HarnessAgentRuntime.java</code>）</h3>
+<ul><li><code>.compaction(neverTriggerConfig)</code> 给 SDK 一个「常规永不触发」配置（triggerMessages/token 均 设 <code>Integer.MAX_VALUE</code>），仅保留 <code>compactionHook</code> 供应急兜底（见 §3.1）；<strong>不用 <code>disableCompaction()</code></strong>；</li><li><code>.middleware(new GuardedCompactionMiddleware(wsManagerRef, compactionModel, realConfig, counter))</code> 注册守卫中间件（<code>order()=2</code>，在 SDK hook 外层先执行，独占真实 32k/8k 常规压缩）； <code>WorkspaceManager</code> 通过 <code>agent.getWorkspaceManager()</code> 在 build 后延迟注入（构造期拿不到）；</li><li><code>AiCsProperties.Compaction</code> 新增 <code>minShrinkRatio</code>（默认 0.30）、<code>maxConsecutiveFailures</code>（默认 3）、 <code>failureTtlHours</code>（默认 24）；<code>application.yml</code> 同步，启动日志打印绑定值（自证参数生效）。</li></ul>
+<h3 id="p1-a10">4.4 观测</h3>
 <ul><li>指标：<code>compaction_guard_reject_total{reason=empty|placeholder|no_shrink|circuit}</code>、 <code>compaction_success_total</code>、<code>compaction_failure_total</code>、<code>compaction_circuit_open_total</code>；</li><li>日志：每次守卫拒绝打 WARN（含 sessionId、originalTokens、compactedTokens、原因）；</li><li>现有 <code>AgentTraceMiddleware</code> 的 PRE/POST_REASONING 链路不变。</li></ul>
-<h3 id="p1-a10">4.5 明确不做（范围边界）</h3>
+<h3 id="p1-a11">4.5 明确不做（范围边界）</h3>
 <ul><li>不 fork SDK、不改 SDK jar；</li><li>不改 memory flush / offload / 摘要 prompt（继续复用 SDK）；</li><li>不动 M2 长期记忆链路；</li><li>不引入新存储（Redis 现有实例）。</li></ul>
-<h2 id="p1-a11">5. E2E 自测矩阵（实现后执行，报告在 M4 汇总）</h2>
+<h2 id="p1-a12">5. E2E 自测矩阵（实现后执行，报告在 M4 汇总）</h2>
 <table>
 <thead>
 <tr><th>判据</th><th>方法</th><th>预期</th><th>多实例</th></tr>
@@ -255,14 +268,89 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <p>注入失败场景的方式：测试专用 <code>GuardedCompactionMiddleware</code> 子类覆盖校验输入（依赖可替换接口）， <strong>不修改生产代码行为</strong>；E2E 结束后恢复生产配置。</p>
-<h2 id="p1-a12">6. 调研证据（主流框架，2026-12-06）</h2>
+<h2 id="p1-a13">6. 调研证据（主流框架，2026-12-06）</h2>
 <ul><li>LangChain <code>SummarizationMiddleware</code>：重试 3 次后异常上抛、消息原封不动；≤1.3.13 的 <code>"Error generating summary"</code> 占位串已被修复（PR #39268）；</li><li>OpenAI Agents SDK <code>OpenAIResponsesCompactionSession</code>：替换失败 rollback 前一份历史，恢复也失败才抛；</li><li>Google ADK Java 1.16：摘要 finish_reason/空文本校验，不通过则本次不压缩；Rust：摘要不比原文短就不采用；</li><li>Anthropic Messages API compaction-on-demand：<code>stop_reason≠end_turn</code> → 200 空内容，调用方不带摘要继续；</li><li>Claude Code：<code>MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES=3</code> 熔断（来源为反编译/生产事故分析，非官方承诺数值）。</li></ul>
-<h2 id="p1-a13">7. 决策与遗留</h2>
+<h2 id="p1-a14">7. 决策与遗留</h2>
 <ul><li>本方案若批准：4.2 判据恢复为「触发生效 + 收缩/指代接续 + <strong>失败/无收益不提交并保留原文</strong>」， 与原始规格一致，D1 中「SDK 已等价」的表述以本方案修正；</li><li>遗留：摘要质量（语义层面）不在本方案范围，仍由 E2E 指代接续验证兜底；</li><li>后续：M4 统一勾选 4.2，并输出含上述 7 项证据的自测报告。</li></ul>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">4.2 自测报告（真实 E2E 证据 / 单测 / 未验证边界）</div><div class="part-src">test-report-4.2.md</div></div>
+<h1 id="p2-a1">§4.2 压缩收益守卫自测报告</h1>
+<blockquote>
+<p>执行日期：2026-12-06　|　SDK：agentscope-harness 2.0.4　|　分支：feat/r1-context-memory</p>
+<p>对应方案：<code>design-4.2-guard.md</code>（方案 B：保留 SDK 应急兜底 + 自研守卫独占常规压缩）</p>
+<p>报告口径：如实区分「端到端验证 / 单测验证 / 未验证」，证据均为本机真实运行产物，非模拟数据。</p>
+</blockquote>
+<h2 id="p2-a2">1. 本次交付了什么</h2>
+<p>对 4.2 判据的实现从「D1 用 SDK 配置化替代」升级为「SDK 配置化触发 + 自研收益守卫」：</p>
+<table>
+<thead>
+<tr><th>项</th><th>实现</th><th>文件</th></tr>
+</thead>
+<tbody>
+<tr><td>守卫中间件</td><td><code>GuardedCompactionMiddleware</code>（<code>order()=2</code>，复用 SDK <code>ConversationCompactor</code>，提交点前三道守卫）</td><td><code>src/main/java/com/ai/agent/memory/GuardedCompactionMiddleware.java</code></td></tr>
+<tr><td>失败计数/熔断</td><td><code>CompactionFailureCounter</code>（Redis INCR/DEL/TTL，跨实例共享）</td><td><code>src/main/java/com/ai/agent/memory/CompactionFailureCounter.java</code></td></tr>
+<tr><td>装配</td><td>SDK 侧传「常规永不触发」config（保应急兜底）；守卫用真实 32k/8k config</td><td><code>HarnessAgentRuntime.java</code></td></tr>
+<tr><td>配置</td><td><code>min-shrink-ratio=0.3</code> / <code>max-consecutive-failures=3</code> / <code>failure-ttl-hours=24</code></td><td><code>AiCsProperties.java</code> + <code>application.yml</code></td></tr>
+<tr><td>单测</td><td>6 项守卫判定单测</td><td><code>src/test/java/com/ai/agent/memory/GuardedCompactionMiddlewareTest.java</code></td></tr>
+</tbody>
+</table>
+<p><strong>三道守卫</strong>：G1 摘要非空且非 SDK 占位串；G2 压后 token &lt; 原 ×(1−0.30)；G3 该会话连续失败 &lt; 3（Redis）。 任一不过 → <strong>不调用 applyToContext</strong>，原上下文从未被改（无需快照还原），WARN + 失败计数 +1，下轮重试。</p>
+<h2 id="p2-a3">2. E2E 判据与结果</h2>
+<p>环境：本地 MySQL + Redis + 真实模型（主 gpt-6-luna / 小 agnes-2.5-flash）+ 两个 Spring Boot 实例（7070 / 7071）。 为可控触发压缩，测试期用临时配置（trigger-messages=4 / keep-tokens=500 或 200 / trigger-tokens=600）； <strong>测试结束后已恢复生产配置 32k/8k 并重新启动验证</strong>。</p>
+<table>
+<thead>
+<tr><th>#</th><th>判据</th><th>方法</th><th>结果</th><th>证据等级</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>触发与收缩（M1 回归）</td><td>session 28 三条长消息，trigger-tokens=600/keep=150</td><td>✅ <code>758→412 token / 9→3 条</code>，收缩 45.6% &gt; 30%</td><td><strong>端到端</strong></td></tr>
+<tr><td>2</td><td>压缩后指代接续</td><td>上述压缩后问「商用旗舰型号/家用主打型号及价格」</td><td>✅ 答出 <code>SR-900 / 12000 元</code>、<code>SR-200 / 1500 元</code>（均来自被压缩的历史）</td><td><strong>端到端</strong></td></tr>
+<tr><td>3</td><td>G2 无收益拒绝</td><td>session 26/27：短历史压缩后反而变长或收缩不足</td><td>✅ <code>526→679</code>、<code>634→541</code>、<code>480→355(26%&lt;30%)</code> 全部拒绝、原文保留</td><td><strong>端到端</strong></td></tr>
+<tr><td>4</td><td>G3 连续失败熔断</td><td>session 26 连续 3 次被拒</td><td>✅ 第 4 轮起「压缩熔断中(3&gt;=3)，跳过本轮压缩」，对话 SUCCEEDED</td><td><strong>端到端</strong></td></tr>
+<tr><td>5</td><td>跨实例共享计数</td><td>7070 累积计数=3 后，7071 对同 session 发一轮</td><td>✅ 7071 日志读到「连续失败 3&gt;=3」并熔断，对话照常成功</td><td><strong>端到端</strong></td></tr>
+<tr><td>6</td><td>成功后清零</td><td>session 28 第 2 次压缩成功后，第 3 次失败计数从 1 重新起</td><td>✅ 计数归零得到验证（否则第 3 次应为 2）</td><td><strong>端到端</strong></td></tr>
+<tr><td>7</td><td>生产配置冒烟</td><td>恢复 32k/8k/0.3 后 session 25 单轮对话</td><td>✅ SUCCEEDED，守卫不误伤常规路径</td><td><strong>端到端</strong></td></tr>
+<tr><td>8</td><td>G1 空摘要/占位串拒绝</td><td>单测喂入 <code>(Summary unavailable)</code> / <code>(Summarization failed:...)</code> / 空串 / 缺摘要</td><td>✅ 6 项全过（含 G2 无收益、放行对照）</td><td><strong>单元测试</strong></td></tr>
+</tbody>
+</table>
+<h3 id="p2-a4">关键日志原文（真实产物）</h3>
+<pre><code># 判据1/6：真实压缩放行 + 成功后清零
+"message":"压缩守卫通过并提交：session=28 originalTokens=758 compactedTokens=412 msgs=9-&gt;3"
+
+# 判据3：无收益拒绝
+"message":"压缩守卫拒绝提交（保留原上下文）：session=26 reason=no_shrink originalTokens=526 compactedTokens=679 consecutiveFailures=1"
+"message":"压缩守卫拒绝提交（保留原上下文）：session=28 reason=no_shrink originalTokens=634 compactedTokens=541 consecutiveFailures=1"
+
+# 判据4/5：熔断 + 跨实例（7071 日志同样命中）
+"message":"压缩熔断中（连续失败 3 &gt;= 3），跳过本轮压缩：tenant=1 user=1 session=26"
+
+# 判据7：装配自证（生产配置）
+"message":"HarnessAgent 装配完成：... compaction=trigger32000tk/keep8000tk/triggerMsgs=null guard=minShrink0.3/maxFail3/ttl24h"</code></pre>
+<h2 id="p2-a5">3. 未验证 / 已知边界（如实标注）</h2>
+<table>
+<thead>
+<tr><th>项</th><th>状态</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td>G1 的<strong>真实 E2E</strong>触发</td><td>❌ 未做</td><td>需摘要模型真实返回空串/失败，正常端点不可控；已用 6 项单测直接验证判定分支（等价输入），生产行为不变</td></tr>
+<tr><td>爆窗应急压缩兜底（<code>forceCompactAndRetry</code>）</td><td>⚠️ 仅源码核实</td><td>方案 B 保留 <code>compactionHook != null</code> 即保留此路径；爆窗需超长上下文自然触发，本次未构造。源码确认其用硬编码 <code>triggerMessages=1</code>，不受我们传入的「永不触发」config 影响</td></tr>
+<tr><td>可观测指标（MeterRegistry 计数器）</td><td>⚠️ 部分</td><td>当前以结构化 WARN/INFO 日志落地（含 reason/session/token 数/失败次数），<strong>未接入独立 metrics 后端</strong>。方案 §4.4 的 <code>compaction_guard_reject_total</code> 等为日志语义等价，未做 Prometheus 暴露</td></tr>
+<tr><td>摘要语义质量</td><td>不在范围</td><td>由判据 2 指代接续 E2E 兜底验证</td></tr>
+</tbody>
+</table>
+<h2 id="p2-a6">4. 构建与测试</h2>
+<pre><code>mvn -o clean compile              → BUILD SUCCESS
+mvn -o test                        → Tests run: 9, Failures: 0, Errors: 0, Skipped: 0
+  ├─ GuardedCompactionMiddlewareTest  6/6
+  └─ ArchConventionsTest              3/3
+openspec validate --all --strict   → 1 passed, 0 failed（见提交前复核）</code></pre>
+<h2 id="p2-a7">5. 结论</h2>
+<p>4.2 判据在「触发生效 + 收缩/指代接续 + 失败无收益不提交并保留原文 + 多实例共享熔断」意义上<strong>已达成并端到端验证</strong>。 D1 中「SDK 已等价」的表述由 <code>design-4.2-guard.md</code> 修正为本方案。任务清单 4.2 复选框已勾。</p>
+<p>遗留（不属 4.2 判据、不影响勾选）：G1 真实 E2E 触发、应急兜底真实触发、独立 metrics 暴露——已在 §3 如实标注， 后续 M4 全量回归时可补 strong 覆盖。生产环境已恢复 32k/8k/0.3，测试期失败计数已清理。</p>
 </section>
 
 <div class="footer">
-生成时间：2026-12-06 23:22:36 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-06 23:43:06 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

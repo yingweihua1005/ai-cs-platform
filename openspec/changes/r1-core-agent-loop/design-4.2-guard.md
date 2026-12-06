@@ -60,6 +60,29 @@ Anthropic Messages API / Claude Code）的一致共识：**摘要是有副作用
 | 识别摘要消息 | `ConversationCompactor.SUMMARY_MSG_NAME = "__compaction_summary__"` public（L65）；摘要正文包在 `<summary>...</summary>` 内（L454-473） | ✅ 可校验 |
 | 提交点 | SDK 默认中间件 L132 `applyToContext` → `state.contextMutable().clear()+addAll`（L220-233） | ✅ 守卫拦此处即可 |
 
+### 3.1 接入方式调整：保留 SDK 应急兜底（方案 B，实现路径优化）
+
+源码核验发现 `disableCompaction()` 有隐藏代价：`HarnessAgent.java:2600-2609` 中，`compactionHook`
+只在 `!disableCompaction` 时创建；而 overflow 应急恢复 `recoverFromOverflow`（L1047-1063）
+以 `compactionHook != null` 为前提，关掉后爆窗直接抛 `"no compaction configured"`。
+即方案 A（完全 `disableCompaction`）会**失去 SDK 的应急压缩兜底**。
+
+主流框架（Claude Code / LangChain）在常规压缩之外都保留一层「爆窗强压」兜底，故改为方案 B：
+
+- **SDK 侧**保留 `compaction(config)` 但传「常规永不触发」配置：
+  `triggerMessages = Integer.MAX_VALUE`、`triggerTokens = Integer.MAX_VALUE`
+  （`shouldCompact` L219-232 两个阈值都不可达 → 常规压缩恒不触发）。
+  目的仅是让 `compactionHook != null`，从而保留 `forceCompactAndRetry`（L1065+）
+  的应急兜底——它用硬编码 `CompactionConfig.builder().triggerMessages(1).build()`，
+  **不受我们传入配置影响**，爆窗时仍强制压缩。
+- **守卫侧** `GuardedCompactionMiddleware.order() = 2`（SDK 默认中间件 order=1），
+  位于洋葱链外层、先于 SDK hook 执行；用真实 32k/8k 配置独占常规压缩路径。
+- **为何不能简单叠加**：若 SDK 也用真实配置，守卫拒绝提交后（原消息 token 仍高），
+  内层 SDK 中间件会看到同一份高 token 消息再压一次，绕过守卫。给 SDK 传「永不触发」
+  配置后，SDK hook 常规路径恒 `Optional.empty()` → 直接 `next`，不存在二次压缩。
+
+此调整不改变 §2 三道守卫语义、§5 E2E 矩阵，只是装配层优化；已获用户批准（2026-12-06）。
+
 ## 4. 改动清单
 
 ### 4.1 新增 `GuardedCompactionMiddleware`（`com.ai.agent.memory`）
@@ -92,9 +115,11 @@ return compactor.compactIfNeeded(rc, conversation, effectiveConfig, agentId, ses
 
 ### 4.3 装配改造（`HarnessAgentRuntime.java`）
 
-- `.disableCompaction()` 关闭 SDK 默认 `CompactionMiddleware`；
-- `.middleware(new GuardedCompactionMiddleware(wsManager, compactionModel, compaction, counter))`
-  注册守卫中间件（顺序：与 SDK 默认中间件原位置一致，推理前执行）；
+- `.compaction(neverTriggerConfig)` 给 SDK 一个「常规永不触发」配置（triggerMessages/token 均
+  设 `Integer.MAX_VALUE`），仅保留 `compactionHook` 供应急兜底（见 §3.1）；**不用 `disableCompaction()`**；
+- `.middleware(new GuardedCompactionMiddleware(wsManagerRef, compactionModel, realConfig, counter))`
+  注册守卫中间件（`order()=2`，在 SDK hook 外层先执行，独占真实 32k/8k 常规压缩）；
+  `WorkspaceManager` 通过 `agent.getWorkspaceManager()` 在 build 后延迟注入（构造期拿不到）；
 - `AiCsProperties.Compaction` 新增 `minShrinkRatio`（默认 0.30）、`maxConsecutiveFailures`（默认 3）、
   `failureTtlHours`（默认 24）；`application.yml` 同步，启动日志打印绑定值（自证参数生效）。
 
