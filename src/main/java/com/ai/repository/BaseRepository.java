@@ -1,7 +1,11 @@
 package com.ai.repository;
 
+import com.baomidou.mybatisplus.core.enums.SqlMethod;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.baomidou.mybatisplus.extension.repository.AbstractRepository;
+import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
+import java.util.Collection;
+import java.util.function.BiFunction;
 
 /**
  * Repository 层基类：介于 {@code service} 与 {@code mapper} 之间的数据访问层。
@@ -81,5 +85,67 @@ public abstract class BaseRepository<T> extends AbstractRepository<BaseMapper<T>
     @Override
     public BaseMapper<T> getBaseMapper() {
         return baseMapper;
+    }
+
+    /**
+     * 批量插入（带分批大小）。
+     *
+     * <p><b>为什么基类必须实现这三个批量方法</b>：MyBatis-Plus 3.5.18 的
+     * {@link AbstractRepository} 是抽象类，只实现了单条 CRUD 与 {@code executeBatch}，
+     * 而 {@code IRepository.saveBatch/saveOrUpdateBatch/updateBatchById(Collection, int)}
+     * 三个带 batchSize 的批量方法被刻意留空（与旧版 ServiceImpl 的契约一致）。
+     * 若不实现，11 个具体 Repository 都会编译失败。
+     *
+     * <p>实现走 MyBatis 的批处理 SqlSession（{@code executeBatch}），按 batchSize 分批 flush，
+     * 避免一次把全部实体塞进一个 session 导致内存暴涨——这是真实批处理，不是内存 Map 替身。
+     *
+     * @param entityList 待插入实体集合
+     * @param batchSize  每批 flush 的条数，必须为正数（调用方有界配置）
+     * @return 全部批次成功返回 true
+     */
+    @Override
+    public boolean saveBatch(Collection<T> entityList, int batchSize) {
+        String sqlStatement = SqlHelper.getSqlStatement(getMapperClass(), SqlMethod.INSERT_ONE);
+        return executeBatch(entityList, batchSize,
+                (sqlSession, entity) -> sqlSession.insert(sqlStatement, entity));
+    }
+
+    /**
+     * 批量新增或更新（带分批大小）：逐条判断是否存在，存在则更新、不存在则插入。
+     *
+     * <p>注意这是「逐条 select + insert/update」的语义，不是单条 SQL 的 upsert；
+     * 高冲突率场景下成本较高，调用方应控制批量规模。主键为空时按插入处理。
+     *
+     * @param entityList 待保存实体集合
+     * @param batchSize  每批 flush 的条数
+     * @return 全部批次成功返回 true
+     */
+    @Override
+    public boolean saveOrUpdateBatch(Collection<T> entityList, int batchSize) {
+        String insertSql = SqlHelper.getSqlStatement(getMapperClass(), SqlMethod.INSERT_ONE);
+        String updateSql = SqlHelper.getSqlStatement(getMapperClass(), SqlMethod.UPDATE_BY_ID);
+        BiFunction<org.apache.ibatis.session.SqlSession, T, Integer> action = (sqlSession, entity) -> {
+            Object key = com.baomidou.mybatisplus.core.toolkit.ReflectionKit.getFieldValue(entity, "id");
+            // 主键为空或库里查不到 => 插入；否则更新。逐条判断是 IRepository 的既有语义。
+            // 本工程 11 张表主键均为 BIGINT（实现 Serializable），故此处强转安全。
+            boolean exists = key instanceof java.io.Serializable
+                    && getBaseMapper().selectById((java.io.Serializable) key) != null;
+            return exists ? sqlSession.update(updateSql, entity) : sqlSession.insert(insertSql, entity);
+        };
+        return executeBatch(entityList, batchSize, action);
+    }
+
+    /**
+     * 按主键批量更新（带分批大小）。
+     *
+     * @param entityList 待更新实体集合（必须带主键）
+     * @param batchSize  每批 flush 的条数
+     * @return 全部批次成功返回 true
+     */
+    @Override
+    public boolean updateBatchById(Collection<T> entityList, int batchSize) {
+        String sqlStatement = SqlHelper.getSqlStatement(getMapperClass(), SqlMethod.UPDATE_BY_ID);
+        return executeBatch(entityList, batchSize,
+                (sqlSession, entity) -> sqlSession.update(sqlStatement, entity));
     }
 }

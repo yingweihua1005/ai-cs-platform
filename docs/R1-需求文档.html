@@ -200,6 +200,10 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p4-a7">Scenario: 超时收尾</a></li>
 <li class="lv3"><a href="#p4-a8">Requirement: 终态事件顺序</a></li>
 <li class="lv4"><a href="#p4-a9">Scenario: 诊断先行</a></li>
+<li class="lv3"><a href="#p4-a10">Requirement: 合并式流式提交（Coze 风格，独立链路）</a></li>
+<li class="lv4"><a href="#p4-a11">Scenario: 单请求流式应答</a></li>
+<li class="lv4"><a href="#p4-a12">Scenario: 合并式幂等重放</a></li>
+<li class="lv4"><a href="#p4-a13">Scenario: 跨链路会话与租约一致</a></li>
 <li><a href="#part5">增量规格：model-gateway</a></li>
 <li class="lv2"><a href="#p5-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p5-a2">Requirement: 真实模型分级调用</a></li>
@@ -485,6 +489,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <p>系统 SHALL 在落库诊断记录之后再发布终态事件，且 <code>turn_finished</code> MUST 是 SSE 流的最后一个业务事件。</p>
 <h4 id="p4-a9" class="scn">Scenario: 诊断先行</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">轮次执行完毕准备收口</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">依次执行落库与事件发布</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">事件消费者被触发时，按 <code>turnId</code> 可查到已落库的诊断记录</span></li></ul>
+<h3 id="p4-a10" class="req">Requirement: 合并式流式提交（Coze 风格，独立链路）</h3>
+<p>系统 SHALL 通过 <code>POST /api/turns/stream</code> 提供单请求合并式流式应答：执行与连接生命周期绑定， delta 直接写入响应体；该链路 MUST NOT 依赖 <code>turn_event</code> / Redis 事件频道 / DB 补漏等分离式事件设施， 且 MUST 与分离式共享同一智能体会话记忆、<code>turn</code> 表终态落库、限流、会话租约与幂等键。 流开始前的校验失败（限流 / 会话忙 / 越权）MUST 以 HTTP 状态码返回而非占用 SSE 通道。</p>
+<h4 id="p4-a11" class="scn">Scenario: 单请求流式应答</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">客户端携带合法凭证与提问内容请求 <code>POST /api/turns/stream</code></span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">服务端完成提交校验并开始执行</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">同一连接上依次收到 <code>delta</code> 事件与 <code>terminal</code> 终态事件，全程无需第二次订阅请求， 且该轮次在 <code>turn_event</code> 表中不产生任何记录</span></li></ul>
+<h4 id="p4-a12" class="scn">Scenario: 合并式幂等重放</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某幂等键对应的轮次已处于终态且持有最终答案</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">携带同一幂等键再次请求 <code>POST /api/turns/stream</code></span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不新建轮次、不重复调用模型，重放最终答案（单条 delta + terminal）</span></li></ul>
+<h4 id="p4-a13" class="scn">Scenario: 跨链路会话与租约一致</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">合并式链路正在会话 S 上执行轮次（持有会话租约）</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分离式链路向会话 S 提交新轮次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">分离式提交收到 SESSION_BUSY；租约释放后提交成功，且两链路共享同一份会话上下文记忆</span></li></ul>
 </section>
 <section class="part" id="part5">
 <div class="part-head"><div class="part-name">增量规格：model-gateway</div><div class="part-src">specs/model-gateway/spec.md</div></div>
@@ -770,7 +782,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-06 17:27:40 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-06 20:53:02 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

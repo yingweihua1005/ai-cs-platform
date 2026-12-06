@@ -26,7 +26,9 @@ spring:
 
   datasource:
     # 独立库 ai_cs_platform，与 8080 平台的 customer_service 完全隔离
-    url: ${AICS_DB_URL:jdbc:mysql://127.0.0.1:3306/ai_cs_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    # 连接信息与智能客服平台（8080）保持一致：同实例 MySQL、root 账号（密码 root）。
+    # 仅库名独立为 ai_cs_platform（隔离要求），Redis 靠 aics: 键前缀隔离。
+    url: ${AICS_DB_URL:jdbc:mysql://localhost:3306/ai_cs_platform?useUnicode=true&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&rewriteBatchedStatements=true}
     username: ${AICS_DB_USER:root}
     password: ${AICS_DB_PASSWORD:root}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -41,7 +43,8 @@ spring:
 
   data:
     redis:
-      host: ${AICS_REDIS_HOST:127.0.0.1}
+      # 与智能客服平台一致：同实例 Redis，无密码；键空间靠 aics: 前缀隔离，不靠 database 序号
+      host: ${AICS_REDIS_HOST:localhost}
       port: ${AICS_REDIS_PORT:6379}
       database: ${AICS_REDIS_DB:0}
       timeout: 2000ms
@@ -71,6 +74,17 @@ spring:
     locations: classpath:db/migration
     # 迁移失败必须启动失败，禁止「表结构没到位但应用照常启动」
     validate-on-migrate: true
+
+# PageHelper 开源分页组件（CONSTITUTION §7）：列表查询统一用它，禁止自造分页逻辑。
+# reasonable=true：pageNum<=0 查首页、pageNum>总页数查末页，避免前端传入非法页码报错。
+# helper-dialect 显式指定 mysql，避免多租户/多数据源下自动识别方言出错。
+pagehelper:
+  helper-dialect: mysql
+  reasonable: true
+  support-methods-arguments: true
+  # 分页查询必须带排序（CONSTITUTION §7）：没有 orderBy 时 PageHelper 用这条兜底，
+  # 防止无序分页在并发写入时出现重复/漏行。
+  default-order-by: id desc
 
 mybatis-plus:
   configuration:
@@ -122,6 +136,12 @@ ai:
         timeout-ms: 45000
         # 仅对 5xx 与网络错误重试；4xx 不重试
         max-retries: 2
+        # 输出预算：主模型是 reasoning 型，预算太小 content 会为空，给足但不能无界
+        max-completion-tokens: 2048
+        # reasoning 模型在 chat/completions 上默认带 reasoning_effort，与 function tools
+        # 组合会被 API 400 拒绝；显式置 none（API 官方建议的两种解法之一，另一种是换
+        # /v1/responses 端点）。留空则不发送该参数。
+        reasoning-effort: none
       # 小模型：守卫语义复核 / 会话摘要 / 记忆蒸馏等同步旁路。
       # 旁路预算必须显著短于主链路，否则守卫会把整轮拖慢。
       small:
@@ -131,6 +151,11 @@ ai:
         api-key: ${AICS_SMALL_API_KEY}
         timeout-ms: 1500
         max-retries: 1
+        max-completion-tokens: 512
+
+      # 主模型全部耗尽时的兜底话术与降级开关（tasks 3.2）
+      degrade-to-small: true
+      fallback-text: "抱歉，智能服务暂时不可用，请稍后再试。"
 
     mcp:
       # 工具能力的事实源：启动时对它做 tools/list，不可达则启动失败（不做「无工具」静默启动）

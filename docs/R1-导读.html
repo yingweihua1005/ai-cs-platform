@@ -265,6 +265,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <p><strong>2. 为什么不用数据库轮询推 SSE？</strong> 300ms 级轮询在 N 个并发订阅下会产生约 N×3.3 QPS 的查询放大。实时走 Redis Pub/Sub， 数据库只在断线续读时低频兜底，查询量与订阅数解耦。这是高并发硬要求，不是性能优化选项。</p>
 <p><strong>3. 为什么企微渠道要选主 + 解耦？</strong> 官方规定同一机器人同时只能有一条有效长连接，多 Pod 各自建连会互相踢抢。所以用 Redis 租约选主。 但持连接实例是单点，若它一挂就把执行也绑死，整个渠道就废了——因此入站经 Kafka 分发给任意实例执行， 流式结果再回传给持连接实例推送。</p>
 <p><strong>4. 为什么区分 fail-fast 和 fail-closed？</strong> MCP、企微连接不可达必须 <strong>fail-fast</strong>（启动即报错），静默降级会让模型编造结果或用户消息黑洞； Redis / MySQL 不可达必须 <strong>fail-closed</strong>（拒绝提交并摘流量），因为限流、租约、幂等都依赖它们，绕过就状态失控； Kafka / Pub-Sub 不可达可以<strong>降级继续</strong>，因为终态事实源是数据库，MQ 只是通知通道。</p>
+<p><strong>5. 为什么有两条对话入口（分离式 + 合并式）？</strong> 两种形态各有不可替代的场景，平台<strong>并存两条独立链路</strong>，按客户端选用：</p>
+<ul><li><strong>分离式</strong>（<code>POST /api/turns</code> + <code>GET /events?after=N</code>）：异步执行 + 事件落库 + Pub/Sub + 补漏。 服务于断线续读、多消费者、渠道回调（企微入站根本没有"等答案的连接"可绑）。</li><li><strong>合并式</strong>（<code>POST /api/turns/stream</code>，Coze/Dify stream 风格）：执行与连接生命周期绑定， delta 直接写响应体，<strong>无事件设施</strong>——没有订阅动作，"订阅落后于发布"的竞态从结构上消除。 服务于网页 / App 的低延迟极简入口。</li></ul>
+<p>两条链路共享同一智能体与会话记忆（交替提问可互相接续）、<code>turn</code> 表终态落库、限流、租约、 幂等键；实现上完全独立（<code>TurnService</code>/<code>TurnStreamService</code> vs <code>TurnChatService</code>），互不影响。 详细的形态对照见 <code>design.md</code> §4.2a。</p>
 <h2 id="p1-a6">怎么读这套文档</h2>
 <p>建议按这个顺序，不要从规格开始：</p>
 <ol><li><strong>本文（导读）</strong> — 先建立整体心智模型。</li><li><strong><code>proposal.md</code></strong> — 看 Why、改动范围、影响面、非功能需求。</li><li><strong><code>specs/</code></strong> — 按依赖顺序读：<code>tenant-auth</code> → <code>chat-turn</code> → <code>streaming-sse</code> → <code>model-gateway</code> → <code>context-memory</code> → <code>input-guard</code> → <code>tool-calling</code> → <code>wecom-channel</code> → <code>observability-baseline</code> → <code>multi-instance-ha</code>。重点看每条 Requirement 下的 Given/When/Then 场景。</li><li><strong><code>design.md</code></strong> — 看具体怎么实现、表结构、多实例语义、降级矩阵、风险。</li><li><strong><code>tasks.md</code></strong> — 看可执行任务与验收追溯关系。</li><li><strong><code>docs/R1-测试报告.md</code></strong> — 实现完成后才生成，逐项标注"已端到端验证 / 仅验证局部 / 未验证"。</li></ol>
@@ -332,7 +335,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-06 17:27:40 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-06 20:53:02 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
