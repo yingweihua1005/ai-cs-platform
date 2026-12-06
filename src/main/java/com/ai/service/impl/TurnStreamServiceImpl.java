@@ -1,0 +1,155 @@
+package com.ai.service.impl;
+
+import com.ai.common.BizException;
+import com.ai.common.ErrorCode;
+import com.ai.common.RedisKeys;
+import com.ai.common.TenantContext;
+import com.ai.dto.TurnEvent;
+import com.ai.entity.Turn;
+import com.ai.repository.TurnEventRepository;
+import com.ai.repository.TurnRepository;
+import com.ai.service.TurnStreamService;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.connection.Message;
+import org.springframework.data.redis.connection.MessageListener;
+import org.springframework.data.redis.listener.ChannelTopic;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * 轮次读路径实现：归属校验 + SSE 事件流订阅（tasks 2.6 / 2.7 / 2.8）。
+ *
+ * <p><b>分层边界</b>（CONSTITUTION §7.1）：HTTP 层只做协议转换，repository 只在
+ * service 实现层出现。此前 SSE 订阅逻辑（含 turn / turn_event 直查）写在 Controller 里，
+ * 属于分层违规，已整体下沉到本类——Controller 不得再依赖任何 repository。
+ *
+ * <p>流程：① 校验轮次归属 → ② 从 DB 读 after 之后已有事件补漏 →
+ * ③ 订阅 Redis 频道收实时事件 → ④ seq 去重 → ⑤ 终态/超时清理订阅与 emitter。
+ *
+ * @author ai-cs-platform
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TurnStreamServiceImpl implements TurnStreamService {
+
+    private final TurnRepository turnRepository;
+    private final TurnEventRepository turnEventRepository;
+    private final RedisMessageListenerContainer listenerContainer;
+    private final ObjectMapper objectMapper;
+
+    /** SSE 超时：给足时间等长回答；前端终态后会主动 close。 */
+    private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
+
+    /**
+     * 查询轮次终态（SSE 断线兜底）。跨租户一律 404，不泄漏资源存在性。
+     */
+    @Override
+    public Turn getTurn(long turnId) {
+        return requireOwnedTurn(turnId);
+    }
+
+    /**
+     * SSE 订阅轮次事件：先补漏再实时，终态关闭。
+     */
+    @Override
+    public SseEmitter subscribe(long turnId, long after) {
+        requireOwnedTurn(turnId);
+
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        List<Long> sentSeq = new CopyOnWriteArrayList<>();
+        long[] cursor = {after};
+
+        // ① 补漏：先读 DB 中 after 之后已落库的事件（断线重连场景）
+        try {
+            List<com.ai.entity.TurnEvent> persisted = loadEvents(turnId, after);
+            for (com.ai.entity.TurnEvent e : persisted) {
+                push(emitter, new TurnEvent(e.getTurnId(), e.getSeq(), e.getType(), e.getPayload()));
+                sentSeq.add(e.getSeq());
+                cursor[0] = Math.max(cursor[0], e.getSeq());
+            }
+        } catch (Exception e) {
+            log.warn("SSE 补漏读库失败（实时通道仍可用）：turnId={} err={}", turnId, e.getClass().getSimpleName());
+        }
+
+        // ② 实时订阅：Redis Pub/Sub，跨实例可达
+        ChannelTopic topic = ChannelTopic.of(RedisKeys.turnEventChannel(turnId));
+        // 用单元素数组持有 listener 引用，解决匿名内部类在自身定义中引用自身变量的编译问题
+        MessageListener[] holder = new MessageListener[1];
+        MessageListener listener = new MessageListener() {
+            @Override
+            public void onMessage(Message message, byte[] pattern) {
+                try {
+                    String json = new String(message.getBody(), StandardCharsets.UTF_8);
+                    TurnEvent event = objectMapper.readValue(json, TurnEvent.class);
+                    if (event.getSeq() <= cursor[0] || sentSeq.contains(event.getSeq())) {
+                        return; // 去重：补漏已推过或重复投递
+                    }
+                    push(emitter, event);
+                    sentSeq.add(event.getSeq());
+                    cursor[0] = event.getSeq();
+                    if ("terminal".equals(event.getType())) {
+                        emitter.complete();
+                        unsubscribe(topic, holder[0]);
+                    }
+                } catch (Exception e) {
+                    log.warn("SSE 事件推送失败：turnId={} err={}", turnId, e.getClass().getSimpleName());
+                }
+            }
+        };
+        holder[0] = listener;
+        listenerContainer.addMessageListener(listener, topic);
+
+        emitter.onCompletion(() -> unsubscribe(topic, holder[0]));
+        emitter.onTimeout(() -> unsubscribe(topic, holder[0]));
+        emitter.onError(e -> unsubscribe(topic, holder[0]));
+        return emitter;
+    }
+
+    /** 归属校验：不存在或非本租户一律 404，避免泄漏资源存在性。 */
+    private Turn requireOwnedTurn(long turnId) {
+        TenantContext.Identity identity = TenantContext.current();
+        Optional<Turn> opt = turnRepository.getOneOpt(Wrappers.<Turn>lambdaQuery().eq(Turn::getId, turnId));
+        if (opt.isEmpty() || !identity.getTenantId().equals(opt.get().getTenantId())) {
+            throw new BizException(ErrorCode.NOT_FOUND);
+        }
+        return opt.get();
+    }
+
+    /** 取消订阅：容器可能已停止，异常忽略即可。 */
+    private void unsubscribe(ChannelTopic topic, MessageListener listener) {
+        if (listener == null) {
+            return;
+        }
+        try {
+            listenerContainer.removeMessageListener(listener, topic);
+        } catch (Exception ignored) {
+            // SSE 关闭时容器可能已停止
+        }
+    }
+
+    /** 从 turn_event 表读 after 之后的事件（补漏），按 seq 升序。 */
+    private List<com.ai.entity.TurnEvent> loadEvents(long turnId, long after) {
+        return turnEventRepository.list(Wrappers.<com.ai.entity.TurnEvent>lambdaQuery()
+                .eq(com.ai.entity.TurnEvent::getTurnId, turnId)
+                .gt(com.ai.entity.TurnEvent::getSeq, after)
+                .orderByAsc(com.ai.entity.TurnEvent::getSeq));
+    }
+
+    /** 推送一条 SSE 事件：event 名统一用 type，data 为事件 JSON。 */
+    private void push(SseEmitter emitter, TurnEvent event) {
+        try {
+            emitter.send(SseEmitter.event().name(event.getType()).data(event));
+        } catch (Exception e) {
+            log.debug("SSE send failed: {}", e.getClass().getSimpleName());
+        }
+    }
+}

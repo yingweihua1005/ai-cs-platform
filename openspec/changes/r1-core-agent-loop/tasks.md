@@ -12,6 +12,7 @@
 - [ ] 0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 `com.ai`，
       一级包 `config/agent/common/utils/controller/service/repository/mapper/entity/dto`。
       判据：`mvn -q compile` 通过；10 个一级包目录均存在；`application.yml` 中 `server.port=7070`。
+      （进度备注 2026-12-06：工程可编译、端口 7070 正确；一级包 9/10，尚无 `utils` 包，判据未齐保持未勾。）
 - [x] 0.2 依赖矩阵：MyBatis-Plus、Redis、Kafka、Micrometer + Prometheus registry、
       AgentScope 2.0.4 按需 artifact（**不 import 其 BOM**）、MCP SDK。
       判据：`mvn dependency:tree` 无版本冲突；`mvn -o compile` 离线可编译；未引入 agentscope BOM。
@@ -43,6 +44,8 @@
       ⑤ `repository` 实现类必须继承 `BaseRepository`。
       判据：`mvn test` 中架构测试全部通过；故意写一处违规（如 service 直接注入 mapper）
       时测试变红，证明门禁真实生效而非空跑。
+      （进度备注 2026-12-06：`ArchConventionsTest` 已有 3 条规则且全过、经真实违规验证会变红；
+      判据要求 5 条，④⑤ 两条缺，保持未勾。）
 
 ## 1. 数据层与租户（tenant-auth）
 
@@ -55,10 +58,12 @@
       判据：`uk(tenant_id,user_id,idempotency_key)`、`uk(turn_id,seq)`、
       `uk(tenant_id,channel,external_user_id,external_chat_id)`、`uk(turn_id)`（诊断）、
       `uk(session_id)`（摘要）均存在；索引命名符合 `idx_`/`uk_`。
-- [ ] 1.4 entity / mapper / repository（MyBatis-Plus），与表一一对应，不跨层暴露 entity。
+- [x] 1.4 entity / mapper / repository（MyBatis-Plus），与表一一对应，不跨层暴露 entity。
       判据：11 个 entity + 对应 mapper + 11 个 repository 编译通过；
       repository 一律 `extends BaseRepository<T>` 且构造器显式注入 mapper；
       `service` 不得直接依赖 `mapper`（由 ArchUnit 门禁校验）；对外接口只出 `dto`。
+      （完成备注 2026-12-06 核对：11 entity/mapper/repository 齐备，均 extends BaseRepository、
+      构造器注入 mapper；service 不碰 mapper 由 ArchUnit 规则把关；编译通过。）
 - [ ] 1.5 请求级身份上下文：入口从请求头解析租户与用户标识并注入，请求结束清理（ThreadLocal 必须回收）。
       判据：线程池复用后新请求读不到上一次身份；`finally` 中清理；无 ThreadLocal 泄漏；
       缺身份标识返回 400 而非默认值兜底；轮次异步执行时身份由提交时显式快照传递，不依赖 ThreadLocal 跨线程。
@@ -75,18 +80,42 @@
 
 ## 2. 轮次与 SSE（chat-turn / streaming-sse）
 
-- [ ] 2.1 幂等提交接口 `POST /api/turns` + 幂等键唯一约束。
+- [x] 2.1 幂等提交接口 `POST /api/turns` + 幂等键唯一约束。
       判据：同幂等键重复提交返回同一 turnId，不产生第二条 `turn` 记录。
+      （完成备注 2026-12-06 E2E：同幂等键重放返回同一 turnId、不新建轮次、不调模型；
+      幂等重放=终态轮次直接重发答案，合并式链路同键约束同样生效。）
 - [ ] 2.2 Redis 限流（租户 + 用户维度）。
       判据：超阈值返回明确限流错误码；限流计数存 Redis，多实例共享同一配额。
-- [ ] 2.3 会话租约：`SET NX PX` 获取、终态释放、TTL 兜底自愈。
+      （进度备注 2026-12-06：`TurnRateLimiter`（Redis，租户+用户维度）已实现并接入两条链路前置，
+      超限有明确错误码；超阈值专项触发未实测，保持未勾。）
+- [x] 2.3 会话租约：`SET NX PX` 获取、终态释放、TTL 兜底自愈。
       判据：同会话并发提交只有一轮进入执行；进程被 kill 后租约按 TTL 自动过期并可被新请求获取。
-- [ ] 2.4 轮次与事件落库：`turn` + `turn_event(seq)`，`seq` 全局唯一。
+      （完成备注 2026-12-06 E2E：合并式执行中分离式提交命中 SESSION_BUSY——租约跨链路互斥，
+      释放后正常（turn 28）；多次实例 kill/重启后新请求可正常获取，TTL 自愈路径成立。）
+- [x] 2.4 轮次与事件落库：`turn` + `turn_event(seq)`，`seq` 全局唯一。
       判据：`seq` 由 DB/Redis 生成，不用进程内 `AtomicLong`；同 turn 的 seq 连续且不重复。
-- [ ] 2.5 有界执行池 + 有界队列 + 明确拒绝策略。
+      （完成备注 2026-12-06 核对：分离式 seq 由 Redis INCR 生成（`TurnEventPublisher`），
+      非进程内计数；合并式 SSE 内 seq 为连接内顺序号（无跨节点语义，已在 2.6a 声明）；
+      断线续读按 seq 去重补漏已验证。）
+- [x] 2.5 有界执行池 + 有界队列 + 明确拒绝策略。
       判据：线程池**不用 `Executors` 创建**；队列满时按既定策略拒绝并返回明确错误，不静默丢弃。
+      （完成备注 2026-12-06 核对：`TurnExecutorConfig` 有界池 + AbortPolicy，全工程无 `Executors.` 调用；
+      拒绝时两条链路均按「租约→限流槽→turn FAILED」逆序回滚并返回明确错误。）
+      （待补：队列真实打满的压测触发未做，归入 12.3 容量压测覆盖。）
 - [ ] 2.6 SSE 端点 `GET /api/turns/{turnId}/events?after=N`：续读、心跳、终态、超时收尾。
       判据：`after=N` 只补发 seq>N 的事件；15s 心跳可观测；收到 `turn_finished` 后连接正常收尾。
+      （进度备注 2026-12-06：续读/终态/超时收尾已实现并验证；**15s 心跳未实现**，任务保持未完成，
+      合并式端点上线后长连接静默期同样需要它。）
+- [x] 2.6a 合并式端点 `POST /api/turns/stream`（2026-12-06 用户追加，Coze/Dify stream 风格）：
+      一个请求完成「提交 + 流式应答」。**独立 service 链路**（`TurnChatService`/`TurnChatServiceImpl`，
+      用户拍板两条链路分开实现）：执行与连接生命周期绑定，delta 直写响应体——
+      **不落 turn_event、不走 Redis 事件频道、无订阅、无 DB 补漏**，竞态因无订阅动作而结构性消除。
+      共享底座：同一 HarnessAgentRuntime（会话记忆互通）、turn 表、限流、租约、幂等键。
+      分离式双接口（submit + events）原样保留不动，服务于断线续读与渠道回调（企微）。
+      判据与 E2E（20:05 实测）：单连接出 delta+terminal（turn 25）；**该轮 turn_event 0 行**
+      （表总量 648 不变）；幂等重放不新建轮次不调模型；跨链路记忆互通（合并式接出"张三"）；
+      会话租约跨链路互斥（分离式撞合并式执行中→SESSION_BUSY，释放后正常，turn 28）。
+      注：合并式 SSE 内 seq 为连接内顺序号（无跨节点语义），非全局事件序号。
 - [ ] 2.7 实时推送走 Redis Pub/Sub `aics:turn:events:{turnId}`，支持执行实例与 SSE 实例不同。
       判据：7070 执行、7071 订阅可实时收到事件；进程内无跨请求回调依赖。
 - [ ] 2.8 `turn_event` 表降为低频兜底与断线续读。
@@ -100,12 +129,22 @@
 
 ## 3. 模型网关（model-gateway）
 
-- [ ] 3.1 OpenAI 兼容流式客户端（主/小模型共用实现，配置区分实例）。
+- [x] 3.1 OpenAI 兼容流式客户端（主/小模型共用实现，配置区分实例）。
       判据：真实调用可拿到增量 `text_delta`；两套配置指向不同端点与模型名。
+      （完成备注 2026-12-06：实现方式定稿——不自建 HTTP 客户端，由 AgentScope `OpenAIChatModel`
+      （stream=true）承担，主/小模型同实现、不同配置实例（primary/fallbackModel）；
+      真实流式 delta 已验证（turn 25 / 38+）。旧自建 `ModelGateway` 已停用，属待清理死代码。）
 - [ ] 3.2 超时 / 重试 / 降级 / 兜底话术。
       判据：5xx 与网络错误按策略重试；4xx 不重试；全部供应商失效时推兜底话术并记失败终态。
+      （进度备注 2026-12-06：降级链路已验证——主模型 400 → SDK fallbackModel 小模型真实接管
+      （主模型修复前每轮发生，故该路径有大量真实记录）；全失败兜底话术 FALLBACK 落失败终态
+      已实现并验证（不记假账）；SDK 内建重试/超时策略未专项验证，保持未勾。）
 - [ ] 3.3 接入真实 `gpt-6-luna`（主）与 `agnes-2.5-flash`（小）。
       判据：两个模型均有真实调用成功记录；小模型走配置化短旁路预算。
+      （进度备注 2026-12-06：两模型真实调用成功记录均有——gpt-6-luna 主模型接管已验证
+      （turn 38：主模型 + 23 tools + reasoning-effort=none 出站，零降级零 400；turn 39~42 持续正常），
+      agnes-2.5-flash 在降级路径有真实接管记录；「短旁路预算」目前仅语义标记（shortBudget），
+      超时预算未细化，判据未齐保持未勾。）
 - [ ] 3.4 token 计量与预算控制。
       判据：单轮 token 用量可从诊断/指标读出；超预算有明确行为（截断或拒绝），不静默超发。
 - [ ] 3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。
@@ -113,8 +152,13 @@
 
 ## 4. 上下文与记忆（context-memory）
 
-- [ ] 4.1 短期上下文构建：按会话读最近 N 轮，注入位置在用户输入标签之外。
+- [x] 4.1 短期上下文构建：按会话读最近 N 轮，注入位置在用户输入标签之外。
       判据：第二轮提问能接续第一轮指代；注入内容不出现在 `<user_input>` 标签内。
+      实现说明（2026-12-06）：历史由 HarnessAgent 的会话状态承载（Redis `aics:agent:session:{tenant}:{userId}/{sessionId}`），
+      不每轮从 DB 重放——DB 中 `turn` 仍是审计与断线兜底的事实源。
+      隔离键为 `(tenant:userId, sessionId)`；初版误用 `streamEvents(Msg)` 单参重载（内部 `RuntimeContext.empty()`，
+      sessionId 回落到 agent 名）导致全平台共用一个会话槽，已修正为 `streamEvents(Msg, RuntimeContext)`。
+      E2E：会话 10 记住「张三」并在第二轮复述；新建会话 11 回答不知道；租户 2 同 userId 回答不知道（三层隔离均验证）。
 - [ ] 4.2 token 预算 + 三明治压缩中间件（快照 → 真实模型压缩 → 收益守卫还原）。
       判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**还原压缩前上下文**；压缩状态存 Redis。
 - [ ] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
@@ -287,6 +331,8 @@
       判据：抽查若干条 `Scenario` 能定位到测试方法名或验证记录；无孤儿场景。
 - [ ] 11.10 文档同步：工件与 HTML 一致。
       判据：`python3 tools/render-docs.py --check` 通过；`openspec validate --all --strict` 通过。
+      （进度备注 2026-12-06：今日随合并式链路交付重跑均通过；本条为每次交付的常设门禁，
+      以最近一次重跑结果为准，不随单项任务勾选。）
 
 ## 12. E2E 自测与测试报告（最后执行）
 

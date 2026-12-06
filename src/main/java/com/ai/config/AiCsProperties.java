@@ -60,6 +60,22 @@ public class AiCsProperties {
 
         /** 小模型：守卫语义复核、会话摘要、记忆蒸馏等同步旁路，使用独立短超时预算。 */
         private Endpoint small = new Endpoint();
+
+        /**
+         * 主模型全部路径耗尽后的兜底话术（tasks 3.2）。
+         *
+         * <p>必须是配置中的可读文案，禁止把裸异常堆栈或英文报错抛给用户。
+         * 由网关在降级也失败时返回，轮次据此落失败终态并向用户推送本话术。
+         */
+        private String fallbackText;
+
+        /**
+         * 主模型失败时是否降级到小模型（tasks 3.2）。
+         *
+         * <p>降级走小模型的非流式调用，结果作为答复；若小模型也失败，才用 {@link #fallbackText}。
+         * 关掉时主模型失败直接用兜底话术，便于压测隔离单一端点。
+         */
+        private Boolean degradeToSmall;
     }
 
     /**
@@ -98,6 +114,27 @@ public class AiCsProperties {
 
         /** 最大重试次数；仅对 5xx 与网络错误生效，4xx 不重试（tasks 3.2）。 */
         private Integer maxRetries;
+
+        /**
+         * 单次调用的输出 token 上限（tasks 3.4）。
+         *
+         * <p>两个真实模型（gpt-6-luna / agnes-2.5-flash）都兼容 max_completion_tokens 参数；
+         * 注意主模型是 reasoning 型，输出预算过小会导致 content 为空（token 消耗在推理上），
+         * 因此主模型预算要给足。有界预算是防止单轮把 token 烧穿的必要护栏。
+         */
+        private Integer maxCompletionTokens;
+
+        /**
+         * 推理力度（reasoning_effort），可空。
+         *
+         * <p>实测约束（2026-12-06）：gpt-6-luna 这类 reasoning 模型在 /v1/chat/completions
+         * 端点上，服务端会默认应用 reasoning_effort；一旦请求携带 function tools（HarnessAgent
+         * 自带 session_history / memory_save 等 23 个工具）就会 400：
+         * "Function tools with reasoning_effort are not supported"。
+         * API 官方建议二选一：换 /v1/responses 端点，或显式设 reasoning_effort=none。
+         * 本配置即后者的入口；留空表示不发送该参数（小模型等无需设置）。
+         */
+        private String reasoningEffort;
     }
 
     /**

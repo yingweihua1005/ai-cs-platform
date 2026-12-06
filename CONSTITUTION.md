@@ -110,6 +110,17 @@
 ### 7.1 分层与依赖
 
 - 包根 `com.ai`，一级包：`config` / `agent` / `common` / `utils` / `controller` / `service` / `repository` / `mapper` / `entity` / `dto`。
+- **service 层「接口 + 实现类」规范（2026-12-06 用户强制要求）**：`service` 包只放业务接口，
+  实现类一律放 `service/impl`，一个接口对应一个实现类（`XxxService` → `impl/XxxServiceImpl`）。
+  实现类才是业务处理类，**只有 impl 允许依赖 repository/mapper 与 Redis 等中间件客户端**；
+  接口只声明方法契约（接口上的嵌套 record/DTO 允许存在，供过滤器等跨层复用）。
+  Controller 与过滤器依赖接口类型，Spring 按接口注入实现——依赖倒置，替换实现不动调用方。
+  例外：`service` 包内的无状态基础设施组件（`SessionLease` / `TurnRateLimiter` / `TurnEventPublisher`）
+  保持具体类，不接口化——单一实现、无多态需求，接口化只是空壳。
+- **分层门禁可执行化**：`src/test/java/com/ai/arch/ArchConventionsTest`（ArchUnit）在构建期强制——
+  controller 不得依赖 repository/mapper 层、不得直连 RedisTemplate/监听容器、
+  repository 只允许被 service 层依赖。真实教训（2026-12-06）：TurnController 曾直接注入
+  repository 做 SSE 补漏，人工 review 漏拦，此后以测试固化。新增分层规则必须同步加进门禁。
 - 依赖方向单向：`controller → service → repository → mapper`；`service` **不得**直接依赖 `mapper`
   （跨层调用禁令）；`agent` 可依赖 `repository`，`config` 只被依赖不反向依赖业务；
   `common` / `utils` 不得依赖 `service` / `controller` / `repository` / `mapper`。
@@ -171,6 +182,9 @@
   `finally` 中不得 `return`。
 - **MySQL 规约**：表名/字段名小写下划线；必备三字段 `id` / `created_at` / `updated_at`；
   索引命名 `idx_` / `uk_`；禁止 `SELECT *`；分页查询必须带排序； varchar 必须指定长度。
+- **分页**：统一用 PageHelper 开源分页组件，禁止自造分页逻辑；`PageHelper.startPage` 基于 ThreadLocal，
+  必须在 `finally` 中调用 `PageHelper.clearPage()` 清理，与 `TenantContext` / `TraceContext` 同等对待，
+  防止线程池复用串页（多实例前提）。
 - **工程结构**：分层清晰，禁止跨层调用；`entity` 不直接对外暴露（对外用 `dto`）。
 
 ## 8. 发布与变更

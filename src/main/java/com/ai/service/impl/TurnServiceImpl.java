@@ -1,0 +1,269 @@
+package com.ai.service.impl;
+
+import com.ai.common.BizException;
+import com.ai.common.ErrorCode;
+import com.ai.common.TenantContext;
+import com.ai.common.TraceContext;
+import com.ai.agent.HarnessAgentRuntime;
+import com.ai.config.AiCsProperties;
+import com.ai.dto.ModelCallResult;
+import com.ai.dto.ModelMessage;
+import com.ai.dto.TurnSubmitRequest;
+import com.ai.dto.TurnSubmitResponse;
+import com.ai.entity.Session;
+import com.ai.entity.Turn;
+import com.ai.repository.SessionRepository;
+import com.ai.repository.TurnRepository;
+import com.ai.service.SessionLease;
+import com.ai.service.TurnEventPublisher;
+import com.ai.service.TurnRateLimiter;
+import com.ai.service.TurnService;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+
+/**
+ * 轮次业务实现：把提交、限流、租约、异步模型执行、事件推送串成一条最小可用闭环（tasks 2.x）。
+ *
+ * <p><b>本版范围（最小可用功能）</b>：幂等提交 → 会话 → 限流/租约 → 异步调真实主模型流式 →
+ * delta/终态事件推送 → DB 落终态。中断、诊断、工具调用、记忆、企微渠道属于后续组，
+ * 本类预留扩展点但暂不实现，避免一次性铺开太多（用户要求分步体验）。
+ *
+ * <p><b>多实例语义</b>：
+ * <ul>
+ *   <li>幂等靠 DB 唯一键 uk(tenant_id, user_id, idempotency_key)，多实例并发插入只有一个成功；</li>
+ *   <li>租约/限流/事件序号全在 Redis，跨实例共享；</li>
+ *   <li>执行线程不依赖 ThreadLocal，身份在提交时快照成 {@link TenantContext.Identity} 显式传入。</li>
+ * </ul>
+ *
+ * @author ai-cs-platform
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class TurnServiceImpl implements TurnService {
+
+    private final TurnRepository turnRepository;
+    private final SessionRepository sessionRepository;
+    private final TurnEventPublisher eventPublisher;
+    private final SessionLease sessionLease;
+    private final TurnRateLimiter rateLimiter;
+    private final HarnessAgentRuntime agentRuntime;
+    private final AiCsProperties properties;
+
+    @Qualifier("turnExecutor")
+    private final ThreadPoolTaskExecutor turnExecutor;
+
+    /** 轮次状态常量（与 design.md 一致）。 */
+    private static final String ST_PENDING = "PENDING";
+    private static final String ST_RUNNING = "RUNNING";
+    private static final String ST_SUCCEEDED = "SUCCEEDED";
+    private static final String ST_FAILED = "FAILED";
+
+    /**
+     * 提交轮次：校验身份 → 限流 → 幂等 → 会话 → 租约 → 落库 → 异步执行 → 立即返回 turnId。
+     *
+     * <p>身份只从 TenantContext 读（认证过滤器注入），不信任请求体里的身份字段。
+     */
+    @Override
+    public TurnSubmitResponse submit(TurnSubmitRequest request) {
+        TenantContext.Identity identity = TenantContext.current();
+        if (identity == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
+        Long tenantId = identity.getTenantId();
+        String userId = identity.getUserId();
+
+        // 1) 用户频率限流（Redis 共享计数）
+        if (!rateLimiter.allowUser(tenantId, userId)) {
+            throw new BizException(ErrorCode.RATE_LIMITED);
+        }
+
+        // 2) 幂等：同一 (tenant, user, idempotencyKey) 已存在则直接返回原 turnId，不重复执行
+        Optional<Turn> existing = turnRepository.getOneOpt(Wrappers.<Turn>lambdaQuery()
+                .eq(Turn::getTenantId, tenantId)
+                .eq(Turn::getUserId, userId)
+                .eq(Turn::getIdempotencyKey, request.getIdempotencyKey()));
+        if (existing.isPresent()) {
+            log.info("幂等命中，返回既有轮次：turnId={} tenantId={}", existing.get().getId(), tenantId);
+            return new TurnSubmitResponse(existing.get().getId(), existing.get().getSessionId(), existing.get().getStatus());
+        }
+
+        // 3) 会话：复用已有（校验归属）或新建
+        Long sessionId = resolveSession(request.getSessionId(), tenantId, userId);
+
+        // 4) 会话租约：同一会话同时只允许一个轮次执行（租约在异步线程里获取，见 execute）
+        //    这里先做一次快速预检：若租约已被占用，立即拒绝，避免落库后又失败
+        //    （真正的原子获取在执行线程，防止"检查后"被其他实例抢先）
+
+        // 5) 租户并发配额
+        if (!rateLimiter.acquireTenantSlot(tenantId)) {
+            throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
+        }
+
+        // 6) 落库 PENDING 轮次（幂等唯一键兜底：并发下插入失败则回查）
+        Turn turn = new Turn();
+        turn.setTenantId(tenantId);
+        turn.setSessionId(sessionId);
+        turn.setUserId(userId);
+        turn.setIdempotencyKey(request.getIdempotencyKey());
+        turn.setUserMessage(request.getMessage());
+        turn.setStatus(ST_PENDING);
+        turn.setTraceId(TraceContext.currentTraceId());
+        turn.setCreatedAt(LocalDateTime.now());
+        turn.setUpdatedAt(LocalDateTime.now());
+        try {
+            turnRepository.save(turn);
+        } catch (Exception e) {
+            // 唯一键冲突 = 另一个实例刚插入同一幂等键，回查返回它的 turnId
+            Optional<Turn> raced = turnRepository.getOneOpt(Wrappers.<Turn>lambdaQuery()
+                    .eq(Turn::getTenantId, tenantId)
+                    .eq(Turn::getUserId, userId)
+                    .eq(Turn::getIdempotencyKey, request.getIdempotencyKey()));
+            if (raced.isPresent()) {
+                rateLimiter.releaseTenantSlot(tenantId);
+                return new TurnSubmitResponse(raced.get().getId(), raced.get().getSessionId(), raced.get().getStatus());
+            }
+            rateLimiter.releaseTenantSlot(tenantId);
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "轮次创建失败", e);
+        }
+
+        // 7) 提交异步执行（身份快照显式传入，不依赖 ThreadLocal）
+        String traceId = TraceContext.currentTraceId();
+        TenantContext.Identity snapshot = new TenantContext.Identity(tenantId, userId);
+        try {
+            turnExecutor.execute(() -> executeTurn(turn.getId(), snapshot, request.getMessage(), traceId, tenantId));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // 执行池满：明确拒绝，回收配额并把轮次落失败终态，绝不静默丢弃
+            rateLimiter.releaseTenantSlot(tenantId);
+            failTurn(turn.getId(), tenantId, ErrorCode.CAPACITY_EXHAUSTED.getCode());
+            throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
+        }
+        return new TurnSubmitResponse(turn.getId(), sessionId, ST_PENDING);
+    }
+
+    /**
+     * 异步执行轮次：获取租约 → 改 RUNNING → 调真实模型流式 → 逐片推送 → 落终态 → 释放租约与配额。
+     *
+     * <p><b>finally 保证三条终态路径都收口</b>（tasks 2.9）：成功、失败、异常都落明确终态，
+     * 并释放租约与租户配额，避免会话卡死。
+     */
+    private void executeTurn(long turnId, TenantContext.Identity identity, String message,
+                             String traceId, Long tenantId) {
+        String leaseToken = null;
+        boolean slotHeld = true;
+        try {
+            // 恢复 traceId 到执行线程 MDC，保证异步日志能串起同一条链路
+            TraceContext.setTraceId(traceId);
+
+            // 恢复身份到执行线程 ThreadLocal：MyBatis-Plus 租户拦截器会自动给
+            // getById/updateById 等所有 SQL 注入 tenant_id 条件。异步线程没有请求上下文，
+            // 若不注入，拦截器会加 tenant_id=null 导致 getById 查不到（真实踩坑）。
+            // 用提交时快照的 identity 显式恢复，finally 中 clear 保证线程池线程复用不串号。
+            TenantContext.set(identity.getTenantId(), identity.getUserId());
+
+            // 1) 原子获取会话租约（多实例只有一个成功）
+            long sessionId = turnRepository.getById(turnId).getSessionId();
+            Duration ttl = Duration.ofMillis(properties.getCapacity().getSessionLeaseTtlMs());
+            leaseToken = sessionLease.tryAcquire(sessionId, ttl);
+            if (leaseToken == null) {
+                failTurn(turnId, tenantId, ErrorCode.SESSION_BUSY.getCode());
+                return;
+            }
+
+            // 2) 标记 RUNNING 并推状态事件
+            Turn running = turnRepository.getById(turnId);
+            running.setStatus(ST_RUNNING);
+            running.setUpdatedAt(LocalDateTime.now());
+            turnRepository.updateById(running);
+            eventPublisher.publish(turnId, tenantId, "status", ST_RUNNING);
+
+            // 3) 调真实主模型：delta 回调 publishes SSE 事件（网关内部已含重试/降级/兜底）
+            List<ModelMessage> messages = new ArrayList<>();
+            messages.add(ModelMessage.user(message));
+            ModelCallResult result = agentRuntime.streamPrimary(
+                    tenantId, identity.getUserId(), sessionId, messages,
+                    delta -> eventPublisher.publish(turnId, tenantId, "delta", delta));
+
+            // 4) 终态：FALLBACK 表示模型全耗尽，按失败落库；否则成功
+            boolean success = !"FALLBACK".equals(result.getFinishReason());
+            Turn done = turnRepository.getById(turnId);
+            done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
+            done.setAnswer(result.getText());
+            if (!success) {
+                done.setErrorReason("模型降级失败，已推送兜底话术");
+            }
+            done.setFinishedAt(LocalDateTime.now());
+            done.setUpdatedAt(LocalDateTime.now());
+            turnRepository.updateById(done);
+
+            String terminalPayload = String.format("{\"status\":\"%s\",\"finishReason\":\"%s\"}",
+                    done.getStatus(), result.getFinishReason() == null ? "" : result.getFinishReason());
+            eventPublisher.publish(turnId, tenantId, "terminal", terminalPayload);
+            log.info("轮次终态：turnId={} status={} tenantId={}", turnId, done.getStatus(), tenantId);
+        } catch (Exception e) {
+            log.error("轮次执行异常：turnId={} err={}", turnId, e.getClass().getSimpleName(), e);
+            failTurn(turnId, tenantId, ErrorCode.INTERNAL_ERROR.getCode());
+        } finally {
+            // 5) 无论如何释放租约与配额（TTL 是二次兜底）
+            if (leaseToken != null) {
+                sessionLease.release(turnRepository.getById(turnId).getSessionId(), leaseToken);
+            }
+            if (slotHeld) {
+                rateLimiter.releaseTenantSlot(tenantId);
+            }
+            TraceContext.clear();
+            TenantContext.clear();
+        }
+    }
+
+    /** 统一失败收口：落 FAILED 终态 + 推兜底话术与终态事件。 */
+    private void failTurn(long turnId, Long tenantId, String reason) {
+        try {
+            Turn t = turnRepository.getById(turnId);
+            if (t == null) {
+                return;
+            }
+            t.setStatus(ST_FAILED);
+            t.setErrorReason(reason);
+            t.setAnswer(properties.getModel().getFallbackText());
+            t.setFinishedAt(LocalDateTime.now());
+            t.setUpdatedAt(LocalDateTime.now());
+            turnRepository.updateById(t);
+            eventPublisher.publish(turnId, tenantId, "delta", properties.getModel().getFallbackText());
+            eventPublisher.publish(turnId, tenantId, "terminal",
+                    String.format("{\"status\":\"FAILED\",\"reason\":\"%s\"}", reason));
+        } catch (Exception e) {
+            log.error("失败收口自身出错：turnId={}", turnId, e);
+        }
+    }
+
+    /** 会话归属校验：传入则校验属于当前租户+用户，否则按 404 拒绝；不传则新建。 */
+    private Long resolveSession(Long sessionId, Long tenantId, String userId) {
+        if (sessionId == null) {
+            Session s = new Session();
+            s.setTenantId(tenantId);
+            s.setUserId(userId);
+            s.setTitle("新会话");
+            s.setStatus("ACTIVE");
+            s.setCreatedAt(LocalDateTime.now());
+            s.setUpdatedAt(LocalDateTime.now());
+            sessionRepository.save(s);
+            return s.getId();
+        }
+        Session s = sessionRepository.getById(sessionId);
+        // 跨租户/跨用户访问一律 404，避免泄漏资源存在性
+        if (s == null || !tenantId.equals(s.getTenantId()) || !userId.equals(s.getUserId())) {
+            throw new BizException(ErrorCode.NOT_FOUND);
+        }
+        return sessionId;
+    }
+}

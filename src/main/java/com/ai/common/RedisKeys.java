@@ -1,0 +1,71 @@
+package com.ai.common;
+
+/**
+ * Redis 键空间集中定义（CONSTITUTION §5 多实例前提）。
+ *
+ * <p>所有跨请求/跨节点共享状态（租约、限流计数、事件流、渠道连接持有权）一律放 Redis，
+ * 键名在此集中定义，禁止在业务代码里散落字符串拼接——散落会导致前缀不一致、
+ * 不同系统互相读到对方的键。键统一以 {@code aics:} 前缀开头，与 8080 平台隔离。
+ *
+ * <p>TTL 一律显式设置：任何没有 TTL 的键都是内存泄漏隐患（进程崩溃后永久残留）。
+ *
+ * @author ai-cs-platform
+ */
+public final class RedisKeys {
+
+    /** 全局键前缀：与同实例其他系统隔离。 */
+    public static final String PREFIX = "aics:";
+
+    /** 会话租约前缀，后接 sessionId：SET NX PX 获取，终态释放，TTL 兜底自愈。 */
+    public static final String SESSION_LEASE = PREFIX + "lease:session:";
+
+    /** 用户限流计数前缀，后接 tenantId:userId:分钟窗口。 */
+    public static final String USER_RATE = PREFIX + "rate:user:";
+
+    /** 租户并发计数前缀，后接 tenantId。 */
+    public static final String TENANT_CONCURRENT = PREFIX + "concurrent:tenant:";
+
+    /** 轮次事件 Pub/Sub 频道前缀，后接 turnId：实时推送，执行实例与 SSE 实例可不同。 */
+    public static final String TURN_EVENT_CHANNEL = PREFIX + "turn:events:";
+
+    /** 轮次事件序号键，后接 turnId：Redis INCR 生成全局单调递增 seq。 */
+    public static final String TURN_EVENT_SEQ = PREFIX + "turn:seq:";
+
+    /** 渠道消息去重键前缀，后接 tenantId:channel:msgId。 */
+    public static final String CHANNEL_MSG_DEDUP = PREFIX + "channel:dedup:";
+
+    /** 企微长连接选主租约，后接 botId。 */
+    public static final String CHANNEL_CONN_LEASE = PREFIX + "channel:conn:";
+
+    /** turnId → 渠道 req_id/stream.id 映射前缀。 */
+    public static final String TURN_CHANNEL_MAP = PREFIX + "turn:channel:";
+
+    private RedisKeys() {
+        // 工具类禁止实例化
+    }
+
+    /** 会话租约键。 */
+    public static String sessionLease(long sessionId) {
+        return SESSION_LEASE + sessionId;
+    }
+
+    /** 用户限流键：租户 + 用户 + 分钟窗口，天然按分钟分桶。 */
+    public static String userRate(Long tenantId, String userId, long minuteBucket) {
+        return USER_RATE + tenantId + ":" + userId + ":" + minuteBucket;
+    }
+
+    /** 租户并发计数键。 */
+    public static String tenantConcurrent(Long tenantId) {
+        return TENANT_CONCURRENT + tenantId;
+    }
+
+    /** 轮次事件频道。 */
+    public static String turnEventChannel(long turnId) {
+        return TURN_EVENT_CHANNEL + turnId;
+    }
+
+    /** 轮次事件序号键。 */
+    public static String turnEventSeq(long turnId) {
+        return TURN_EVENT_SEQ + turnId;
+    }
+}

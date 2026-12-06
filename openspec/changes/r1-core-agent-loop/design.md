@@ -11,6 +11,7 @@
 | 框架 | Spring Boot 3.5.x | parent 统一管理依赖版本 |
 | Agent 框架 | AgentScope Java **2.0.4** | 本地 `~/.m2` 已有 jar，可离线编译；**不 import 其 BOM**（会覆盖 Spring Boot 的 Jackson/JUnit/Reactor 版本矩阵） |
 | ORM | MyBatis-Plus | 构造器注入 Mapper；`tenant_id` 用统一租户处理器注入，禁止手写漏条件 |
+| 分页 | PageHelper（开源组件） | 列表查询统一用 PageHelper 分页插件，不自造分页逻辑；分页查询必须带排序；与 MyBatis-Plus 租户拦截器共存时，注意 `PageHelper.startPage` 用 ThreadLocal，必须在 finally 调用 `PageHelper.clearPage()` 清理，防止线程池复用串页（多实例/并发前提） |
 | 存储 | MySQL 8.4（本机 3306） | 新库 `ai_cs_platform`，含账号表在内全部自建 |
 | 缓存/状态 | Redis 7.2（本机 6379） | key 前缀 `aics:`，与 8080 的 `cs:` 完全隔离 |
 | 消息 | Kafka 3.9.0（`gw-kafka`:9092） | topic 前缀 `aics.`；**不引入 RocketMQ**（本地无镜像，且无事务消息需求） |
@@ -57,7 +58,8 @@ ai-cs-platform/
     ├── common/       # 统一响应、错误码、常量、异常、上下文（traceId/租户）
     ├── utils/        # 无状态工具：脱敏、JSON、时间、签名、XML
     ├── controller/   # HTTP + SSE 入口（渠道无 HTTP 回调入口，长连接客户端在 service 层）
-    ├── service/      # 业务编排：账号、会话、轮次、诊断、渠道、记忆
+    ├── service/      # 业务接口：TurnService / TurnStreamService / TurnChatService / AuthService
+    ├── service/impl/ # 业务实现类（唯一允许依赖 repository/mapper/Redis 客户端的业务层，见 CONSTITUTION §7.1）
     ├── repository/   # 数据访问封装：业务化查询语义、Wrapper 条件构造、批量操作（基类 BaseRepository<T>）
     ├── mapper/       # MyBatis-Plus Mapper：仅单表 CRUD 与单条 SQL 映射，不含业务语义
     ├── entity/       # 与表一一对应
@@ -129,6 +131,27 @@ R1 不建这些表，但 `turn` / `session` 的字段设计不阻碍其引入。
 **为什么不能只靠轮询**：300ms 级 DB 轮询在 N 个并发订阅下会产生约 N×3.3 QPS 的查询放大，
 订阅量一上来就把数据库打成瓶颈。实时走 Pub/Sub 后，数据库查询量与订阅数解耦，
 这是高并发场景的硬要求（见 `specs/multi-instance-ha`）。
+
+### 4.2a 合并式对话链路（TurnChatService · Coze/Dify stream 风格，2026-12-06 追加）
+
+平台并存**两条互相独立的对话入口链路**，按客户端场景选用（用户拍板：两种方式都保留、能力都有了）：
+
+| | 分离式（§4.1 / §4.2） | 合并式（本节） |
+|---|---|---|
+| 端点 | `POST /api/turns` + `GET /api/turns/{id}/events?after=N` | `POST /api/turns/stream`（单请求） |
+| service | `TurnService` + `TurnStreamService`（impl） | `TurnChatService`（impl）——**独立实现，不复用分离式链路** |
+| 执行模型 | 异步线程池，执行与连接解耦 | 执行与连接生命周期绑定，delta 直接写响应体 |
+| 事件设施 | `turn_event` 落库 + Redis Pub/Sub + DB 补漏 + 续读 | **无事件设施**：不落事件、不发频道、无订阅无补漏（无订阅动作，竞态结构性消除） |
+| 定位 | 断线续读、多消费者、渠道回调（企微） | 网页 / App 客户端的低延迟极简入口 |
+| 断线表现 | `after=N` 续读不丢数据 | 流丢失；执行继续、答案照常落 `turn`，可经 `GET /api/turns/{id}` 取回 |
+
+**共享底座**（两条链路一致，避免语义分叉）：同一 `HarnessAgentRuntime`（会话记忆跨链路互通）、
+`turn` 表（轮次实体与最终答案持久化）、用户限流 + 租户并发配额、会话租约（跨链路互斥）、
+幂等键（合并式对已终态轮次重放最终答案，不重复调模型）、租户隔离与 BCrypt 鉴权。
+
+**实现要点**：租约/限流/幂等/会话校验同步前置，失败在流开始前以 JSON 错误返回（Coze 同款：
+流前错误走 HTTP 状态码）；客户端断开只停推送不停执行；合并式 SSE 内 seq 为**连接内**顺序号
+（无跨节点语义，不冒充全局序号——跨节点一致的全局事件序号是分离式的职责）。
 
 ### 4.3 出向调用作用域
 

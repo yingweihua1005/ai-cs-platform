@@ -1,0 +1,50 @@
+package com.ai.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import java.time.LocalDateTime;
+import lombok.Data;
+
+/**
+ * 长期记忆：稳定偏好，蒸馏时排除订单号/单笔金额/PII。
+ *
+ * <p>字段与数据库表 {@code long_term_memory} 一一对应（design.md §4.1）。使用 {@code @Data}
+ * 消除 getter/setter 样板；主键 {@code IdType.AUTO} 表示由数据库自增生成，
+ * 全局唯一，不依赖进程内计数器（多实例前提）。
+ *
+ * <p>时间字段统一用 {@code LocalDateTime}，与 JDBC 的 DATETIME 对齐，避免时区歧义。
+ *
+ * @author ai-cs-platform
+ */
+@Data
+@TableName("long_term_memory")
+public class LongTermMemory {
+    /** 记忆 ID。 */
+    @TableId(type = IdType.AUTO)
+    private Long id;
+
+    /** 租户 ID。 */
+    private Long tenantId;
+
+    /** 用户 ID。 */
+    private String userId;
+
+    /** 稳定偏好内容。 */
+    private String content;
+
+    /** 来源：DISTILL / MANUAL。 */
+    private String source;
+
+    /** 状态：ACTIVE / INACTIVE。 */
+    private String status;
+
+    /** 过期时间。 */
+    private LocalDateTime expiresAt;
+
+    /** 创建时间。 */
+    private LocalDateTime createdAt;
+
+    /** 更新时间。 */
+    private LocalDateTime updatedAt;
+}

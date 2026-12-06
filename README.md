@@ -78,7 +78,8 @@
 
 ```
 ai-cs-platform/
-├── CONSTITUTION.md              # 工程宪法：不可协商的原则（人读）
+├── AGENTS.md                    # AI 编码助手入口导航：先读顺序 / 真实命令 / 红线速查（指针，不复制规范）
+├── CONSTITUTION.md              # 工程宪法：不可协商的原则（人读，事实源）
 ├── openspec/
 │   ├── config.yaml              # SDD 门禁：context + rules（工具读）
 │   └── changes/r1-core-agent-loop/
@@ -97,7 +98,18 @@ ai-cs-platform/
 ```
 一级包：`config` / `agent` / `common` / `utils` / `controller` / `service` / `repository` / `mapper` / `entity` / `dto`。
 依赖方向单向：`controller → service → repository → mapper`，`service` 不得直接依赖 `mapper`。
+**service 层为「接口 + impl」结构**：`service/` 只放接口（`TurnService` / `TurnStreamService` /
+`TurnChatService` / `AuthService`），实现类在 `service/impl/`，实现类是唯一允许依赖
+repository/mapper/Redis 客户端的业务层（CONSTITUTION §7.1，由 ArchUnit 门禁
+`ArchConventionsTest` 在构建期强制）。
 依赖注入一律构造器注入 + final 字段。
+
+**两种对话入口并存**（2026-12-06 起，按场景选用，实现互相独立）：
+
+| 入口 | service 链路 | 特点 |
+|---|---|---|
+| `POST /api/turns` + `GET /api/turns/{id}/events?after=N` | `TurnService` + `TurnStreamService` | 分离式：异步执行 + 事件落库 + Pub/Sub + 断线续读，服务企微渠道与多消费者 |
+| `POST /api/turns/stream` | `TurnChatService` | 合并式（Coze/Dify stream 风格）：单请求提交+流式应答，执行绑连接、无事件设施，服务网页/App |
 
 **Lombok**：数据载体类用 `@Data`；枚举 / 全 final 字段类 / 异常类只加 `@Getter`。
 含密钥字段（`apiKey` / `secret` / `password` / `token`）**必须**加 `@ToString.Exclude`，

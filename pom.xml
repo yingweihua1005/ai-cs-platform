@@ -72,6 +72,14 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- 口令哈希：只取 spring-security-crypto 的 BCryptPasswordEncoder，
+             不引入 spring-boot-starter-security（后者会自动接管全部 HTTP 端点的鉴权，
+             与本工程自建的轻量凭证过滤器冲突）。BCrypt 是口令存储的事实标准，
+             自带随机盐，禁止用 MD5 / SHA 等无盐摘要（tasks 1.7）。 -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
@@ -104,6 +112,14 @@
             <groupId>com.baomidou</groupId>
             <artifactId>mybatis-plus-jsqlparser</artifactId>
             <version>${mybatis-plus.version}</version>
+        </dependency>
+        <!-- 分页：统一用 PageHelper 开源组件（CONSTITUTION §7 MySQL 规约），不自造分页逻辑。
+             2.1.0 是适配 Spring Boot 3 的版本；startPage 用 ThreadLocal，调用方必须在
+             finally 中 clearPage()，防止线程池复用串页。 -->
+        <dependency>
+            <groupId>com.github.pagehelper</groupId>
+            <artifactId>pagehelper-spring-boot-starter</artifactId>
+            <version>2.1.0</version>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>
