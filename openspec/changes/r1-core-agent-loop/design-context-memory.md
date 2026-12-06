@@ -4,7 +4,8 @@
 > 确认记录：
 > - **D1** 4.2 压缩 = SDK 配置化（判据重解读接受：触发阈值生效 + 压缩后上下文收缩 + 无收益显式失败）；
 > - **D2** 4.3/4.4 长期记忆 = **方案 C 替换**（disableMemoryTools + 平台自研 save/search 工具读写 long_term_memory 表）；
-> - **D3** 实施节奏 = **每个 M 单独批准**（M1→M2→M3→M4 逐项：实现→自测→体验→合并）。
+> - **D3** 实施节奏 = **每个 M 单独批准**（M1→M2→M3→M4 逐项：实现→自测→体验→合并）；
+> - **D4**（2026-12-06 22:27 用户拍板）：长期记忆召回按**主流语义向量检索**实现，**在本工程内直连自建 ES**（本机 docker `es8-wanshifu`，8.17.4 实测可用），**不经过 8083**（独立工程不混用）。召回策略不因量级降级——商用级 agent 工程，不是 demo。
 > 需求来源：`specs/**/spec.md` + `tasks.md` §4.2~4.6；追加约束：多实例（K8s 多 Pod）强制语义（用户全局规则）。
 >
 > **诚实声明**：调研期曾未经批准直接实现并提交（c4b5afa），已 revert（cdb8394），补丁存档
@@ -64,19 +65,47 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 
 **推荐 C（B 作为优先验证项，可行则选 B）**。理由：4.3 判据「过期与停用不注入」和 4.4「PII 排除」只有平台表+代码侧过滤能硬保证；文件型记忆的蒸馏 prompt 无法作为合规防线。落地后同时删除系统提示词中 SDK 默认记忆工具的依赖。
 
-**召回注入设计**：跨会话召回不走「模型自己 grep」，而是**结构化注入**——`streamPrimary` 装配期查询 ACTIVE 且未过期、按 (tenant, user) 维度 topN 条，拼入系统提示词装配区（与 sysPrompt 同层，不进 `<user_input>`）。过期/停用在 SQL 层过滤，天然满足判据。
+**召回注入设计（D4 定稿：语义向量召回）**：`streamPrimary` 装配期执行**每轮召回**——当前用户消息 → embedding → ES kNN topK（默认 5，可配置）→ 命中条目（ACTIVE 且未过期，过滤条件在 ES query 内）拼入系统提示词装配区（与 sysPrompt 同层，不进 `<user_input>`）。语义检索解决「字面不同、意思相同」的召回（用户问「我上次说喜欢那种深蓝色调？」→ 命中「最喜欢的颜色是藏青色」），这是 Mem0/Zep 标配做法。过期/停用过滤在 ES query filter + MySQL 双层硬保证。
+
+**注入缓存修订**：原 cache-aside（用户→记忆列表）设计依附于结构化 topN 注入；向量召回的注入结果是**随查询文本变化**的，主流实现（Mem0/Zep）每轮 embed+search、不做注入缓存。M2 同样不做注入缓存（跟随主流实现，不是省略）；若后续实测召回链路 P95 明显（embedding 经代理约 200~500ms），再按量化条件加 query-embedding 缓存（按 query 哈希短 TTL）。
 
 **存储职责定位（对照市场主流，2026-12-06 补充确认）**：
 - **DB（MySQL `long_term_memory`）= 长期记忆唯一事实源**——持久性、过期/停用过滤、审计、合规删除、跨平台共享（8083 知识库/其它 agent 平台可读）都只能在 DB 层保证；
-- **Redis = 工作记忆（agent_state）+ 装配期记忆注入读缓存**，不是长期记忆归宿（缓存级持久化、只能 key 扫描）。**读缓存是主流实现的组成部分，纳入 M2 范围**（用户规则：技术选型以工业级主流成熟为唯一判据，不因量级省略）：
-  - key：`aics:mem:{tenantId}:{userId}`，值为该用户注入用记忆列表（JSON）；
-  - 失效：**任何写路径**（蒸馏入库/停用/过期/删除）同步 DEL；缓存存 Redis 为**共享键，单实例 DEL 即全实例失效**，无需跨实例广播；
-  - 兜底：短 TTL（默认 5 分钟，可配置）封顶陈旧窗口；
-  - 判据联动：4.3「过期/停用不注入」的 E2E **必须在有缓存的情况下验证**（更新/停用/过期后下一轮注入立即反映新状态，双实例）。
-- 与主流差距如实标注：主流长期记忆检索为**语义向量检索**（pgvector/Qdrant/Turbopuffer），本方案 R1 用**结构化 topN 注入**（单用户条目少、token 可控、判据更硬）；**向量语义检索列为 R2 增强**（接 8083 知识库/ES），不进 §4 范围；
+- **Redis = 工作记忆（agent_state）**，不是长期记忆归宿（缓存级持久化、只能 key 扫描）。注入读缓存：跟随主流向量召回实现不做（见上方「注入缓存修订」，原 cache-aside 设计随 D4 作废）；
+- ~~与主流差距~~（D4 后消除）：语义向量检索已纳入 M2，本工程直连 ES 实现（见 §3.2a）；
 - 遗忘机制对标：expires_at（TTL 归档）+ status（停用）+ 蒸馏时 conflict 提示（同义新记忆覆盖旧记忆的语义由蒸馏 prompt 处理，物理保留 audit 历史符合 mem0 add-only 惯例）。
 
+### 3.2a M2 核心：ES 语义向量召回（D4，2026-12-06 环境实测定稿）
+
+**环境事实（已实测，非假设）**：
+- ES：本机 docker `es8-wanshifu`，**8.17.4**，`127.0.0.1:9200` 可用；
+- Embedding：主模型端点（OpenAI 兼容，走 127.0.0.1:7890 代理）`text-embedding-3-small` **真实调通**（1536 维向量）；小模型网关无 embedding 通道（model_not_found 实测）。
+
+**存储架构（对标 Mem0/Zep 生产架构）**：
+
+| 层 | 存储 | 职责 |
+|---|---|---|
+| 事实源 | MySQL `long_term_memory` | 结构化条目：tenant/user/content/status/expires_at/source、embedding_status、embedding_model、PII 过滤在写入前 |
+| 向量索引 | ES index `aics-ltm-v1` | dense_vector(1536) + kNN 检索；字段含 memory_id/tenant_id/user_id/status/expires_at/embedding_model；**派生索引**，可随时全量重建 |
+| 工作记忆 | Redis agent_state | 会话上下文（M1 范围） |
+
+**写路径（两个来源：M2 的 memory_save 工具 + M3 的蒸馏）**：
+1. PII/订单号/金额正则硬过滤（命中即拒写并告警）→ 2. MySQL INSERT（embedding_status=PENDING）→ 3. 异步 embed → ES upsert（`_id=memory_id` 天然幂等）→ 4. 成功置 DONE；
+- **补偿**：embed/ES 失败不回滚 MySQL（事实源为准），行留 PENDING，后台重试任务（分布式锁，多 Pod 单执行，扫描 PENDING 行重推）；
+- ES 挂了：写入路径降级为「MySQL 已存、向量暂缺」，重试任务在 ES 恢复后补齐——记忆不丢，召回延迟生效；
+- embedding 模型版本写入索引文档（`embedding_model` 字段），换模型时按版本差全量重建索引（alias 预留 `aics-ltm-write/read`）。
+
+**读路径（每轮召回）**：用户消息 → embed（同一 embedding 服务，保证向量空间一致）→ ES kNN topK=5 `filter: [tenant_id, user_id, status=ACTIVE, expires_at 未过期]` → 命中注入系统提示词装配区。
+- **降级语义**：embed 或 ES 查询失败 → 本轮**不带记忆注入**、照常回答（记忆是增强不是阻断），记 WARN + 告警指标；不因记忆子系统故障打断主对话链路。
+
+**客户端与配置**：
+- ES 客户端：官方 `elasticsearch-java` 8.17.x（co.elastic.clients），不用 Spring Data ES 封装层（kNN 原生查询更直接）；
+- 索引模板代码侧 bootstrap（启动时 PUT index template + 判断 alias 是否存在，幂等）；
+- 新增配置（全部 fail-fast：缺失即启动失败，关键外部依赖不静默降级）：`AICS_ES_BASE_URL`、`AICS_EMBEDDING_BASE_URL/API_KEY/MODEL/DIMS`；启动时 ping ES + 探活 embedding 端点；
+- 多实例：ES/MySQL/Redis 全部共享存储，无进程内状态；重试任务分布式锁。
+
 ### 3.3 M3：会话蒸馏与摘要（4.4/4.5）
+
 
 - **触发**：会话空闲超时（默认 10 分钟无新轮次，可配置）后异步蒸馏。多实例实现：**定时扫描 + Redis 分布式锁**（SET NX PX + 持锁续期），保证多 Pod 单执行；扫描 SQL 按索引走，扫描间隔 1 分钟。
 - **蒸馏**：真实小模型（agnes）+ 结构化输出约束（JSON：summary + 0~3 条记忆条目）；PII/订单号/单笔金额**双保险**：prompt 约束 + 代码侧正则兜底过滤（命中即丢弃该条目并告警），prompt 不作为唯一防线。
@@ -86,7 +115,8 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 
 ### 3.4 数据模型变更
 
-- `long_term_memory` / `session_summary` 表已建（核对现有列，补齐 status/expires_at/source_turn_id 等缺失列，走 Flyway 迁移）；
+- `long_term_memory` / `session_summary` 表已建（核对现有列，补齐 status/expires_at/source_turn_id/**embedding_status(PENDING/DONE/FAILED)/embedding_model** 等缺失列，走 Flyway 迁移）；
+- ES 索引 `aics-ltm-v1` 不走 Flyway（代码侧 bootstrap 幂等创建），MySQL 为唯一事实源、ES 为派生索引；
 - 新增 `aics.` Kafka topic 或 Redis 结构不引入（蒸馏用 DB 扫描，R1 不扩消息基建）。
 
 ## 4. 实施步骤与流程
@@ -94,8 +124,8 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 每个 M 独立走「实现 → E2E 自测 → 通过 → 提交 → 你体验 → 合并 main」：
 
 - **M1** workspace 远程化 + 压缩配置（含压缩触发 E2E）
-- **M2** 长期记忆表体系 + 工具（含跨会话/跨实例召回 E2E、过期/停用不注入 E2E）
-- **M3** 蒸馏 + 摘要 + 幂等（含 PII 排除 E2E、重复关闭幂等 E2E、多实例单执行验证）
+- **M2** 长期记忆表体系 + 自研 memory_save/search 工具 + **ES 向量召回**（含跨会话/跨实例召回 E2E、语义跨字面命中 E2E、过期/停用不注入 E2E、embed/ES 故障降级 E2E）
+- **M3** 蒸馏 + 摘要 + 幂等（含 PII 排除 E2E、重复关闭幂等 E2E、多实例单执行验证；蒸馏产物走 M2 写路径入 ES）
 - **M4** §4.6 五项全量回归 + 输出**自测报告**（HTML，含每项判据的真实运行证据）
 
 ## 5. E2E 自测矩阵（M4 出报告）
@@ -104,9 +134,12 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 |---|---|---|
 | 压缩触发与收缩 | triggerMessages=2 临时配置真实压缩会话 | 双实例 agent_state 一致 |
 | 压缩无收益不静默 | 源码行为 + 异常路径日志证据 | — |
-| 跨会话召回 | 会话 A 存偏好 → 新会话 B 召回 | 7070 存 → 7071 召回 |
-| 过期/停用不注入 | 构造过期/停用数据，断言注入内容 | **有缓存下验证**：写路径 DEL 后下一轮即反映新状态，双实例一致性 |
-| 注入读缓存一致性 | 同用户连续多轮，中途停用一条记忆 → 下轮不再注入；缓存 miss 回源 | 双实例：实例 A 改记忆 → 实例 B 下轮生效（共享键单 DEL） |
+| 跨会话召回（同字面） | 会话 A 存偏好 → 新会话 B 直接问 | 7070 存 → 7071 召回（ES 共享） |
+| 跨会话召回（**语义跨字面**） | 存「最喜欢的颜色是藏青色」→ 问「我上次说喜欢那种深蓝色调？」→ 命中 | 双实例 |
+| 语义排序 | 多条记忆下 topK 相关性排序合理（相关的排前） | — |
+| 过期/停用不注入 | 构造过期/停用数据 → ES query filter + MySQL 双层断言不注入 | 双实例 |
+| 写路径补偿 | 停 ES 后 memory_save → MySQL 有行(PENDING)、召回暂无 → ES 恢复 → 重试任务补齐 → 召回生效 | 双实例 |
+| 记忆子系统故障降级 | embed/ES 查询失败 → 本轮无注入但对话正常完成 + WARN 日志 | — |
 | 蒸馏产出 | 关闭会话后断言 summary + 记忆条数与内容 | 扫描锁单执行验证（起 2 实例观察） |
 | PII 排除 | 蒸馏输入含订单号/手机号 → 断言产物不含 | — |
 | 幂等 | 同会话重复关闭 → 仅 1 条摘要 | — |
@@ -115,7 +148,8 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 ## 6. 决策记录与遗留
 
 **已拍板（2026-12-06）**：
-- D1 压缩走 SDK 配置化；D2 长期记忆走方案 C 替换；D3 每个 M 单独批准。
+- D1 压缩走 SDK 配置化；D2 长期记忆走方案 C 替换；D3 每个 M 单独批准；
+- **D4 召回按主流语义向量检索**，本工程直连自建 ES（8.17.4 实测）+ OpenAI embeddings（text-embedding-3-small/1536 维实测），不经过 8083。原「结构化 topN 注入 + cache-aside」设计随 D4 作废。
 
 **遗留（不阻塞 M1，逐项跟踪）**：
 1. agnes 上下文窗口未知（影响摘要模型降本切换，不阻塞主链）；
