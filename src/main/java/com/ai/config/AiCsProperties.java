@@ -39,6 +39,9 @@ public class AiCsProperties {
     /** MCP 工具服务配置：工具名与 schema 以其 tools/list 为唯一事实源。 */
     private Mcp mcp = new Mcp();
 
+    /** 上下文压缩配置（tasks 4.2）：SDK ConversationCompactor 的触发阈值显式化，不硬编码。 */
+    private Compaction compaction = new Compaction();
+
     /** 企业微信智能机器人（长连接模式）配置。 */
     private Wecom wecom = new Wecom();
 
@@ -135,6 +138,29 @@ public class AiCsProperties {
          * 本配置即后者的入口；留空表示不发送该参数（小模型等无需设置）。
          */
         private String reasoningEffort;
+    }
+
+    /**
+     * 上下文压缩配置（tasks 4.2，design-context-memory.md §3.1）。
+     *
+     * <p>SDK 默认是「动态触发」：模型上报上下文窗口则按 window-20k，否则 fallback 到
+     * 160k token / 50 条消息才压——对客服场景等于接近爆窗才管，token 成本先涨上去。
+     * 这里显式给预算（主流做法：token 预算 + 摘要替换旧历史 + 保留带）。
+     */
+    @Data
+    public static class Compaction {
+
+        /** 触发压缩的上下文 token 预算。生产默认 32k（客服会话远小于此即触发，成本可控）。 */
+        private Integer triggerTokens = 32_000;
+
+        /**
+         * 压缩后原样保留的最近消息 token 带宽（keep band）。
+         * 答复连贯性依赖保留带内的原文，太小会丢近期指代；默认 8k。
+         */
+        private Integer keepTokens = 8_000;
+
+        /** 按消息条数触发压缩（可空=只用 token 阈值）。E2E 验证时临时设 2，生产留空。 */
+        private Integer triggerMessages;
     }
 
     /**

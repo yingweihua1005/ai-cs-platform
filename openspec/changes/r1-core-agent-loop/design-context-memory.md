@@ -42,7 +42,8 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 
 ### 3.1 M1：workspace 远程化 + 显式压缩（4.2）
 
-**改动点**（`HarnessAgentRuntime.init()` 装配处，约 15 行）：
+**改动点**（`HarnessAgentRuntime.init()` 装配处）：
+0. **stateStore 显式化**（2026-12-06 22:42 确认）：现状 `.distributedStore()` 内部隐式 auto-wire `RedisAgentStateStore`（源码 L50/L91 佐证，Redis 实测 key 结构 `agent_state`+`:ver`+`_keys` 吻合）。改为显式 `.stateStore(RedisAgentStateStore.builder().jedisClient(jedis).keyPrefix("aics:agent:session:").build())`——行为零差异，关键存储路径自解释（工业级要求）。同时保留 `distributedStore`（提供 filesystem 所需 BaseStore）。
 1. `.filesystem(new RemoteFilesystemSpec(store.baseStore()).isolationScope(IsolationScope.USER))`——workspace（含 MEMORY.md/台账/transcript）全量落 Redis。调研期 E2E 已验证：实例1 写入 → 实例2(7071) 全新会话召回成功，本地盘停写。
 2. 显式 `CompactionConfig(triggerTokens=32_000, keepTokens=8_000)`——替代默认「接近爆窗才压」。参数可配置化进 `AiCsProperties`（商用要求：阈值不硬编码）。
 3. 摘要模型暂用主模型（CompactionConfig.model=null）；agnes 窗口验证足够后切小模型降成本（独立小项，不阻塞 M1）。
@@ -123,7 +124,7 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 
 每个 M 独立走「实现 → E2E 自测 → 通过 → 提交 → 你体验 → 合并 main」：
 
-- **M1** workspace 远程化 + 压缩配置（含压缩触发 E2E）
+- **M1** stateStore 显式化 + workspace 远程化 + 压缩配置（含压缩触发 E2E + 遗留数据清理）
 - **M2** 长期记忆表体系 + 自研 memory_save/search 工具 + **ES 向量召回**（含跨会话/跨实例召回 E2E、语义跨字面命中 E2E、过期/停用不注入 E2E、embed/ES 故障降级 E2E）
 - **M3** 蒸馏 + 摘要 + 幂等（含 PII 排除 E2E、重复关闭幂等 E2E、多实例单执行验证；蒸馏产物走 M2 写路径入 ES）
 - **M4** §4.6 五项全量回归 + 输出**自测报告**（HTML，含每项判据的真实运行证据）

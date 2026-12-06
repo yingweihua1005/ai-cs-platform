@@ -161,6 +161,12 @@
       E2E：会话 10 记住「张三」并在第二轮复述；新建会话 11 回答不知道；租户 2 同 userId 回答不知道（三层隔离均验证）。
 - [ ] 4.2 token 预算 + 三明治压缩中间件（快照 → 真实模型压缩 → 收益守卫还原）。
       判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**还原压缩前上下文**；压缩状态存 Redis。
+      （进度备注 2026-12-06 M1：按 design-context-memory.md D1 改 SDK CompactionConfig 配置化
+      （ai.cs.compaction，trigger 32k/keep 8k，生产默认）。E2E 实测（keep500+trigger4 临时配置）：
+      触发 39 条 ≥ 4 → cutoff=31 保留带 8 条 → memory flush → 原始消息 offload 归档
+      sessions/23.jsonl → 39 条压缩为 1 条摘要(__compaction_summary__)+8 尾部=9 条；压缩后指代
+      接续全对；7071 实例共享 Redis 无缝接管压缩后会话。收益守卫语义核实：压缩只压保留带之外
+      （keepTokens 内不压，源码 findTokenBasedCutoff）；「safe cutoff=0 跳过」为正确行为非静默丢失。
 - [ ] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
       判据：跨会话可召回同一用户的稳定偏好；过期与停用记忆不被注入。
 - [ ] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。

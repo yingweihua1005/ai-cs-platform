@@ -162,6 +162,13 @@ ai:
       base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
       timeout-ms: 5000
 
+    compaction:
+      # 上下文压缩（tasks 4.2）：显式 token 预算替代 SDK 默认的「接近爆窗才压」。
+      # trigger-tokens=32k：客服会话远小于此即触发；keep-tokens=8k：压缩后保留最近原文带宽。
+      # trigger-messages 留空=只按 token 触发；E2E 验证时临时传 --ai.cs.compaction.trigger-messages=2。
+      trigger-tokens: 32000
+      keep-tokens: 8000
+
     wecom:
       # 默认关闭：未接入渠道时只跑 HTTP + SSE 链路。
       # 启用前必须填入真实 BotID / Secret（企微后台创建智能机器人后获取），

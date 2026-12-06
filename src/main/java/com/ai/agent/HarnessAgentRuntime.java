@@ -14,7 +14,11 @@ import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.transport.ProxyConfig;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.redis.RedisDistributedStore;
+import io.agentscope.extensions.redis.state.RedisAgentStateStore;
 import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.IsolationScope;
+import io.agentscope.harness.agent.filesystem.spec.RemoteFilesystemSpec;
+import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
@@ -84,6 +88,37 @@ public class HarnessAgentRuntime {
                 "redis://" + redisProperties.getHost() + ":" + redisProperties.getPort());
         RedisDistributedStore store = RedisDistributedStore.fromJedis(jedis, "aics:agent:");
 
+        // 会话状态（短期记忆）store 显式化：此前靠 distributedStore 内部隐式 auto-wire
+        // RedisAgentStateStore（Builder Javadoc：显式方法优先于 distributedStore）。
+        // 行为零差异（keyPrefix 与 auto-wire 值一致），但关键存储路径自解释。
+        // key 结构：{prefix}{sessionId}:agent_state + :ver（乐观版本并发保护）+ _keys（索引 Set）。
+        RedisAgentStateStore stateStore = RedisAgentStateStore.builder()
+                .jedisClient(jedis)
+                .keyPrefix("aics:agent:session:")
+                .build();
+
+        // 远程文件系统（多实例红线）：内置记忆工具 memory_save/memory_search 写的 MEMORY.md、
+        // 每日台账 memory/YYYY-MM-DD.md、会话 transcript 等 workspace 文件全部落 Redis 共享存储，
+        // 而不是默认的本地磁盘（.agentscope/workspace）。不配这条，多 Pod 下 Pod A 存的记忆
+        // Pod B 读不到，内置记忆直接失效。
+        // 隔离粒度 USER：workspace 按 RuntimeContext.userId 命名空间隔离——我们的 userId 是
+        // "tenantId:userId"（见 streamPrimary），天然带租户隔离；同一用户跨会话共享记忆。
+        RemoteFilesystemSpec filesystem = new RemoteFilesystemSpec(store.baseStore())
+                .isolationScope(IsolationScope.USER);
+
+        // 上下文压缩（tasks 4.2，阈值进 AiCsProperties 不硬编码）：
+        //   triggerTokens=32k：客服单轮会话通常远小于此，触发即压缩，token 成本可控；
+        //   keepTokens=8k：压缩后原样保留最近 8k token 原文，近期指代连贯性依赖它；
+        //   摘要模型不指定（null=主模型）：压缩要吃下 32k 历史，agnes 窗口未验证不敢用。
+        AiCsProperties.Compaction cc = properties.getCompaction();
+        CompactionConfig.Builder ccb = CompactionConfig.builder()
+                .triggerTokens(cc.getTriggerTokens())
+                .keepTokens(cc.getKeepTokens());
+        if (cc.getTriggerMessages() != null) {
+            ccb.triggerMessages(cc.getTriggerMessages());
+        }
+        CompactionConfig compaction = ccb.build();
+
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         agent = HarnessAgent.builder()
                 .name("ai-cs-agent")
@@ -92,11 +127,17 @@ public class HarnessAgentRuntime {
                 .model(primary)
                 .fallbackModel(fallback)
                 .distributedStore(store)
+                .stateStore(stateStore)
+                .filesystem(filesystem)
+                .compaction(compaction)
                 .maxIters(10)
                 .build();
 
-        log.info("HarnessAgent 装配完成：primary={} fallback={} distributedStore=Redis",
-                model.getPrimary().getModelId(), model.getSmall().getModelId());
+        log.info("HarnessAgent 装配完成：primary={} fallback={} stateStore=RedisAgentStateStore "
+                        + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={}",
+                model.getPrimary().getModelId(), model.getSmall().getModelId(),
+                cc.getTriggerTokens(), cc.getKeepTokens(),
+                cc.getTriggerMessages() == null ? "null" : cc.getTriggerMessages());
     }
 
     /**
