@@ -2,8 +2,8 @@ package com.ai.config;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -24,27 +24,21 @@ import org.springframework.stereotype.Component;
  * <p>校验范围只覆盖「缺失即不可用」的配置。可达性（模型、MCP、企微连接）由各自组件在
  * 启动期做真实探测，不在本类里做网络调用——避免启动被外部抖动拖慢或误杀。
  *
+ * <p>依赖注入用 {@code @RequiredArgsConstructor}：等价于手写「final 字段 + 构造器」注入
+ * （CONSTITUTION §7.1 禁止字段注入），只是省掉样板代码。
+ *
  * @author ai-cs-platform
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class StartupConfigValidator implements InitializingBean {
 
-    private static final Logger log = LoggerFactory.getLogger(StartupConfigValidator.class);
-
+    /** 平台类型化配置。 */
     private final AiCsProperties properties;
 
+    /** Spring 环境，用于校验 spring.* 下的基础设施配置。 */
     private final Environment environment;
-
-    /**
-     * 构造器注入（CONSTITUTION §7.1：禁止字段注入）。
-     *
-     * @param properties 平台类型化配置
-     * @param environment Spring 环境，用于校验 spring.* 下的基础设施配置
-     */
-    public StartupConfigValidator(AiCsProperties properties, Environment environment) {
-        this.properties = properties;
-        this.environment = environment;
-    }
 
     /**
      * 容器初始化完成后执行校验；收集全部缺失项一次性报出，而不是遇到第一个就退出。

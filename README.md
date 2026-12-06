@@ -71,9 +71,15 @@ ai-cs-platform/
     ├── render-docs.py           # Markdown → HTML 渲染器（零依赖）
     └── maven-settings.xml       # 可选：离线/内网构建用
 ```
+一级包：`config` / `agent` / `common` / `utils` / `controller` / `service` / `repository` / `mapper` / `entity` / `dto`。
+依赖方向单向：`controller → service → repository → mapper`，`service` 不得直接依赖 `mapper`。
+依赖注入一律构造器注入 + final 字段。
 
-一级包：`config` / `agent` / `common` / `utils` / `controller` / `service` / `mapper` / `entity` / `dto`。
-依赖方向单向：`controller → service → agent/mapper`。依赖注入一律构造器注入 + final 字段。
+**Lombok**：数据载体类用 `@Data`；枚举 / 全 final 字段类 / 异常类只加 `@Getter`。
+含密钥字段（`apiKey` / `secret` / `password` / `token`）**必须**加 `@ToString.Exclude`，
+否则 `@Data` 生成的 `toString()` 会把密钥写进日志。
+
+**日志**：统一 SLF4J + Logback（Spring Boot 默认），代码里用 `@Slf4j`，不引入 log4j2。
 
 ## 快速开始
 

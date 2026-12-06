@@ -1,5 +1,7 @@
 package com.ai.common;
 
+import lombok.Getter;
+
 /**
  * 统一响应体。
  *
@@ -9,9 +11,15 @@ package com.ai.common;
  * <p>带上 {@code traceId} 的原因：用户报障时只要提供 traceId，就能在日志与诊断里定位整条链路，
  * 不需要用户描述「大概什么时候、点了什么」。
  *
+ * <p>为什么只加 {@code @Getter} 而不是 {@code @Data}：本类字段全部 {@code final}，
+ * 构造器私有、只能通过静态工厂创建——这是刻意的不可变设计（响应体一旦生成不应被改写）。
+ * {@code @Data} 不会为 final 字段生成 setter，但会生成 {@code equals/hashCode}，
+ * 对响应体做值比较无业务意义，因此只取 getter。
+ *
  * @param <T> 业务数据类型
  * @author ai-cs-platform
  */
+@Getter
 public class ApiResponse<T> {
 
     /** 成功码。 */
@@ -64,21 +72,5 @@ public class ApiResponse<T> {
         String finalMessage = (message == null || message.trim().isEmpty())
                 ? errorCode.getDefaultMessage() : message;
         return new ApiResponse<>(errorCode.getCode(), finalMessage, TraceContext.currentTraceId(), null);
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
-
-    public String getTraceId() {
-        return traceId;
-    }
-
-    public T getData() {
-        return data;
     }
 }

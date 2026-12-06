@@ -57,13 +57,16 @@ ai-cs-platform/
     ├── utils/        # 无状态工具：脱敏、JSON、时间、签名、XML
     ├── controller/   # HTTP + SSE 入口（渠道无 HTTP 回调入口，长连接客户端在 service 层）
     ├── service/      # 业务编排：账号、会话、轮次、诊断、渠道、记忆
-    ├── mapper/       # MyBatis-Plus Mapper
+    ├── repository/   # 数据访问封装：业务化查询语义、Wrapper 条件构造、批量操作（基类 BaseRepository<T>）
+    ├── mapper/       # MyBatis-Plus Mapper：仅单表 CRUD 与单条 SQL 映射，不含业务语义
     ├── entity/       # 与表一一对应
     └── dto/          # 请求/响应/事件对象
 ```
 
-依赖方向单向：`controller → service → agent/mapper`；`common`/`utils` 不依赖 `service`/`controller`；
-`config` 只被依赖。全部构造器注入 + `final` 字段（见 CONSTITUTION §7）。
+依赖方向单向：`controller → service → repository → mapper`；`service` 不得直接依赖 `mapper`；
+`agent` 可依赖 `repository`；`common`/`utils` 不依赖 `service`/`controller`/`repository`/`mapper`；
+`config` 只被依赖。全部构造器注入 + `final` 字段（见 CONSTITUTION §7.1）。
+Lombok `@Data` 仅用于数据载体类；含密钥字段必须加 `@ToString.Exclude`（见 CONSTITUTION §7.3）。
 
 ## 3. 数据模型（新库 `ai_cs_platform`）
 

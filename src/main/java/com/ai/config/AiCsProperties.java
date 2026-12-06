@@ -1,5 +1,7 @@
 package com.ai.config;
 
+import lombok.Data;
+import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -16,8 +18,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p>本类是可变 JavaBean 形式（Spring Boot 宽松绑定需要 setter），但对外只读使用；
  * 业务代码通过构造器注入拿到同一个单例，不在运行期修改它。
  *
+ * <p>为什么用 {@code @Data}：本类及其 5 个嵌套类共 58 个 getter/setter 纯属样板代码，
+ * 手写只会增加维护噪音。{@code @Data} 生成的 setter 正是 Spring Boot 配置绑定所需的，
+ * 不存在「为了 Lombok 而放宽不可变性」的问题。
+ *
+ * <p>安全提示：{@code @Data} 会生成 {@code toString()}，默认包含全部字段。
+ * 因此含密钥的字段（{@link Endpoint#getApiKey()}、{@link Wecom#getSecret()}）
+ * 已用 {@code @ToString.Exclude} 排除，避免配置对象被打印时密钥进日志
+ * （CONSTITUTION §3 禁止密钥入日志）。新增敏感字段时必须同步加该注解。
+ *
  * @author ai-cs-platform
  */
+@Data
 @ConfigurationProperties(prefix = "ai.cs")
 public class AiCsProperties {
 
@@ -33,38 +45,6 @@ public class AiCsProperties {
     /** 容量与背压配置：全部有界，超限明确拒绝，不静默堆积。 */
     private Capacity capacity = new Capacity();
 
-    public Model getModel() {
-        return model;
-    }
-
-    public void setModel(Model model) {
-        this.model = model;
-    }
-
-    public Mcp getMcp() {
-        return mcp;
-    }
-
-    public void setMcp(Mcp mcp) {
-        this.mcp = mcp;
-    }
-
-    public Wecom getWecom() {
-        return wecom;
-    }
-
-    public void setWecom(Wecom wecom) {
-        this.wecom = wecom;
-    }
-
-    public Capacity getCapacity() {
-        return capacity;
-    }
-
-    public void setCapacity(Capacity capacity) {
-        this.capacity = capacity;
-    }
-
     /**
      * 模型网关配置。
      *
@@ -72,6 +52,7 @@ public class AiCsProperties {
      * 两者端点不同：主模型在 {@code api.openai.com}（本地需出网代理），小模型在自建网关
      * {@code aigw.hnygtx.com}（可直连）。
      */
+    @Data
     public static class Model {
 
         /** 主模型：对话主链路。 */
@@ -79,22 +60,6 @@ public class AiCsProperties {
 
         /** 小模型：守卫语义复核、会话摘要、记忆蒸馏等同步旁路，使用独立短超时预算。 */
         private Endpoint small = new Endpoint();
-
-        public Endpoint getPrimary() {
-            return primary;
-        }
-
-        public void setPrimary(Endpoint primary) {
-            this.primary = primary;
-        }
-
-        public Endpoint getSmall() {
-            return small;
-        }
-
-        public void setSmall(Endpoint small) {
-            this.small = small;
-        }
     }
 
     /**
@@ -104,6 +69,7 @@ public class AiCsProperties {
      * 必须经本地代理；因此出向客户端要支持按端点配置代理。生产网络可直连时把 proxy-host 留空即可，
      * 不要把代理写死在代码里。
      */
+    @Data
     public static class Endpoint {
 
         /** OpenAI 兼容基础地址，需含 {@code /v1}，客户端会拼接 {@code /chat/completions}。 */
@@ -112,7 +78,13 @@ public class AiCsProperties {
         /** 模型名，例如 {@code gpt-6-luna}、{@code agnes-2.5-flash}。 */
         private String modelId;
 
-        /** 访问密钥。缺失即启动失败（fail-fast），不允许空密钥启动。 */
+        /**
+         * 访问密钥。缺失即启动失败（fail-fast），不允许空密钥启动。
+         *
+         * <p>{@code @ToString.Exclude} 必须保留：本类由 {@code @Data} 生成 toString，
+         * 若不排除该字段，任何一次 {@code log.info("配置={}", properties)} 都会把密钥写进日志。
+         */
+        @ToString.Exclude
         private String apiKey;
 
         /** 出网代理主机；留空表示直连。 */
@@ -126,62 +98,6 @@ public class AiCsProperties {
 
         /** 最大重试次数；仅对 5xx 与网络错误生效，4xx 不重试（tasks 3.2）。 */
         private Integer maxRetries;
-
-        public String getBaseUrl() {
-            return baseUrl;
-        }
-
-        public void setBaseUrl(String baseUrl) {
-            this.baseUrl = baseUrl;
-        }
-
-        public String getModelId() {
-            return modelId;
-        }
-
-        public void setModelId(String modelId) {
-            this.modelId = modelId;
-        }
-
-        public String getApiKey() {
-            return apiKey;
-        }
-
-        public void setApiKey(String apiKey) {
-            this.apiKey = apiKey;
-        }
-
-        public String getProxyHost() {
-            return proxyHost;
-        }
-
-        public void setProxyHost(String proxyHost) {
-            this.proxyHost = proxyHost;
-        }
-
-        public Integer getProxyPort() {
-            return proxyPort;
-        }
-
-        public void setProxyPort(Integer proxyPort) {
-            this.proxyPort = proxyPort;
-        }
-
-        public Integer getTimeoutMs() {
-            return timeoutMs;
-        }
-
-        public void setTimeoutMs(Integer timeoutMs) {
-            this.timeoutMs = timeoutMs;
-        }
-
-        public Integer getMaxRetries() {
-            return maxRetries;
-        }
-
-        public void setMaxRetries(Integer maxRetries) {
-            this.maxRetries = maxRetries;
-        }
     }
 
     /**
@@ -190,6 +106,7 @@ public class AiCsProperties {
      * <p>启动时会对该地址做 {@code tools/list}，用返回的 name / description / inputSchema
      * 注册 Function Calling 定义；代码里不维护任何工具名清单或映射（CONSTITUTION §2）。
      */
+    @Data
     public static class Mcp {
 
         /** MCP server 地址，例如 {@code http://127.0.0.1:8081/mcp}。不可达则启动失败。 */
@@ -197,22 +114,6 @@ public class AiCsProperties {
 
         /** 单次工具调用超时（毫秒）。超时以「工具失败结果」回喂模型，不中断整轮。 */
         private Integer timeoutMs;
-
-        public String getBaseUrl() {
-            return baseUrl;
-        }
-
-        public void setBaseUrl(String baseUrl) {
-            this.baseUrl = baseUrl;
-        }
-
-        public Integer getTimeoutMs() {
-            return timeoutMs;
-        }
-
-        public void setTimeoutMs(Integer timeoutMs) {
-            this.timeoutMs = timeoutMs;
-        }
     }
 
     /**
@@ -222,6 +123,7 @@ public class AiCsProperties {
      * 但官方规定「同一机器人同一时间只能保持一条有效长连接」，因此必须分布式选主
      * （见 design.md §4.7），多实例各自建连会互相踢抢。
      */
+    @Data
     public static class Wecom {
 
         /** 是否启用渠道。关闭时不建连、不做选主，便于本地只跑 HTTP + SSE 链路。 */
@@ -230,7 +132,12 @@ public class AiCsProperties {
         /** 机器人 BotID。启用渠道时缺失即启动失败。 */
         private String botId;
 
-        /** 机器人 Secret。启用渠道时缺失即启动失败。 */
+        /**
+         * 机器人 Secret。启用渠道时缺失即启动失败。
+         *
+         * <p>同 {@link Endpoint#getApiKey()}：必须排除出 toString，防止密钥随日志泄漏。
+         */
+        @ToString.Exclude
         private String secret;
 
         /** 长连接地址。 */
@@ -244,62 +151,6 @@ public class AiCsProperties {
 
         /** 流式回复硬时限（毫秒）：从首次推送起必须在此时间内 finish，否则被服务端结束。 */
         private Integer streamDeadlineMs;
-
-        public Boolean getEnabled() {
-            return enabled;
-        }
-
-        public void setEnabled(Boolean enabled) {
-            this.enabled = enabled;
-        }
-
-        public String getBotId() {
-            return botId;
-        }
-
-        public void setBotId(String botId) {
-            this.botId = botId;
-        }
-
-        public String getSecret() {
-            return secret;
-        }
-
-        public void setSecret(String secret) {
-            this.secret = secret;
-        }
-
-        public String getWsUrl() {
-            return wsUrl;
-        }
-
-        public void setWsUrl(String wsUrl) {
-            this.wsUrl = wsUrl;
-        }
-
-        public Integer getStreamFlushIntervalMs() {
-            return streamFlushIntervalMs;
-        }
-
-        public void setStreamFlushIntervalMs(Integer streamFlushIntervalMs) {
-            this.streamFlushIntervalMs = streamFlushIntervalMs;
-        }
-
-        public Integer getMaxContentBytes() {
-            return maxContentBytes;
-        }
-
-        public void setMaxContentBytes(Integer maxContentBytes) {
-            this.maxContentBytes = maxContentBytes;
-        }
-
-        public Integer getStreamDeadlineMs() {
-            return streamDeadlineMs;
-        }
-
-        public void setStreamDeadlineMs(Integer streamDeadlineMs) {
-            this.streamDeadlineMs = streamDeadlineMs;
-        }
     }
 
     /**
@@ -311,6 +162,7 @@ public class AiCsProperties {
      * <p>注意：这里的绝对值是初版默认，{@code design.md} §9 的容量目标仍待拍板；
      * 拍板后只改配置不改代码。
      */
+    @Data
     public static class Capacity {
 
         /** 轮次执行线程池核心线程数。 */
@@ -333,61 +185,5 @@ public class AiCsProperties {
 
         /** SSE 心跳间隔（毫秒）。 */
         private Integer sseHeartbeatMs;
-
-        public Integer getTurnExecutorCoreSize() {
-            return turnExecutorCoreSize;
-        }
-
-        public void setTurnExecutorCoreSize(Integer turnExecutorCoreSize) {
-            this.turnExecutorCoreSize = turnExecutorCoreSize;
-        }
-
-        public Integer getTurnExecutorMaxSize() {
-            return turnExecutorMaxSize;
-        }
-
-        public void setTurnExecutorMaxSize(Integer turnExecutorMaxSize) {
-            this.turnExecutorMaxSize = turnExecutorMaxSize;
-        }
-
-        public Integer getTurnExecutorQueueCapacity() {
-            return turnExecutorQueueCapacity;
-        }
-
-        public void setTurnExecutorQueueCapacity(Integer turnExecutorQueueCapacity) {
-            this.turnExecutorQueueCapacity = turnExecutorQueueCapacity;
-        }
-
-        public Integer getTenantMaxConcurrentTurns() {
-            return tenantMaxConcurrentTurns;
-        }
-
-        public void setTenantMaxConcurrentTurns(Integer tenantMaxConcurrentTurns) {
-            this.tenantMaxConcurrentTurns = tenantMaxConcurrentTurns;
-        }
-
-        public Integer getUserTurnsPerMinute() {
-            return userTurnsPerMinute;
-        }
-
-        public void setUserTurnsPerMinute(Integer userTurnsPerMinute) {
-            this.userTurnsPerMinute = userTurnsPerMinute;
-        }
-
-        public Integer getSessionLeaseTtlMs() {
-            return sessionLeaseTtlMs;
-        }
-
-        public void setSessionLeaseTtlMs(Integer sessionLeaseTtlMs) {
-            this.sessionLeaseTtlMs = sessionLeaseTtlMs;
-        }
-
-        public Integer getSseHeartbeatMs() {
-            return sseHeartbeatMs;
-        }
-
-        public void setSseHeartbeatMs(Integer sseHeartbeatMs) {
-            this.sseHeartbeatMs = sseHeartbeatMs;
-        }
     }
 }

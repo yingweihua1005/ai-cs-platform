@@ -23,8 +23,22 @@ context: |
   - 既有资产 8080 / 8083 不得影响、不得复用其库/键空间/端口
 
   工程结构：包根 com.ai，一级包 config / agent / common / utils / controller / service /
-  mapper / entity / dto；依赖方向单向 controller → service → agent/mapper；
-  依赖注入一律构造器注入 + final 字段，禁止 @Resource/@Autowired 字段注入。
+  repository / mapper / entity / dto；依赖方向单向 controller → service → repository → mapper，
+  service 不得直接依赖 mapper（跨层调用禁令），agent 可依赖 repository；
+  config 只被依赖，common / utils 不得依赖 service / controller / repository / mapper。
+  依赖注入一律构造器注入 + final 字段，禁止 @Resource/@Autowired 字段注入；
+  允许 Lombok @RequiredArgsConstructor 生成 final 字段构造器，禁止用 @Data 的 setter 做注入。
+  repository 基类为 com.ai.repository.BaseRepository<T>（封装 MyBatis-Plus 3.5.18 的
+  AbstractRepository——实测该版本已把 IService/ServiceImpl 更名为 IRepository/AbstractRepository），
+  具体 Repository 必须显式声明构造器注入 mapper 并转发 super(mapper)。
+
+  Lombok 与日志：数据载体类（config / entity / dto / vo / bo）用 @Data；
+  枚举、全 final 字段的不可变类、异常类只加 @Getter；工具类不用 @Data。
+  **安全硬约束**：含密钥/凭证的字段（apiKey / secret / password / token）必须加 @ToString.Exclude，
+  否则 @Data 生成的 toString 会把密钥写进日志。maven-compiler-plugin 必须显式声明
+  annotationProcessorPaths（含 lombok），否则 JDK 21 下注解静默失效。
+  日志统一 SLF4J + Logback（Spring Boot 默认），代码里用 @Slf4j，不引入 log4j2
+  （瓶颈在模型 IO 不在日志；换 log4j2 需排除 spring-boot-starter-logging 并重写全部日志配置）。
 
   真实依赖：主模型 gpt-6-luna（api.openai.com/v1，需出网代理）、小模型 agnes-2.5-flash
   （aigw.hnygtx.com/v1，可直连）、MCP server 127.0.0.1:8081、企微智能机器人长连接（BotID+Secret）。
@@ -52,6 +66,6 @@ rules:
   tasks:
     - 每条任务必须带「判据」，且判据是可机械验证的（命令输出、表结构、接口响应、日志字段、指标可抓取）。
     - 任务粒度必须可独立验证；禁止把多个可独立验证的功能塞进一条任务。
-    - 必须包含横切门禁组（注释、阿里规范、无替身、无 JVM 内存态、fail-fast、幂等、隐私、规格追溯、文档同步），
-      并声明该组在每一组交付前重跑。
+    - 必须包含横切门禁组（注释、阿里规范、Lombok 安全（敏感字段 @ToString.Exclude）、无替身、
+      无 JVM 内存态、fail-fast、幂等、隐私、规格追溯、文档同步），并声明该组在每一组交付前重跑。
     - 必须包含多实例 E2E、容量压测、故障注入、优雅停机与测试报告任务；单实例测试不算高可用通过。

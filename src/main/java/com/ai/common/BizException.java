@@ -1,5 +1,7 @@
 package com.ai.common;
 
+import lombok.Getter;
+
 /**
  * 业务异常：携带稳定错误码，由 {@link GlobalExceptionHandler} 统一转换为响应。
  *
@@ -9,8 +11,13 @@ package com.ai.common;
  *
  * <p>不要在异常消息里放密钥或未脱敏 PII：异常消息会进日志。
  *
+ * <p>为什么只加 {@code @Getter}：异常类继承自 {@link RuntimeException}，字段为 final，
+ * 不需要 setter；{@code @Data} 会生成 {@code equals/hashCode}，对异常对象做值比较没有意义，
+ * 还可能与异常语义冲突。
+ *
  * @author ai-cs-platform
  */
+@Getter
 public class BizException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
@@ -48,9 +55,5 @@ public class BizException extends RuntimeException {
     public BizException(ErrorCode errorCode, String message, Throwable cause) {
         super(message, cause);
         this.errorCode = errorCode;
-    }
-
-    public ErrorCode getErrorCode() {
-        return errorCode;
     }
 }

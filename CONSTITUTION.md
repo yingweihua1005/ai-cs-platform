@@ -109,10 +109,43 @@
 
 ### 7.1 分层与依赖
 
-- 包根 `com.ai`，一级包：`config` / `agent` / `common` / `utils` / `controller` / `service` / `mapper` / `entity` / `dto`。
-- 依赖方向单向：`controller → service → agent/mapper`，`config` 只被依赖不反向依赖业务；`common` / `utils` 不得依赖 `service` / `controller`。
+- 包根 `com.ai`，一级包：`config` / `agent` / `common` / `utils` / `controller` / `service` / `repository` / `mapper` / `entity` / `dto`。
+- 依赖方向单向：`controller → service → repository → mapper`；`service` **不得**直接依赖 `mapper`
+  （跨层调用禁令）；`agent` 可依赖 `repository`，`config` 只被依赖不反向依赖业务；
+  `common` / `utils` 不得依赖 `service` / `controller` / `repository` / `mapper`。
+- `repository` 层职责：把「一组表访问方法」业务化封装——Wrapper 条件构造、批量操作、查询语义命名
+  都收在这一层；`service` 只表达编排，不写 SQL 条件。
+  基类为 `com.ai.repository.BaseRepository<T>`（封装 MyBatis-Plus 3.5.18 的 `AbstractRepository`，
+  对外只暴露单泛型参数）；具体 Repository 必须显式声明构造器注入对应 mapper 并转发 `super(mapper)`。
+- `mapper` 层职责：仅承载单表 CRUD 与单条 SQL 映射，不出现业务语义，不被 `service` 直接引用。
 - 依赖注入统一**构造器注入 + `final` 字段**，禁止 `@Resource` / `@Autowired` 字段注入；注入接口而非实现类。
+  允许用 Lombok `@RequiredArgsConstructor` 生成 final 字段构造器（等价于手写构造器注入）；
+  **禁止**用 `@Data` 生成的 setter 做依赖注入——注入字段必须是 `final` 且无 setter。
 - 多构造器时显式标注使用的构造器；可选依赖用构造器参数级注解，不用字段注入。
+
+### 7.3 Lombok 与日志框架
+
+**Lombok**（版本由 `spring-boot-starter-parent` 管理，`scope=provided`）：
+
+- 数据载体类（`config` 配置类、`entity`、`dto`、`vo`、`bo`）用 `@Data` 消除 getter/setter 样板。
+- 不可变或不应有 setter 的类只加 `@Getter`（如 `ErrorCode` 枚举、`ApiResponse` 全 final 字段、
+  `BizException` 异常类）——`@Data` 会额外生成 `equals/hashCode`，对枚举、响应体、异常做值比较无意义。
+- **安全硬约束**：凡含密钥/凭证的字段（`apiKey`、`secret`、`password`、`token`），
+  必须加 `@ToString.Exclude`。`@Data` 生成的 `toString()` 默认包含全部字段，
+  任何一次 `log.info("配置={}", properties)` 都会把密钥写进日志——这违反 §3「密钥不入日志」。
+  新增敏感字段时必须同步加该注解，代码评审时逐字段核对。
+- 工具类（如 `TraceContext`）与需要自定义 `toString/equals` 的类不使用 `@Data`。
+- `maven-compiler-plugin` 必须显式声明 `annotationProcessorPaths`（含 lombok）——
+  JDK 21 下不声明会导致 Lombok 注解静默失效、编译期报「找不到符号 getXxx」。
+
+**日志**（统一 SLF4J + Logback，**不引入 log4j2**）：
+
+- 代码里一律用 `@Slf4j` 声明 logger，禁止手写 `LoggerFactory.getLogger(...)`（与公司既有工程一致）。
+- 理由：Logback 是 Spring Boot 3.5 默认实现，`logback-spring.xml` 原生支持 `<springProfile>`，
+  且已配合 `logstash-logback-encoder` 输出结构化 JSON + MDC traceId。
+  log4j2 的异步性能优势（Disruptor）在本项目不构成瓶颈——瓶颈在模型 IO（主模型 45s 超时预算），
+  而换 log4j2 需要排除 `spring-boot-starter-logging` 并重写全部日志配置，收益与成本不匹配。
+- 日志内容约束见 §3：禁止出现密钥与未脱敏 PII；异常对象按 §7.2 规则决定是否打堆栈。
 
 ### 7.2 编码规范：遵守《阿里巴巴 Java 开发手册》
 

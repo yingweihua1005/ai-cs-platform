@@ -1,8 +1,7 @@
 package com.ai.common;
 
 import jakarta.validation.ConstraintViolationException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -23,12 +22,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  *   <li>参数校验类异常返回 400，并把具体字段问题告诉调用方，否则前端无法定位。</li>
  * </ul>
  *
+ * <p>日志框架：SLF4J + Logback（Spring Boot 默认，见 CONSTITUTION §7.3），用 {@code @Slf4j} 声明。
+ *
  * @author ai-cs-platform
  */
+@Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     /**
      * 处理业务异常。

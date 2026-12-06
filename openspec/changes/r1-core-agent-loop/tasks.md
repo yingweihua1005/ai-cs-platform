@@ -10,8 +10,8 @@
 ## 0. 工程与 SDD 骨架
 
 - [ ] 0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 `com.ai`，
-      一级包 `config/agent/common/utils/controller/service/mapper/entity/dto`。
-      判据：`mvn -q compile` 通过；9 个一级包目录均存在；`application.yml` 中 `server.port=7070`。
+      一级包 `config/agent/common/utils/controller/service/repository/mapper/entity/dto`。
+      判据：`mvn -q compile` 通过；10 个一级包目录均存在；`application.yml` 中 `server.port=7070`。
 - [x] 0.2 依赖矩阵：MyBatis-Plus、Redis、Kafka、Micrometer + Prometheus registry、
       AgentScope 2.0.4 按需 artifact（**不 import 其 BOM**）、MCP SDK。
       判据：`mvn dependency:tree` 无版本冲突；`mvn -o compile` 离线可编译；未引入 agentscope BOM。
@@ -46,8 +46,10 @@
 - [ ] 1.3 索引与唯一约束：幂等键、事件序号、渠道身份、诊断 turnId、摘要 sessionId。
       判据：`uk(tenant_id,user_id,idempotency_key)`、`uk(turn_id,seq)`、`uk(tenant_id,channel,external_user_id,external_chat_id)`、
       `uk(turn_id)`（诊断）、`uk(session_id)`（摘要）均存在；索引命名符合 `idx_`/`uk_`。
-- [ ] 1.4 entity / mapper（MyBatis-Plus），与表一一对应，不跨层暴露 entity。
-      判据：11 个 entity + 对应 mapper 编译通过；对外接口只出 `dto`。
+- [ ] 1.4 entity / mapper / repository（MyBatis-Plus），与表一一对应，不跨层暴露 entity。
+      判据：11 个 entity + 对应 mapper + 11 个 repository 编译通过；
+      repository 一律 `extends BaseRepository<T>` 且构造器显式注入 mapper；
+      `service` 不得直接依赖 `mapper`（由 ArchUnit 门禁校验）；对外接口只出 `dto`。
 - [ ] 1.5 请求级租户上下文：入口设置、请求结束清理（ThreadLocal 必须回收）。
       判据：线程池复用后新请求读不到上一次租户；`finally` 中清理；无 ThreadLocal 泄漏。
 - [ ] 1.6 租户行处理器：MyBatis-Plus 自动注入 `tenant_id` 条件，配置白名单表。

@@ -1,5 +1,7 @@
 package com.ai.common;
 
+import lombok.Getter;
+
 /**
  * 平台统一错误码。
  *
@@ -8,8 +10,14 @@ package com.ai.common;
  *
  * <p>命名规则：{@code AICS-<四位>}，前两位表示分类，便于监控按前缀聚合。
  *
+ * <p>为什么只加 {@code @Getter} 而不是 {@code @Data}：枚举的字段与构造器已经完整，
+ * 且枚举常量自带 {@code equals/hashCode/toString} 语义（按名字），不需要也不应该被覆盖；
+ * {@code @Data} 在枚举上会额外生成无意义的 setter 尝试与 equals/hashCode，与枚举语义冲突。
+ * 只需 {@code @Getter} 消除三个手写访问器。
+ *
  * @author ai-cs-platform
  */
+@Getter
 public enum ErrorCode {
 
     /** 参数校验失败（400）。 */
@@ -52,17 +60,5 @@ public enum ErrorCode {
         this.code = code;
         this.httpStatus = httpStatus;
         this.defaultMessage = defaultMessage;
-    }
-
-    public String getCode() {
-        return code;
-    }
-
-    public int getHttpStatus() {
-        return httpStatus;
-    }
-
-    public String getDefaultMessage() {
-        return defaultMessage;
     }
 }
