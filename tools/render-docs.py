@@ -25,6 +25,7 @@ HTML 永远由本脚本从 Markdown 生成，**禁止手工编辑 HTML**。
     docs/R1-导读.html            <- overview.md + proposal.md（讲解入口）
     docs/R1-需求文档.html        <- proposal.md + specs/*/spec.md
     docs/R1-技术实现方案.html    <- design.md + tasks.md
+    docs/R1-上下文与记忆方案.html <- design-context-memory.md（§4 详细方案）
     docs/工程宪法.html           <- CONSTITUTION.md
 
 支持的 Markdown 语法（覆盖本仓库工件实际用到的全部语法）
@@ -76,6 +77,12 @@ REQUIREMENT_PARTS = [("proposal.md", "提案（Why / What Changes / Impact / 非
 DESIGN_PARTS = [
     ("design.md", "技术设计（架构 / 数据模型 / 关键链路 / 多实例语义 / 测试策略 / 风险）"),
     ("tasks.md", "任务清单（可执行、可追溯到验收场景）"),
+]
+
+# §4 上下文与记忆详细方案：独立成篇（D1~D4 决策 + M1~M4 分解 + E2E 矩阵太长，
+# 塞进 R1-技术实现方案.html 会冲淡总体设计的可读性），但仍是同一份 Markdown 事实源。
+CONTEXT_MEMORY_PARTS = [
+    ("design-context-memory.md", "§4 上下文与记忆（详细方案：决策记录 / 分阶段实现 / E2E 矩阵）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
@@ -649,6 +656,10 @@ def main():
          "R1 技术实现方案（第一章 · 商用级 Agent 最小闭环）",
          "技术设计 + 可执行任务清单",
          DESIGN_PARTS),
+        ("R1-上下文与记忆方案.html",
+         "R1 §4 上下文与记忆技术方案",
+         "决策 D1~D4 · M1~M4 分阶段实施 · 多实例 E2E 矩阵",
+         CONTEXT_MEMORY_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",

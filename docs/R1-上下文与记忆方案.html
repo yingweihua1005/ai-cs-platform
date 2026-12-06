@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 §4 上下文与记忆技术方案</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">§4 上下文与记忆（详细方案：决策记录 / 分阶段实现 / E2E 矩阵）</a></li>
+<li class="lv2"><a href="#p1-a2">1. 需求与判据</a></li>
+<li class="lv2"><a href="#p1-a3">2. 概念模型（两套记忆的职责边界）</a></li>
+<li class="lv2"><a href="#p1-a4">3. 技术方案</a></li>
+<li class="lv3"><a href="#p1-a5">3.1 M1：workspace 远程化 + 显式压缩（4.2）</a></li>
+<li class="lv3"><a href="#p1-a6">3.2 M2：长期记忆（4.3）——三选一，待拍板</a></li>
+<li class="lv3"><a href="#p1-a7">3.2a M2 核心：ES 语义向量召回（D4，2026-12-06 环境实测定稿）</a></li>
+<li class="lv3"><a href="#p1-a8">3.3 M3：会话蒸馏与摘要（4.4/4.5）</a></li>
+<li class="lv3"><a href="#p1-a9">3.4 数据模型变更</a></li>
+<li class="lv2"><a href="#p1-a10">4. 实施步骤与流程</a></li>
+<li class="lv2"><a href="#p1-a11">5. E2E 自测矩阵（M4 出报告）</a></li>
+<li class="lv2"><a href="#p1-a12">6. 决策记录与遗留</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R1 §4 上下文与记忆技术方案</h1>
+<p class="doc-meta">决策 D1~D4 · M1~M4 分阶段实施 · 多实例 E2E 矩阵</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">§4 上下文与记忆（详细方案：决策记录 / 分阶段实现 / E2E 矩阵）</div><div class="part-src">design-context-memory.md</div></div>
+<h1 id="p1-a1">Design: §4 上下文与记忆（技术实现方案）</h1>
+<blockquote>
+<p>状态：<strong>已确认（2026-12-06 22:10 用户拍板）</strong>。流程：需求 → 方案 → 确认 → 开发 → E2E 自测 → 自测报告。</p>
+<p>确认记录：</p>
+<p>- <strong>D1</strong> 4.2 压缩 = SDK 配置化（判据重解读接受：触发阈值生效 + 压缩后上下文收缩 + 无收益显式失败）；</p>
+<p>- <strong>D2</strong> 4.3/4.4 长期记忆 = <strong>方案 C 替换</strong>（disableMemoryTools + 平台自研 save/search 工具读写 long_term_memory 表）；</p>
+<p>- <strong>D3</strong> 实施节奏 = <strong>每个 M 单独批准</strong>（M1→M2→M3→M4 逐项：实现→自测→体验→合并）；</p>
+<p>- <strong>D4</strong>（2026-12-06 22:27 用户拍板）：长期记忆召回按<strong>主流语义向量检索</strong>实现，<strong>在本工程内直连自建 ES</strong>（本机 docker <code>es8-wanshifu</code>，8.17.4 实测可用），<strong>不经过 8083</strong>（独立工程不混用）。召回策略不因量级降级——商用级 agent 工程，不是 demo。</p>
+<p>需求来源：<code>specs/**/spec.md</code> + <code>tasks.md</code> §4.2~4.6；追加约束：多实例（K8s 多 Pod）强制语义（用户全局规则）。</p>
+<p><strong>诚实声明</strong>：调研期曾未经批准直接实现并提交（c4b5afa），已 revert（cdb8394），补丁存档</p>
+<p><code>.workbuddy/drafts/c4b5afa-context-memory-draft.patch</code>。调研期的源码核验与探索性 E2E</p>
+<p>只作本文档的「调研验证」证据引用，<strong>交付自测将在批准实现后正式重跑并出报告</strong>。</p>
+</blockquote>
+<h2 id="p1-a2">1. 需求与判据</h2>
+<table>
+<thead>
+<tr><th>编号</th><th>需求</th><th>判据（验收场景）</th></tr>
+</thead>
+<tbody>
+<tr><td>4.2</td><td>token 预算 + 上下文压缩</td><td>超预算触发压缩；压缩无收益时还原压缩前上下文；压缩状态存 Redis（多实例一致）</td></tr>
+<tr><td>4.3</td><td>长期记忆召回与注入</td><td>跨会话可召回同一用户稳定偏好；<strong>过期与停用记忆不被注入</strong></td></tr>
+<tr><td>4.4</td><td>会话关闭异步蒸馏</td><td>产出 summary + 0~3 条长期记忆；<strong>排除订单号/单笔金额/PII</strong>；失败有告警与重试语义</td></tr>
+<tr><td>4.5</td><td>session_summary 幂等</td><td><code>uk(session_id)</code>；重复关闭同一会话不产生第二条摘要</td></tr>
+<tr><td>4.6</td><td>验证</td><td>多轮指代接续、压缩无收益还原、跨会话召回、重复关闭幂等、<strong>双实例上下文一致</strong></td></tr>
+</tbody>
+</table>
+<p>规格之外叠加的全局硬约束：跨请求状态一律共享存储（Redis/DB），不得进程内存；定时/扫描任务必须分布式锁或天然幂等，多 Pod 只有一个执行。</p>
+<h2 id="p1-a3">2. 概念模型（两套记忆的职责边界）</h2>
+<table>
+<thead>
+<tr><th></th><th>短期记忆（会话上下文）</th><th>长期记忆（用户事实）</th></tr>
+</thead>
+<tbody>
+<tr><td>存储</td><td><code>agent_state</code>（Redis，session 粒度）</td><td>长期记忆条目（本方案：平台表）</td></tr>
+<tr><td>内容</td><td>完整消息历史 + tool_use/tool_result</td><td>结构化事实（偏好、约束、画像）</td></tr>
+<tr><td>生命周期</td><td>会话内</td><td>跨会话，带过期/停用</td></tr>
+<tr><td>写入方</td><td>SDK 每轮自动</td><td>蒸馏任务 + 记忆工具</td></tr>
+</tbody>
+</table>
+<p>SDK 现状（源码核验，agentscope-harness 2.0.4）：</p>
+<ul><li>短期：<code>agent_state.context[]</code> 全历史托管，<code>summary</code> 字段预留未启用；compaction <strong>默认开启</strong>（Builder L1227/1869），动态触发 = contextWindow−20k 或 fallback 160k token / 50 条消息；</li><li>长期：<code>memory_save</code>→WorkspaceManager→<strong>文件型</strong> MEMORY.md + 每日台账，<code>MemoryConsolidator</code> 后台合并；配 <code>RemoteFilesystemSpec</code> 后文件落 Redis（USER 隔离命名空间已实测）；</li><li>文件型长期记忆的缺陷（规格判据无法满足）：PII 由 LLM 自由决定写入无法硬排除、无过期/停用字段、无结构化审计、不能作为多平台共享底座。</li></ul>
+<h2 id="p1-a4">3. 技术方案</h2>
+<h3 id="p1-a5">3.1 M1：workspace 远程化 + 显式压缩（4.2）</h3>
+<p><strong>改动点</strong>（<code>HarnessAgentRuntime.init()</code> 装配处）：</p>
+<ol><li><strong>stateStore 显式化</strong>（2026-12-06 22:42 确认）：现状 <code>.distributedStore()</code> 内部隐式 auto-wire <code>RedisAgentStateStore</code>（源码 L50/L91 佐证，Redis 实测 key 结构 <code>agent_state</code>+<code>:ver</code>+<code>_keys</code> 吻合）。改为显式 <code>.stateStore(RedisAgentStateStore.builder().jedisClient(jedis).keyPrefix("aics:agent:session:").build())</code>——行为零差异，关键存储路径自解释（工业级要求）。同时保留 <code>distributedStore</code>（提供 filesystem 所需 BaseStore）。</li><li><code>.filesystem(new RemoteFilesystemSpec(store.baseStore()).isolationScope(IsolationScope.USER))</code>——workspace（含 MEMORY.md/台账/transcript）全量落 Redis。调研期 E2E 已验证：实例1 写入 → 实例2(7071) 全新会话召回成功，本地盘停写。</li><li>显式 <code>CompactionConfig(triggerTokens=32_000, keepTokens=8_000)</code>——替代默认「接近爆窗才压」。参数可配置化进 <code>AiCsProperties</code>（商用要求：阈值不硬编码）。</li><li>摘要模型暂用主模型（CompactionConfig.model=null）；agnes 窗口验证足够后切小模型降成本（独立小项，不阻塞 M1）。</li></ol>
+<p><strong>规格判据重解读（需确认）</strong>：规格 4.2 的「快照→真实模型压缩→收益守卫还原」自研中间件<strong>取消</strong>——SDK 已内置等价物：</p>
+<ul><li>压缩无收益 → 显式报错不静默（HarnessAgent L1098）；</li><li>爆窗应急压缩兜底（L1047-1098）；</li><li>压缩状态在 agent_state（Redis），多实例天然一致。</li></ul>
+<p>判据改为：①触发阈值生效（32k）；②压缩后上下文收缩且指代接续；③无收益显式失败不静默。<strong>这是对规格实现路径的变更，不是放松验收</strong>。</p>
+<p><strong>E2E 方案</strong>：临时 <code>triggerMessages=2</code> 对测试会话跑真实压缩（真实模型、真实压缩 prompt，非 mock），验证触发/收缩/指代接续/双实例 agent_state 一致；验证后恢复 32k 生产配置。</p>
+<h3 id="p1-a6">3.2 M2：长期记忆（4.3）——三选一，待拍板</h3>
+<table>
+<thead>
+<tr><th>方案</th><th>内容</th><th>优点</th><th>缺点/风险</th></tr>
+</thead>
+<tbody>
+<tr><td>A 分工</td><td>SDK 文件记忆保留；平台表另起一套蒸馏+召回</td><td>改动最小</td><td>两套记忆并行，注入点分裂，模型可见两源数据可能矛盾</td></tr>
+<tr><td>B 桥接</td><td>保留 memory_save/search 工具接口，存储指向平台表</td><td>用户体验不变，数据归表</td><td>需验证 SDK 支持同名工具替换（未验证，前置 spike）；不可行则退化 C</td></tr>
+<tr><td>C 替换</td><td><code>disableMemoryTools()</code> 禁内置；平台自研 save/search 工具（HarnessAgent 工具注册机制）读写 <code>long_term_memory</code> 表</td><td>判据全覆盖：PII 硬排除、过期/停用、审计、跨平台共享</td><td>工作量最大；工具行为需自行调优</td></tr>
+</tbody>
+</table>
+<p><strong>推荐 C（B 作为优先验证项，可行则选 B）</strong>。理由：4.3 判据「过期与停用不注入」和 4.4「PII 排除」只有平台表+代码侧过滤能硬保证；文件型记忆的蒸馏 prompt 无法作为合规防线。落地后同时删除系统提示词中 SDK 默认记忆工具的依赖。</p>
+<p><strong>召回注入设计（D4 定稿：语义向量召回）</strong>：<code>streamPrimary</code> 装配期执行<strong>每轮召回</strong>——当前用户消息 → embedding → ES kNN topK（默认 5，可配置）→ 命中条目（ACTIVE 且未过期，过滤条件在 ES query 内）拼入系统提示词装配区（与 sysPrompt 同层，不进 <code>&lt;user_input&gt;</code>）。语义检索解决「字面不同、意思相同」的召回（用户问「我上次说喜欢那种深蓝色调？」→ 命中「最喜欢的颜色是藏青色」），这是 Mem0/Zep 标配做法。过期/停用过滤在 ES query filter + MySQL 双层硬保证。</p>
+<p><strong>注入缓存修订</strong>：原 cache-aside（用户→记忆列表）设计依附于结构化 topN 注入；向量召回的注入结果是<strong>随查询文本变化</strong>的，主流实现（Mem0/Zep）每轮 embed+search、不做注入缓存。M2 同样不做注入缓存（跟随主流实现，不是省略）；若后续实测召回链路 P95 明显（embedding 经代理约 200~500ms），再按量化条件加 query-embedding 缓存（按 query 哈希短 TTL）。</p>
+<p><strong>存储职责定位（对照市场主流，2026-12-06 补充确认）</strong>：</p>
+<ul><li><strong>DB（MySQL <code>long_term_memory</code>）= 长期记忆唯一事实源</strong>——持久性、过期/停用过滤、审计、合规删除、跨平台共享（8083 知识库/其它 agent 平台可读）都只能在 DB 层保证；</li><li><strong>Redis = 工作记忆（agent_state）</strong>，不是长期记忆归宿（缓存级持久化、只能 key 扫描）。注入读缓存：跟随主流向量召回实现不做（见上方「注入缓存修订」，原 cache-aside 设计随 D4 作废）；</li><li>~~与主流差距~~（D4 后消除）：语义向量检索已纳入 M2，本工程直连 ES 实现（见 §3.2a）；</li><li>遗忘机制对标：expires_at（TTL 归档）+ status（停用）+ 蒸馏时 conflict 提示（同义新记忆覆盖旧记忆的语义由蒸馏 prompt 处理，物理保留 audit 历史符合 mem0 add-only 惯例）。</li></ul>
+<h3 id="p1-a7">3.2a M2 核心：ES 语义向量召回（D4，2026-12-06 环境实测定稿）</h3>
+<p><strong>环境事实（已实测，非假设）</strong>：</p>
+<ul><li>ES：本机 docker <code>es8-wanshifu</code>，<strong>8.17.4</strong>，<code>127.0.0.1:9200</code> 可用；</li><li>Embedding：主模型端点（OpenAI 兼容，走 127.0.0.1:7890 代理）<code>text-embedding-3-small</code> <strong>真实调通</strong>（1536 维向量）；小模型网关无 embedding 通道（model_not_found 实测）。</li></ul>
+<p><strong>存储架构（对标 Mem0/Zep 生产架构）</strong>：</p>
+<table>
+<thead>
+<tr><th>层</th><th>存储</th><th>职责</th></tr>
+</thead>
+<tbody>
+<tr><td>事实源</td><td>MySQL <code>long_term_memory</code></td><td>结构化条目：tenant/user/content/status/expires_at/source、embedding_status、embedding_model、PII 过滤在写入前</td></tr>
+<tr><td>向量索引</td><td>ES index <code>aics-ltm-v1</code></td><td>dense_vector(1536) + kNN 检索；字段含 memory_id/tenant_id/user_id/status/expires_at/embedding_model；<strong>派生索引</strong>，可随时全量重建</td></tr>
+<tr><td>工作记忆</td><td>Redis agent_state</td><td>会话上下文（M1 范围）</td></tr>
+</tbody>
+</table>
+<p><strong>写路径（两个来源：M2 的 memory_save 工具 + M3 的蒸馏）</strong>：</p>
+<ol><li>PII/订单号/金额正则硬过滤（命中即拒写并告警）→ 2. MySQL INSERT（embedding_status=PENDING）→ 3. 异步 embed → ES upsert（<code>_id=memory_id</code> 天然幂等）→ 4. 成功置 DONE；</li><li><strong>补偿</strong>：embed/ES 失败不回滚 MySQL（事实源为准），行留 PENDING，后台重试任务（分布式锁，多 Pod 单执行，扫描 PENDING 行重推）；</li><li>ES 挂了：写入路径降级为「MySQL 已存、向量暂缺」，重试任务在 ES 恢复后补齐——记忆不丢，召回延迟生效；</li><li>embedding 模型版本写入索引文档（<code>embedding_model</code> 字段），换模型时按版本差全量重建索引（alias 预留 <code>aics-ltm-write/read</code>）。</li></ol>
+<p><strong>读路径（每轮召回）</strong>：用户消息 → embed（同一 embedding 服务，保证向量空间一致）→ ES kNN topK=5 <code>filter: [tenant_id, user_id, status=ACTIVE, expires_at 未过期]</code> → 命中注入系统提示词装配区。</p>
+<ul><li><strong>降级语义</strong>：embed 或 ES 查询失败 → 本轮<strong>不带记忆注入</strong>、照常回答（记忆是增强不是阻断），记 WARN + 告警指标；不因记忆子系统故障打断主对话链路。</li></ul>
+<p><strong>客户端与配置</strong>：</p>
+<ul><li>ES 客户端：官方 <code>elasticsearch-java</code> 8.17.x（co.elastic.clients），不用 Spring Data ES 封装层（kNN 原生查询更直接）；</li><li>索引模板代码侧 bootstrap（启动时 PUT index template + 判断 alias 是否存在，幂等）；</li><li>新增配置（全部 fail-fast：缺失即启动失败，关键外部依赖不静默降级）：<code>AICS_ES_BASE_URL</code>、<code>AICS_EMBEDDING_BASE_URL/API_KEY/MODEL/DIMS</code>；启动时 ping ES + 探活 embedding 端点；</li><li>多实例：ES/MySQL/Redis 全部共享存储，无进程内状态；重试任务分布式锁。</li></ul>
+<h3 id="p1-a8">3.3 M3：会话蒸馏与摘要（4.4/4.5）</h3>
+<ul><li><strong>触发</strong>：会话空闲超时（默认 10 分钟无新轮次，可配置）后异步蒸馏。多实例实现：<strong>定时扫描 + Redis 分布式锁</strong>（SET NX PX + 持锁续期），保证多 Pod 单执行；扫描 SQL 按索引走，扫描间隔 1 分钟。</li><li><strong>蒸馏</strong>：真实小模型（agnes）+ 结构化输出约束（JSON：summary + 0~3 条记忆条目）；PII/订单号/单笔金额<strong>双保险</strong>：prompt 约束 + 代码侧正则兜底过滤（命中即丢弃该条目并告警），prompt 不作为唯一防线。</li><li><strong>幂等</strong>：<code>uk(session_id)</code> + INSERT IGNORE；重复关闭/重扫不产生第二条摘要。</li><li><strong>失败语义</strong>：重试 3 次（间隔递增），超限标记 DISTILL_FAILED 并告警，等待人工或下次窗口重试。</li><li>蒸馏完成后：长期记忆条目入库（ACTIVE）、<code>session_summary</code> 入库、<code>turn</code>/<code>session</code> 状态推进。</li></ul>
+<h3 id="p1-a9">3.4 数据模型变更</h3>
+<ul><li><code>long_term_memory</code> / <code>session_summary</code> 表已建（核对现有列，补齐 status/expires_at/source_turn_id/<strong>embedding_status(PENDING/DONE/FAILED)/embedding_model</strong> 等缺失列，走 Flyway 迁移）；</li><li>ES 索引 <code>aics-ltm-v1</code> 不走 Flyway（代码侧 bootstrap 幂等创建），MySQL 为唯一事实源、ES 为派生索引；</li><li>新增 <code>aics.</code> Kafka topic 或 Redis 结构不引入（蒸馏用 DB 扫描，R1 不扩消息基建）。</li></ul>
+<h2 id="p1-a10">4. 实施步骤与流程</h2>
+<p>每个 M 独立走「实现 → E2E 自测 → 通过 → 提交 → 你体验 → 合并 main」：</p>
+<ul><li><strong>M1</strong> stateStore 显式化 + workspace 远程化 + 压缩配置（含压缩触发 E2E + 遗留数据清理）</li><li><strong>M2</strong> 长期记忆表体系 + 自研 memory_save/search 工具 + <strong>ES 向量召回</strong>（含跨会话/跨实例召回 E2E、语义跨字面命中 E2E、过期/停用不注入 E2E、embed/ES 故障降级 E2E）</li><li><strong>M3</strong> 蒸馏 + 摘要 + 幂等（含 PII 排除 E2E、重复关闭幂等 E2E、多实例单执行验证；蒸馏产物走 M2 写路径入 ES）</li><li><strong>M4</strong> §4.6 五项全量回归 + 输出<strong>自测报告</strong>（HTML，含每项判据的真实运行证据）</li></ul>
+<h2 id="p1-a11">5. E2E 自测矩阵（M4 出报告）</h2>
+<table>
+<thead>
+<tr><th>判据</th><th>方法</th><th>多实例</th></tr>
+</thead>
+<tbody>
+<tr><td>压缩触发与收缩</td><td>triggerMessages=2 临时配置真实压缩会话</td><td>双实例 agent_state 一致</td></tr>
+<tr><td>压缩无收益不静默</td><td>源码行为 + 异常路径日志证据</td><td>—</td></tr>
+<tr><td>跨会话召回（同字面）</td><td>会话 A 存偏好 → 新会话 B 直接问</td><td>7070 存 → 7071 召回（ES 共享）</td></tr>
+<tr><td>跨会话召回（<strong>语义跨字面</strong>）</td><td>存「最喜欢的颜色是藏青色」→ 问「我上次说喜欢那种深蓝色调？」→ 命中</td><td>双实例</td></tr>
+<tr><td>语义排序</td><td>多条记忆下 topK 相关性排序合理（相关的排前）</td><td>—</td></tr>
+<tr><td>过期/停用不注入</td><td>构造过期/停用数据 → ES query filter + MySQL 双层断言不注入</td><td>双实例</td></tr>
+<tr><td>写路径补偿</td><td>停 ES 后 memory_save → MySQL 有行(PENDING)、召回暂无 → ES 恢复 → 重试任务补齐 → 召回生效</td><td>双实例</td></tr>
+<tr><td>记忆子系统故障降级</td><td>embed/ES 查询失败 → 本轮无注入但对话正常完成 + WARN 日志</td><td>—</td></tr>
+<tr><td>蒸馏产出</td><td>关闭会话后断言 summary + 记忆条数与内容</td><td>扫描锁单执行验证（起 2 实例观察）</td></tr>
+<tr><td>PII 排除</td><td>蒸馏输入含订单号/手机号 → 断言产物不含</td><td>—</td></tr>
+<tr><td>幂等</td><td>同会话重复关闭 → 仅 1 条摘要</td><td>—</td></tr>
+<tr><td>回归</td><td>双对话链路（分离式/合并式）正常</td><td>—</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a12">6. 决策记录与遗留</h2>
+<p><strong>已拍板（2026-12-06）</strong>：</p>
+<ul><li>D1 压缩走 SDK 配置化；D2 长期记忆走方案 C 替换；D3 每个 M 单独批准；</li><li><strong>D4 召回按主流语义向量检索</strong>，本工程直连自建 ES（8.17.4 实测）+ OpenAI embeddings（text-embedding-3-small/1536 维实测），不经过 8083。原「结构化 topN 注入 + cache-aside」设计随 D4 作废。</li></ul>
+<p><strong>遗留（不阻塞 M1，逐项跟踪）</strong>：</p>
+<ol><li>agnes 上下文窗口未知（影响摘要模型降本切换，不阻塞主链）；</li><li>~~SDK 同名工具替换可行性~~（D2 选 C 后不再依赖此验证；工具注册机制在 M2 实现时核对）；</li><li>探索期遗留数据：会话 18/20 的 agent_state 与 Redis workspace 试验数据，M1 开工前清理；</li><li>压缩摘要质量（真实压缩后指代接续）在 M1 E2E 中验证。</li></ol>
+</section>
+
+<div class="footer">
+生成时间：2026-12-06 23:11:04 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

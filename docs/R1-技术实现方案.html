@@ -313,7 +313,10 @@ li.gwt-a .kw { color: #6b21a8; }
 <h3 id="p1-a12">4.5 守卫</h3>
 <p>规则组（确定性正则快筛）→ 三级判定。可疑才走 <code>small</code> 模型语义复核，只收紧不放松。 放行时用 <code>&lt;user_input&gt;</code> 标签包裹用户原文，注入的系统事实/记忆放标签外。输出事件落库前打码。 <code>DiagnosticPayloadSanitizer</code> 按 JSON 树打码，避免整串正则把长数字 ID 误判成银行卡破坏结构。</p>
 <h3 id="p1-a13">4.6 上下文/记忆</h3>
-<p>短期：按会话读最近 N 轮，token 预算超限触发真实模型压缩；三明治中间件（压缩前快照 → 框架压缩 → 收益守卫校验：摘要失败占位串或压缩后 ≥ 压缩前 70% 则还原），状态存 Redis 多 Pod 共享。 长期：会话关闭后异步蒸馏 → 0~3 条稳定偏好，排除订单号/单笔金额/PII → 落 <code>long_term_memory</code>； 新轮次按 <code>tenant+user</code> 召回注入。摘要落 <code>session_summary</code>，<code>uk(session_id)</code> 幂等。</p>
+<p>详细方案见同目录 <code>design-context-memory.md</code>（D1~D4 已拍板，M1 已实现并 E2E 通过；下文为摘要）。</p>
+<p>短期记忆（M1 已完成）：显式 <code>.stateStore(RedisAgentStateStore)</code> 承载会话消息上下文，key <code>aics:agent:session:{tenant}:{uid}/{sid}</code>，带 <code>:ver</code> 乐观版本键，多 Pod 共享；<code>.filesystem(RemoteFilesystemSpec)</code> 把 workspace（AGENTS.md / MEMORY.md / skills / 压缩归档 sessions/*.jsonl）落 Redis，避免本地盘导致多实例分裂。 压缩走 SDK 原生 <code>CompactionConfig</code>（32k 触发 / 8k 保留，配置进 <code>ai.cs.compaction</code>）：每轮推理前检查，超阈值 cutoff → memory flush → offload 归档 → 摘要进 context[0]；无收益显式报错不静默；实测 39 条压至 1 摘要 + 8 尾部， 指代接续正确，7070/7071 双实例接管与跨实例召回通过。原「三明治中间件」由 SDK 等价机制替代（D1）。</p>
+<p>长期记忆（M2~M4 待实现，D4 定稿）：<strong>MySQL <code>long_term_memory</code> = 唯一事实源</strong>（结构化条目 + status / expires_at / source / 审计，PII 与订单号正则硬过滤在写入前）；<strong>ES index <code>aics-ltm-v1</code> = 派生向量索引</strong> （dense_vector 1536 维，kNN topK=5，filter 内含 tenant/user/status=ACTIVE/未过期，可随时全量重建）； Redis 仅作工作记忆，不做长期记忆归宿。SDK 内置文件型记忆工具禁用（D2 方案 C），平台自研 memory_save / memory_search 工具读写平台表；每轮用户消息 embed 后 ES kNN 召回，命中拼入系统提示词装配区（不进 <code>&lt;user_input&gt;</code>），过期/停用双层过滤。语义召回解决「字面不同、意思相同」（D4）；按主流 Mem0/Zep 做法 每轮 embed+search，<strong>不做注入缓存</strong>。本工程直连自建 ES 8.17.4 + text-embedding-3-small（1536 维实测）， 不经过 8083。写路径 embed/ES 失败时 MySQL 事实源保留、行留 PENDING，后台补偿任务（分布式锁，多 Pod 单执行）重推；读路径 embed/ES 失败时本轮不注入记忆但主链路照常回答。</p>
+<p>会话关闭后异步蒸馏（M3）：真实小模型结构化产出 summary + 0~3 条记忆，<code>session_summary</code> 用 <code>uk(session_id)</code> 保证重复关闭幂等；蒸馏产物经 M2 写路径入库并同步 ES。</p>
 <h3 id="p1-a14">4.7 渠道接入（企微智能机器人 · 长连接）</h3>
 <p><strong>接入形态</strong>：企业微信智能机器人 API 模式 + <strong>长连接（WebSocket）</strong>。本服务主动连接 <code>wss://openws.work.weixin.qq.com</code>，发送 <code>aibot_subscribe</code>（BotID + Secret）完成订阅。 相比 URL 回调模式：无需公网域名、无需 AES 加解密、无需验签、无需 access_token 体系， 本地开发与内网部署均可直接跑通。凭证只有 <code>bot-id</code> + <code>secret</code> 两项。</p>
 <p><strong>为什么必须做连接单例</strong>：官方约束「每个智能机器人同一时间只能保持一个有效长连接， 新连接完成订阅后会踢掉旧连接」。多 Pod 若各自建连会互相踢抢，渠道直接不可用。 因此必须分布式选主：Redis 租约 <code>aics:channel:conn:{botId}</code>（SET NX PX + 看门狗续期）， 只有持租约的实例建连；主实例故障租约过期后待命实例接管。官方建议的正是主备切换而非多连接。</p>
@@ -500,7 +503,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-06 22:56:51 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-06 23:11:04 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
