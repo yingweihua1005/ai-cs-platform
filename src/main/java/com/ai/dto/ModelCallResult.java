@@ -1,6 +1,6 @@
 package com.ai.dto;
 
-import lombok.AllArgsConstructor;
+import java.util.List;
 import lombok.Data;
 
 /**
@@ -12,7 +12,6 @@ import lombok.Data;
  * @author ai-cs-platform
  */
 @Data
-@AllArgsConstructor
 public class ModelCallResult {
 
     /** 拼接后的完整答复文本。 */
@@ -23,4 +22,18 @@ public class ModelCallResult {
 
     /** 结束原因：stop / length / content_filter 等。 */
     private String finishReason;
+
+    /** 本轮长期记忆召回命中的 id（M2 可观测）；非记忆链路为 null。 */
+    private List<Long> recalledMemoryIds;
+
+    public ModelCallResult(String text, ModelUsage usage, String finishReason) {
+        this(text, usage, finishReason, null);
+    }
+
+    public ModelCallResult(String text, ModelUsage usage, String finishReason, List<Long> recalledMemoryIds) {
+        this.text = text;
+        this.usage = usage;
+        this.finishReason = finishReason;
+        this.recalledMemoryIds = recalledMemoryIds;
+    }
 }

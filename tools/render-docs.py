@@ -94,6 +94,7 @@ COMPACTION_GUARD_PARTS = [
 # M2 长期记忆：技术方案（待用户确认）
 M2_MEMORY_PARTS = [
     ("design-m2-long-term-memory.md", "M2 长期记忆（事实源 / ES 向量召回 / 补偿 / 查看界面 / 待拍板项）"),
+    ("test-report-m2.md", "M2 自测报告（真实 E2E 证据 / 缺陷修复 / 未验证边界）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。

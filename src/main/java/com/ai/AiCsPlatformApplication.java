@@ -3,6 +3,7 @@ package com.ai;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * 应用启动入口。
@@ -28,6 +29,8 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 @SpringBootApplication
 // 扫描 @ConfigurationProperties 类型化配置类，避免散落 @Value（后期接 Apollo 时无需满工程改造）
 @ConfigurationPropertiesScan("com.ai.config")
+// 定时补偿任务（M2 记忆向量化 PENDING 重试）；多实例靠 Redis 分布式锁保证单执行
+@EnableScheduling
 public class AiCsPlatformApplication {
 
     /**

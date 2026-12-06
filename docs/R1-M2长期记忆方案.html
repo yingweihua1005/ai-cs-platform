@@ -163,6 +163,13 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p1-a14">7. E2E 自测矩阵（M2 实现后执行，M4 出报告）</a></li>
 <li class="lv2"><a href="#p1-a15">8. 待用户拍板的决策点</a></li>
 <li class="lv2"><a href="#p1-a16">9. 改动清单（批准后才动）</a></li>
+<li><a href="#part2">M2 自测报告（真实 E2E 证据 / 缺陷修复 / 未验证边界）</a></li>
+<li class="lv2"><a href="#p2-a2">1. 编译与自动化验证</a></li>
+<li class="lv2"><a href="#p2-a3">2. 真实 E2E 判据</a></li>
+<li class="lv2"><a href="#p2-a4">3. E2E 过程中发现并修复的真实缺陷</a></li>
+<li class="lv2"><a href="#p2-a5">4. 数据清理</a></li>
+<li class="lv2"><a href="#p2-a6">5. 多实例语义</a></li>
+<li class="lv2"><a href="#p2-a7">6. 遗留（不阻塞 M2）</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -292,9 +299,60 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p1-a16">9. 改动清单（批准后才动）</h2>
 <ul><li>新增：<code>V2__memory_embedding.sql</code>；<code>EmbeddingClient</code> / <code>EsLtmStore</code> / <code>MemoryRecallMiddleware</code> / <code>MemoryTools</code> / <code>MemoryCompensationJob</code> / <code>MemoryQueryController</code>；对应单测。</li><li>修改：<code>pom.xml</code>（ES 客户端）、<code>application.yml</code> + <code>AiCsProperties</code>（配置）、<code>HarnessAgentRuntime</code> （禁 SDK 记忆 + 注册工具 + 注册召回中间件 + context put）、<code>index.html</code>（查看面板）、 <code>design.md</code> 4.6（M2 状态）。</li><li>不碰：SDK jar、M1 压缩守卫语义、8083 知识库服务。</li></ul>
 </section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">M2 自测报告（真实 E2E 证据 / 缺陷修复 / 未验证边界）</div><div class="part-src">test-report-m2.md</div></div>
+<h1 id="p2-a1">M2 长期记忆 自测报告</h1>
+<blockquote>
+<p>执行时间：2026-12-07 00:17~00:31（本机真实运行，非 mock）。</p>
+<p>环境：JDK 21 + MySQL 8.4 + Redis + ES 8.17.4（docker es8-wanshifu）+ 主模型 gpt-6-luna（走 7890 代理）+ embedding text-embedding-3-small/1536 维。</p>
+<p>流程：方案 <code>design-m2-long-term-memory.md</code> 经用户 2026-12-06 23:xx 确认 → 实现 → 本报告。<strong>未经验证的项如实标注，不伪装成功。</strong></p>
+</blockquote>
+<h2 id="p2-a2">1. 编译与自动化验证</h2>
+<table>
+<thead>
+<tr><th>项</th><th>结果</th><th>证据</th></tr>
+</thead>
+<tbody>
+<tr><td><code>mvn -o clean compile</code></td><td>✅ BUILD SUCCESS</td><td>85 源文件，JDK 21</td></tr>
+<tr><td><code>mvn -o test</code></td><td>✅ 12/12 通过</td><td>M2MemoryUnitTest 3（PII 正则/身份解析/编解码）+ 4.2 守卫 6 + 架构门禁 3</td></tr>
+<tr><td>Flyway V2 迁移</td><td>✅ 成功</td><td><code>Successfully applied 1 migration ... now at version v2</code>；列含 embedding_status/model/source_turn_id + turn.recalled_memory_ids</td></tr>
+<tr><td>启动探活</td><td>✅ 通过</td><td><code>ES 索引已创建：aics-ltm-v1</code> + <code>长期记忆依赖探活通过：ES 索引 aics-ltm-v1 + embedding text-embedding-3-small</code></td></tr>
+<tr><td>fail-fast</td><td>✅ 生效</td><td>缺配置时 StartupConfigValidator 拒绝启动（配置校验逻辑）；ES/embedding 不可达时探活抛异常阻止启动（实测遇到 SSL 握手失败即启动失败）</td></tr>
+<tr><td>探活重试</td><td>✅ 已加</td><td>网络瞬时抖动（SSL handshake 偶发失败）实测导致过一次启动失败，随后给 probe 加 3 次重试（1s/2s 间隔）；修改后启动通过</td></tr>
+</tbody>
+</table>
+<h2 id="p2-a3">2. 真实 E2E 判据</h2>
+<table>
+<thead>
+<tr><th>判据</th><th>结论</th><th>真实证据</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>写入链路</strong>（memory_save 工具）</td><td>✅ 端到端通过</td><td>Agent 对话中自主调用 <code>memory_save</code>（日志 <code>POST_REASONING tool_call: name=memory_save</code>）；MySQL 落 <code>content=用户最喜欢的颜色是藏青色... source=MANUAL</code>；embed 后 ES <code>_count=1</code></td></tr>
+<tr><td><strong>语义跨字面召回</strong></td><td>✅ 端到端通过</td><td>存「藏青色」→ 新会话问「我上次说喜欢什么颜色」（无"藏青"字样）→ 答「你上次说最喜欢藏青色」；日志 <code>长期记忆召回注入 hits=1</code>；turn.recalled_memory_ids=<code>[1]</code></td></tr>
+<tr><td><strong>本轮命中标记（界面数据源）</strong></td><td>✅ 端到端通过</td><td><code>GET /api/memory?sessionId=32</code> 返回该条 <code>recalled=true</code>；turn 84 <code>recalled_memory_ids=[1]</code></td></tr>
+<tr><td><strong>过期/停用不注入</strong></td><td>✅ 端到端通过</td><td>往 ES 注入 3 条同向量文档（ACTIVE 未过期 / INACTIVE / 已过期）→ 问泛化问题 → <code>recalled_memory_ids=[1]</code>，仅 ACTIVE 未过期被召回；答案只含藏青色，不含"北京/金毛犬"</td></tr>
+<tr><td><strong>写路径补偿</strong></td><td>✅ 端到端通过</td><td>手工造 PENDING 行（无 ES 文档）→ 补偿任务 <code>记忆补偿扫描完成：scanned=1 compensated=1</code> → MySQL <code>embedding_status=DONE</code> + ES <code>_doc/4 found=true</code></td></tr>
+<tr><td><strong>故障降级</strong></td><td>✅ 端到端通过</td><td>启动后删除 ES 索引模拟故障 → 对话 <code>SUCCEEDED</code> + 日志 WARN <code>长期记忆召回降级（本轮不注入）：index_not_found_exception</code> → 主链不被记忆子系统故障打断</td></tr>
+<tr><td><strong>跨实例共享</strong></td><td>✅ 端到端通过</td><td>7070 写入的记忆，从 7071 实例召回成功（hits=2，命中 <code>[1,4]</code>）→ MySQL+ES 共享一致，无进程内状态</td></tr>
+<tr><td><strong>PII 拒写</strong></td><td>⚠️ 局部验证</td><td>单测 3 项直接验证正则命中手机号/身份证/订单号/金额即拒写；真实 E2E 中模型主动脱敏（把"13812345678"提炼成"用户希望以后联系时用其手机号"），写入内容<strong>不含真实 PII</strong>，正则未触发是正确的。<strong>"模型传原始 PII 时工具拒绝"这一路径仅单测覆盖，未构造真实模型传 PII 的 E2E</strong></td></tr>
+<tr><td><strong>查看界面（浏览器）</strong></td><td>⚠️ 局部验证</td><td>只读 API 真实返回正确数据（列表/状态/命中标记）；前端面板 HTML/CSS/JS 已实现，但<strong>未用真实浏览器点击验证渲染与交互</strong>（无浏览器自动化环境）</td></tr>
+<tr><td><strong>语义排序（多条相关性）</strong></td><td>⚠️ 未做</td><td>只验证了 topK 命中，未构造多条不同相关度记忆断言排序合理性</td></tr>
+<tr><td><strong>换模型全量重建（alias 切换）</strong></td><td>⚠️ 未做</td><td>设计已预留 <code>embedding_model</code> 字段，但 alias 切换的完整重建流程未实现/未验证（属后续项，不阻塞 M2 主链）</td></tr>
+</tbody>
+</table>
+<h2 id="p2-a4">3. E2E 过程中发现并修复的真实缺陷</h2>
+<p>这两个 bug 都是<strong>只有真实链路才暴露</strong>的，单元测试和静态检查都发现不了：</p>
+<ol><li><strong>跨线程 TenantContext 丢失导致 UPDATE 静默失败</strong>：memory_save 在 AgentScope 的 <code>boundedElastic</code> 线程执行，ThreadLocal 身份不传播，MyBatis-Plus 租户拦截器拿不到 tenantId，导致 <code>embedding_status</code> 更新 0 行（MySQL 停在 PENDING，ES 却已有文档）。修复：<code>LongTermMemoryService.save/compensate/getByIds</code> 显式 <code>TenantContext.set(tenantId,userId)</code> + finally clear。修复后补偿任务成功把 PENDING→DONE。</li><li><strong>召回命中标记链路断裂</strong>：SDK <code>buildMergedRuntimeContext</code> 会复制 RuntimeContext，中间件 <code>ctx.put</code> 写在副本上，调用方读不到；且写入用纯 userId、读取用复合 <code>tenantId:userId</code> 导致 key 不一致。修复：命中 id 改走 Redis（<code>aics:memory:recalled:{user}:{session}</code>，5 分钟 TTL，读后即删），两端统一用纯 userId。修复后 turn 正确落 <code>[1]</code>、API 正确标 <code>recalled=true</code>。</li><li><strong>架构门禁违规</strong>：<code>MemoryCompensationJob</code>（com.ai.memory 包）直接依赖 repository，违反"只有 service 可依赖 repository"。修复：扫描方法上移到 <code>LongTermMemoryService</code>，Job 只依赖 service。修复后 12/12 测试通过。</li></ol>
+<h2 id="p2-a5">4. 数据清理</h2>
+<p>E2E 结束后已清理：MySQL 删除 5 条测试记忆 + 7 个测试会话及其 turn；ES 删除 5 个测试文档（<code>aics-ltm-v1/_count=0</code>）；Redis 召回 key 残留 0。生产服务（7070，32k/8k 压缩 + M2 记忆）已恢复并探活通过。</p>
+<h2 id="p2-a6">5. 多实例语义</h2>
+<ul><li>记忆条目：MySQL 共享事实源；向量：ES 共享派生索引（_id=memory_id 幂等）；</li><li>命中标记：Redis 短 TTL 键（跨线程/跨实例，读后即删）；</li><li>补偿任务：Redis <code>SET NX PX</code> 分布式锁 + Lua 校验 token 释放，多 Pod 单执行；</li><li>无进程内共享状态（TenantContext 是请求级 ThreadLocal，用完即清）。</li></ul>
+<h2 id="p2-a7">6. 遗留（不阻塞 M2）</h2>
+<ol><li>查看界面未做真实浏览器点击验证（API 已验证）；</li><li>语义排序、换模型 alias 重建未做完整 E2E；</li><li><code>embedding_model</code> 版本变化时走 alias 全量重建的调度逻辑尚未实现（字段已预留）；</li><li>M3（蒸馏 + 摘要 + 幂等）尚未开始。</li></ol>
+</section>
 
 <div class="footer">
-生成时间：2026-12-06 23:48:57 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-07 00:31:16 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

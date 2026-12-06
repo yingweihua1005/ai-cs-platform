@@ -42,6 +42,15 @@ public class LongTermMemory {
     /** 过期时间。 */
     private LocalDateTime expiresAt;
 
+    /** 向量化状态（M2）：PENDING / DONE / FAILED。 */
+    private String embeddingStatus;
+
+    /** 生成向量的模型名（M2）：换模型按版本差重建索引。 */
+    private String embeddingModel;
+
+    /** 产生该记忆的轮次 ID（M2 审计溯源）。 */
+    private Long sourceTurnId;
+
     /** 创建时间。 */
     private LocalDateTime createdAt;
 

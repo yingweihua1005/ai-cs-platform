@@ -11,6 +11,7 @@ import com.ai.dto.ModelMessage;
 import com.ai.dto.TurnSubmitRequest;
 import com.ai.entity.Session;
 import com.ai.entity.Turn;
+import com.ai.memory.RecalledIdsCodec;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.TurnRepository;
 import com.ai.service.SessionLease;
@@ -63,6 +64,7 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final SessionLease sessionLease;
     private final TurnRateLimiter rateLimiter;
     private final HarnessAgentRuntime agentRuntime;
+    private final RecalledIdsCodec recalledIdsCodec;
     private final AiCsProperties properties;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
@@ -216,6 +218,7 @@ public class TurnChatServiceImpl implements TurnChatService {
             Turn done = turnRepository.getById(turnId);
             done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
             done.setAnswer(result.getText());
+            done.setRecalledMemoryIds(recalledIdsCodec.encode(result.getRecalledMemoryIds()));
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");
             }

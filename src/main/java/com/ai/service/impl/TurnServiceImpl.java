@@ -12,6 +12,7 @@ import com.ai.dto.TurnSubmitRequest;
 import com.ai.dto.TurnSubmitResponse;
 import com.ai.entity.Session;
 import com.ai.entity.Turn;
+import com.ai.memory.RecalledIdsCodec;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.TurnRepository;
 import com.ai.service.SessionLease;
@@ -57,6 +58,7 @@ public class TurnServiceImpl implements TurnService {
     private final SessionLease sessionLease;
     private final TurnRateLimiter rateLimiter;
     private final HarnessAgentRuntime agentRuntime;
+    private final RecalledIdsCodec recalledIdsCodec;
     private final AiCsProperties properties;
 
     @Qualifier("turnExecutor")
@@ -198,6 +200,7 @@ public class TurnServiceImpl implements TurnService {
             Turn done = turnRepository.getById(turnId);
             done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
             done.setAnswer(result.getText());
+            done.setRecalledMemoryIds(recalledIdsCodec.encode(result.getRecalledMemoryIds()));
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");
             }

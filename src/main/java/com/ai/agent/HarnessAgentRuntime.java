@@ -2,7 +2,14 @@ package com.ai.agent;
 
 import com.ai.agent.memory.CompactionFailureCounter;
 import com.ai.agent.memory.GuardedCompactionMiddleware;
+import com.ai.common.RedisKeys;
 import com.ai.config.AiCsProperties;
+import com.ai.memory.EmbeddingClient;
+import com.ai.memory.EsLtmStore;
+import com.ai.memory.MemoryRecallMiddleware;
+import com.ai.memory.MemoryTools;
+import com.ai.memory.RecalledIdsCodec;
+import com.ai.service.LongTermMemoryService;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.ModelUsage;
@@ -14,6 +21,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.transport.ProxyConfig;
+import io.agentscope.core.tool.Toolkit;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.redis.RedisDistributedStore;
 import io.agentscope.extensions.redis.state.RedisAgentStateStore;
@@ -32,6 +40,7 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
@@ -69,6 +78,24 @@ public class HarnessAgentRuntime {
 
     /** 压缩失败计数/熔断（Redis 共享，多实例一致）。 */
     private final CompactionFailureCounter compactionFailureCounter;
+
+    /** 长期记忆服务（M2）。 */
+    private final LongTermMemoryService longTermMemoryService;
+
+    /** Embedding 客户端（M2）。 */
+    private final EmbeddingClient embeddingClient;
+
+    /** ES 长期记忆索引（M2）。 */
+    private final EsLtmStore esLtmStore;
+
+    /** 平台自研记忆工具（M2）。 */
+    private final MemoryTools memoryTools;
+
+    /** Redis：取中间件跨线程传来的本轮召回命中 id（M2）。 */
+    private final StringRedisTemplate redisTemplate;
+
+    /** 召回 id 编解码（M2）。 */
+    private final RecalledIdsCodec recalledIdsCodec;
 
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
@@ -143,6 +170,14 @@ public class HarnessAgentRuntime {
                 cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(),
                 Duration.ofHours(cc.getFailureTtlHours()));
 
+        // M2 长期记忆：平台自研工具注册进 Toolkit；禁 SDK 文件式记忆（D2 方案 C 替换）。
+        // filesystem 仍保留：它承载 AGENTS.md / skills / 压缩归档，与长期记忆是两条通道。
+        Toolkit toolkit = new Toolkit();
+        toolkit.registerTool(memoryTools);
+        MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
+                embeddingClient, esLtmStore, longTermMemoryService, properties,
+                redisTemplate, recalledIdsCodec);
+
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         agent = HarnessAgent.builder()
                 .name("ai-cs-agent")
@@ -152,9 +187,13 @@ public class HarnessAgentRuntime {
                 .fallbackModel(fallback)
                 .distributedStore(store)//底座门面
                 .stateStore(stateStore)//短期记忆
-                .filesystem(filesystem)//filesystem 是 workspace 文件空间，长期记忆文件是其中最重要的一类，但不是全部。AGENTS.md / KNOWLEDGE.md / skills/ —— 工作约定、知识、技能文件（既不是短期也不是长期记忆，是 agent 的静态工作资料）
+                .filesystem(filesystem)//workspace 通道：AGENTS.md / skills / 压缩归档（非长期记忆）
+                .toolkit(toolkit)//平台自研记忆工具（memory_save/search）
+                .disableMemoryTools()//禁 SDK 文件式记忆工具（D2）：长期记忆唯一走平台表
+                .disableMemoryHooks()//禁 MEMORY.md 自动注入
                 .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
                 .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交
+                .middleware(memoryRecall)//长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
                 .maxIters(10)
                 .build();
 
@@ -239,12 +278,12 @@ public class HarnessAgentRuntime {
 
         StringBuilder full = new StringBuilder();
         String finishReason = "stop";
+        RuntimeContext ctx = RuntimeContext.builder()
+                .userId(userKey)
+                .sessionId(sessionKey)
+                .build();
         try {
             Msg userMsg = new UserMessage(userText == null ? "" : userText);
-            RuntimeContext ctx = RuntimeContext.builder()
-                    .userId(userKey)
-                    .sessionId(sessionKey)
-                    .build();
             Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
 
             for (AgentEvent event : events.toIterable()) {
@@ -272,12 +311,38 @@ public class HarnessAgentRuntime {
                 deltaSink.accept(fallback);
                 return new ModelCallResult(fallback, null, "FALLBACK");
             }
-            return new ModelCallResult(full.toString(), new ModelUsage(), finishReason);
+            // M2：中间件把命中 id 写 Redis（SDK 会复制 RuntimeContext，ctx.put 无法回传），
+            // 这里读取并删除，供 turn 落库（查看界面标注）
+            // 注意：中间件按纯 userId 写 key（identity.userId()），这里必须用同一格式，
+            // 不能用复合 userKey（tenantId:userId），否则读不到。
+            List<Long> recalled = takeRecalledIds(userId, sessionKey);
+            return new ModelCallResult(full.toString(), new ModelUsage(), finishReason, recalled);
         } catch (Exception e) {
             log.error("HarnessAgent 调用异常：{}", e.getClass().getSimpleName(), e);
             String fallback = properties.getModel().getFallbackText();
             deltaSink.accept(fallback);
             return new ModelCallResult(fallback, null, "FALLBACK");
+        }
+    }
+
+    /**
+     * 取走中间件写入 Redis 的本轮召回命中 id（读完即删，避免串到下一轮）。
+     *
+     * <p>之所以不用 ctx.put：SDK 的 buildMergedRuntimeContext 会复制 RuntimeContext，
+     * 中间件写在副本上的属性无法回传给调用方。Redis 是共享存储，天然跨线程/跨实例。
+     */
+    private List<Long> takeRecalledIds(String userKey, String sessionKey) {
+        try {
+            String key = RedisKeys.recalledIds(userKey, sessionKey);
+            String raw = redisTemplate.opsForValue().get(key);
+            if (raw == null) {
+                return null;
+            }
+            redisTemplate.delete(key);
+            return recalledIdsCodec.decode(raw);
+        } catch (Exception e) {
+            log.warn("读回召回 id 失败（不影响答复）：{}", e.getMessage());
+            return null;
         }
     }
 }

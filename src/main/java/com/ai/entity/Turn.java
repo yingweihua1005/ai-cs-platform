@@ -48,6 +48,9 @@ public class Turn {
     /** 失败原因（脱敏）。 */
     private String errorReason;
 
+    /** 本轮召回命中的长期记忆 ID 列表（JSON 数组，M2 可观测）。 */
+    private String recalledMemoryIds;
+
     /** 链路追踪号。 */
     private String traceId;
 

@@ -162,6 +162,26 @@ ai:
       base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
       timeout-ms: 5000
 
+    memory:
+      # 长期记忆（M2）：MySQL 事实源 + ES 派生向量索引 + OpenAI 兼容 embedding。
+      # 关键地址与密钥必须显式提供，缺失即启动失败（fail-fast）；运行期故障才降级。
+      enabled: ${AICS_MEMORY_ENABLED:true}
+      es-base-url: ${AICS_ES_BASE_URL:http://127.0.0.1:9200}
+      es-index: ${AICS_ES_INDEX:aics-ltm-v1}
+      # embedding 走主网关同源（实测 text-embedding-3-small/1536 维可用，境内走同一代理）
+      embedding-base-url: ${AICS_EMBEDDING_BASE_URL:${AICS_PRIMARY_BASE_URL}}
+      embedding-model: ${AICS_EMBEDDING_MODEL:text-embedding-3-small}
+      embedding-api-key: ${AICS_EMBEDDING_API_KEY:${AICS_PRIMARY_API_KEY}}
+      embedding-dims: ${AICS_EMBEDDING_DIMS:1536}
+      embedding-timeout-ms: ${AICS_EMBEDDING_TIMEOUT_MS:5000}
+      embedding-proxy-host: ${AICS_EMBEDDING_PROXY_HOST:${AICS_PRIMARY_PROXY_HOST:}}
+      embedding-proxy-port: ${AICS_EMBEDDING_PROXY_PORT:${AICS_PRIMARY_PROXY_PORT:7890}}
+      top-k: ${AICS_MEMORY_TOP_K:5}
+      # 补偿任务：30s 扫描 PENDING/FAILED，批量 100，单条最多 3 次重试
+      compensation-interval-ms: ${AICS_MEMORY_COMPENSATION_INTERVAL_MS:30000}
+      compensation-batch-size: ${AICS_MEMORY_COMPENSATION_BATCH_SIZE:100}
+      compensation-max-retries: ${AICS_MEMORY_COMPENSATION_MAX_RETRIES:3}
+
     compaction:
       # 上下文压缩（tasks 4.2）：显式 token 预算替代 SDK 默认的「接近爆窗才压」。
       # trigger-tokens=32k：客服会话远小于此即触发；keep-tokens=8k：压缩后保留最近原文带宽。

@@ -42,6 +42,9 @@ public class AiCsProperties {
     /** 上下文压缩配置（tasks 4.2）：SDK ConversationCompactor 的触发阈值显式化，不硬编码。 */
     private Compaction compaction = new Compaction();
 
+    /** 长期记忆配置（M2）：MySQL 事实源 + ES 向量召回 + embedding。 */
+    private Memory memory = new Memory();
+
     /** 企业微信智能机器人（长连接模式）配置。 */
     private Wecom wecom = new Wecom();
 
@@ -173,6 +176,63 @@ public class AiCsProperties {
 
         /** 失败计数 Redis TTL（小时）：兜底自动清零，避免永久熔断。默认 24。 */
         private Integer failureTtlHours = 24;
+    }
+
+    /**
+     * 长期记忆配置（M2，design-m2-long-term-memory.md）。
+     *
+     * <p>ES 与 embedding 地址/密钥缺失即启动失败（fail-fast），不允许静默降级成"无记忆模式"；
+     * 运行期的调用失败才走降级（本轮不注入但对话照常）。两种语义严格区分。
+     */
+    @Data
+    public static class Memory {
+
+        /** ES 地址（如 http://127.0.0.1:9200）。 */
+        private String esBaseUrl;
+
+        /** ES 索引名（派生索引，可全量重建）。 */
+        private String esIndex = "aics-ltm-v1";
+
+        /** Embedding 端点（OpenAI 兼容，需含 /v1），与模型共用代理。 */
+        private String embeddingBaseUrl;
+
+        /** Embedding 模型名（如 text-embedding-3-small）。 */
+        private String embeddingModel;
+
+        /**
+         * Embedding 密钥。
+         *
+         * <p>与模型密钥同源（同一网关），从 AICS_EMBEDDING_API_KEY 注入；必须排除出 toString。
+         */
+        @ToString.Exclude
+        private String embeddingApiKey;
+
+        /** 向量维度（须与 ES dense_vector dims 一致，默认 1536）。 */
+        private Integer embeddingDims = 1536;
+
+        /** 每轮 kNN 召回条数（默认 5）。 */
+        private Integer topK = 5;
+
+        /** 写入后异步 embed 的超时（毫秒）。 */
+        private Integer embeddingTimeoutMs = 5000;
+
+        /** 补偿任务扫描间隔（毫秒，默认 30s）。 */
+        private Integer compensationIntervalMs = 30_000;
+
+        /** 补偿单次批量上限（默认 100）。 */
+        private Integer compensationBatchSize = 100;
+
+        /** 单个条目补偿最大重试次数，超限保持 FAILED 并告警（默认 3）。 */
+        private Integer compensationMaxRetries = 3;
+
+        /** Embedding 端点出网代理主机（与主模型一致，境内必需；留空直连）。 */
+        private String embeddingProxyHost;
+
+        /** Embedding 端点出网代理端口。 */
+        private Integer embeddingProxyPort;
+
+        /** 是否启用长期记忆（默认 true；关闭只影响记忆子系统，不阻断对话）。 */
+        private Boolean enabled = Boolean.TRUE;
     }
 
     /**
