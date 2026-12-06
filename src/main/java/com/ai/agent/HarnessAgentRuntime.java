@@ -15,6 +15,9 @@ import io.agentscope.core.model.transport.ProxyConfig;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.redis.RedisDistributedStore;
 import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.IsolationScope;
+import io.agentscope.harness.agent.filesystem.spec.RemoteFilesystemSpec;
+import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.util.ArrayList;
@@ -84,6 +87,27 @@ public class HarnessAgentRuntime {
                 "redis://" + redisProperties.getHost() + ":" + redisProperties.getPort());
         RedisDistributedStore store = RedisDistributedStore.fromJedis(jedis, "aics:agent:");
 
+        // 远程文件系统（多实例红线）：内置记忆工具 memory_save/memory_search 写的 MEMORY.md、
+        // 每日台账 memory/YYYY-MM-DD.md、会话 transcript 等 workspace 文件全部落 Redis 共享存储，
+        // 而不是默认的本地磁盘（.agentscope/workspace）。不配这条，多 Pod 下 Pod A 存的记忆
+        // Pod B 读不到，内置记忆直接失效。
+        // 隔离粒度 USER：workspace 按 RuntimeContext.userId 命名空间隔离——我们的 userId 是
+        // "tenantId:userId"（见 streamPrimary），天然带租户隔离；同一用户跨会话共享记忆。
+        RemoteFilesystemSpec filesystem = new RemoteFilesystemSpec(store.baseStore())
+                .isolationScope(IsolationScope.USER);
+
+        // 上下文压缩（主流做法：token 预算 + 摘要替换旧历史 + 保留带）：
+        // SDK 默认是"动态触发"（模型上报窗口则 contextWindow-20k，否则 fallback 160k token 或
+        // 50 条消息）——对客服场景等于接近爆窗才压，token 成本先涨上去。显式定预算：
+        //   触发 32k token（客服单轮会话通常远小于此，触发即压缩）
+        //   保留带 keepTokens 8k（压缩后原样保留最近 8k token 的消息，答复连贯性依赖它）
+        //   摘要模型不指定（null=用主模型）：压缩摘要要吃下 32k 历史，agnes-2.5-flash 窗口
+        //   未知不敢用；后续如验证小模型窗口足够，可切小模型降成本。
+        CompactionConfig compaction = CompactionConfig.builder()
+                .triggerTokens(32_000)
+                .keepTokens(8_000)
+                .build();
+
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         agent = HarnessAgent.builder()
                 .name("ai-cs-agent")
@@ -92,10 +116,13 @@ public class HarnessAgentRuntime {
                 .model(primary)
                 .fallbackModel(fallback)
                 .distributedStore(store)
+                .filesystem(filesystem)
+                .compaction(compaction)
                 .maxIters(10)
                 .build();
 
-        log.info("HarnessAgent 装配完成：primary={} fallback={} distributedStore=Redis",
+        log.info("HarnessAgent 装配完成：primary={} fallback={} distributedStore=Redis "
+                        + "filesystem=Remote(USER) compaction=trigger32k/keep8k",
                 model.getPrimary().getModelId(), model.getSmall().getModelId());
     }
 
@@ -166,6 +193,7 @@ public class HarnessAgentRuntime {
     public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId,
                                          List<ModelMessage> messages, Consumer<String> deltaSink) {
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
+        //把租户id也拼上，确保 userId 唯一
         String userKey = tenantId + ":" + userId;
         String sessionKey = String.valueOf(sessionId);
 
@@ -173,13 +201,18 @@ public class HarnessAgentRuntime {
         String finishReason = "stop";
         try {
             Msg userMsg = new UserMessage(userText == null ? "" : userText);
+            // 构建运行时上下文，带租户/会话隔离的 RuntimeContext
             RuntimeContext ctx = RuntimeContext.builder()
                     .userId(userKey)
                     .sessionId(sessionKey)
                     .build();
-            Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
+            //Agent 整个执行过程的事件流，传入本轮用户消息（userMsg）和会话上下文，
+            //只是创建了一个 Flux 对象（冷流）：把 userMsg、ctx、执行计划包起来，零网络调用
 
-            for (AgentEvent event : events.toIterable()) {
+            Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
+        //这一刻：才开始执行模型调用和mcp tool调用；toIterable() 第一次拉取时才触发订阅，这时 SDK 才发起第一次对模型的 HTTP 请求
+         //模型请求、MCP 调用、工具执行，全部被“压”在 for 循环里
+            for (AgentEvent event : events.toIterable()) { // ← 订阅发生在这里
                 if (event instanceof TextBlockDeltaEvent delta) {
                     String piece = delta.getDelta();
                     if (piece != null && !piece.isEmpty()) {

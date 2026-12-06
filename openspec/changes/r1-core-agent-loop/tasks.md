@@ -161,8 +161,17 @@
       E2E：会话 10 记住「张三」并在第二轮复述；新建会话 11 回答不知道；租户 2 同 userId 回答不知道（三层隔离均验证）。
 - [ ] 4.2 token 预算 + 三明治压缩中间件（快照 → 真实模型压缩 → 收益守卫还原）。
       判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**还原压缩前上下文**；压缩状态存 Redis。
+      （进度备注 2026-12-06：改用 SDK CompactionConfig 显式配置（triggerTokens=32k，keepTokens=8k），
+      摘要模型暂用主模型（agnes 窗口未验证）；SDK 自带收益守卫（压缩无收益显式报错不静默）与
+      爆窗应急压缩（源码 HarnessAgent L1047-1098 已核）。压缩触发 E2E 未跑（需 32k token 长会话，
+      成本高，待专项验证）；「快照→压缩→还原」自研中间件不再需要，判据按 SDK 行为重新解读。）
 - [ ] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
       判据：跨会话可召回同一用户的稳定偏好；过期与停用记忆不被注入。
+      （进度备注 2026-12-06：SDK 内置 memory_save/memory_search 已落 Redis 远程 workspace
+      （RemoteFilesystemSpec + IsolationScope.USER，命名空间 ai-cs-agent\\0users\\0"tenant:userId"），
+      多实例 E2E 通过：实例1(7070) 存「藏青色」→ 实例2(7071) 全新会话召回成功，本地磁盘不再写入。
+      但此为 SDK 文件型记忆（MEMORY.md），规格的 `long_term_memory` 表体系（过期/停用/PII 排除/
+      平台自有审计）仍未做——两者关系待拍板（替换/桥接/分工）。）
 - [ ] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。
       判据：关闭后异步产出摘要；蒸馏排除订单号/单笔金额/PII；失败有明确告警与重试语义。
 - [ ] 4.5 `session_summary` 幂等（`uk(session_id)`）。
