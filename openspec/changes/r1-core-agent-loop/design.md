@@ -1,7 +1,7 @@
 # Design: R1 商用级 Agent 最小闭环（技术实现方案）
 
 > 状态：**技术实现方案，待确认**。确认前不写实现代码。
-> 需求来源：`proposal.md` + `specs/**/spec.md`（9 个 capability，共 30+ 验收场景）。
+> 需求来源：`proposal.md` + `specs/**/spec.md`（11 个 capability，共 138 验收场景）。
 
 ## 1. 技术栈与版本（已核实的真实版本）
 
@@ -16,6 +16,7 @@
 | 消息 | Kafka 3.9.0（`gw-kafka`:9092） | topic 前缀 `aics.`；**不引入 RocketMQ**（本地无镜像，且无事务消息需求） |
 | 检索 | ES 8.17.4 → 经 8083 知识库服务 | **R1 不接入**，R2 才调用；不直连 ES 索引 |
 | SDD | OpenSpec CLI 1.4.1 | `spec-driven` schema，工件链 proposal→specs→design→tasks |
+| 前端 | HTML + CSS + jQuery 3.7.1（webjars） | 静态页面随应用部署在 `src/main/resources/static/`；**不引入 React/Vue/构建链**——前端非本项目技术练习对象，详见 §4.9 |
 | 交付 | Docker Compose v5.1.1 | 只编排本应用；外部中间件用 `external` 引用，不重启既有容器 |
 | 端口 | **7070** | 已确认空闲；9090 归 Prometheus，不得占用 |
 
@@ -191,6 +192,86 @@ MCP server 是允许的：它是独立测试服务，不是 8080 工程的替身
 这是 R5 评测体系的真实数据入口，R1 就要把映射建好，不留到后面补。
 
 **主动推送 `aibot_send_msg`**：能力保留但 R1 不作为主链路使用（前提是用户曾在该会话发过消息）。
+
+### 4.9 网页控制台（web-console）
+
+**技术选型与理由**：HTML + CSS + jQuery 静态页面，随应用部署在 `src/main/resources/static/`。
+不引入 React/Vue/构建工具/包管理——本项目目标是掌握工业级智能体**后端**开发，
+前端只需满足「能登录、能提问、能看流式回复、能确认当前身份」的使用需求，不作为技术练习对象。
+引入构建链会带来 Node 依赖、产物版本管理与部署复杂度，与项目目标不成比例。
+
+**jQuery 来源**：Maven `org.webjars:jquery:3.7.1`，页面引 `/webjars/jquery/3.7.1/jquery.min.js`。
+**不用 CDN**——CDN 会让页面依赖外部网络可达性，且版本漂移不可控。
+
+**页面清单**：
+
+| 路径 | 文件 | 职责 |
+|---|---|---|
+| `/login` | `login-page.html` | 登录表单（租户 + 账号 + 口令），成功后跳对话页 |
+| `/` `/index.html` | `static/index.html` | 对话页骨架：左侧可收缩侧栏 + 主对话区 |
+| `/changelog.html` | `static/changelog.html` | 版本更新记录页 |
+| `/css/app.css` | 样式 | 侧栏收缩态、对话气泡、版本记录页 |
+| `/js/app.js` | 逻辑 | 会话列表、提交、SSE 订阅、渲染、鉴权态处理 |
+| `/js/login.js` | 逻辑 | 登录提交与错误提示 |
+| `/js/releases.js` | 数据 | 版本数组（**唯一数据源**，侧栏版本号与记录页共用） |
+
+**布局**（对齐参考平台的实际实现）：`<aside id="workspace-sidebar">` + `<main>` 左右结构，
+侧栏内含品牌区（含版本号入口与收起按钮）、导航、会话列表、退出登录。
+
+**侧栏收缩**：切 `body.sidebar-collapsed` class + 侧栏 `hidden` 属性，
+主区域出现展开按钮；状态存 `sessionStorage`（键 `sidebarCollapsed`），刷新后保持。
+收起/展开按钮必须可键盘操作（`aria-expanded` 同步、切换后焦点不丢失到不可见元素）。
+
+**版本号机制**：
+- 侧栏：`<a class="brand-version" href="/changelog.html" data-release-version>`，内容由 `releases.js` 填入数组首项。
+- 记录页：`releases.js` 渲染全部版本（版本号 + 日期 + 更新内容列表）。
+- **单一数据源**：新增版本只需在 `releases.js` 数组首位加一条，两处同时生效，不改页面结构与样式。
+- 版本数据是**前端展示数据**，不进数据库——它是发布记录而非业务事实。
+
+**身份链路（关键）**：
+
+```
+登录页提交 tenantId + username + password
+  → POST /api/auth/login（后端 BCrypt 校验，写 Redis 共享会话，返回凭证）
+  → 前端保存凭证（后续请求携带）
+  → 后端从凭证解析 tenantId + userId（请求体中的身份字段一律忽略）
+  → 轮次归属、会话列表、订单查询条件、记忆召回全部以解析出的身份为准
+```
+
+前端**不传**任何身份字段——`userId` / `tenantId` 由后端从凭证解析。
+即使请求体伪造这些字段也无效（由 `web-console` 规格的「篡改身份参数无效」场景保证）。
+这保证「用户只能查自己的订单」不是靠前端自觉，而是后端强制。
+
+**凭证存放与传递**：凭证存 `localStorage`（键 `aics.token`），请求时放 `Authorization` 头。
+**不放 URL query**——URL 会进浏览器历史、Referer 与访问日志。
+收到 401 时清除本地凭证并跳登录页。
+
+**SSE 订阅流程**（前端必须遵守的两段式）：
+
+```
+1. POST /api/turns  → 拿 turnId（幂等键由前端生成，保证网络重试不重复执行）
+2. new EventSource(`/api/turns/{turnId}/events?after={lastSeq}`)
+3. delta 事件 → 文本增量追加（不是整段替换）
+4. 收到终态事件 → 关闭 EventSource，输入框恢复可用
+5. 连接中断 → 以已收到的最大 seq 作为 after 重新订阅，不重复追加
+```
+
+`EventSource` 原生不支持自定义请求头，因此凭证传递需确认方案：
+若后端鉴权走 `Authorization` 头，则改用 `fetch` + `ReadableStream` 手工解析 SSE 文本，
+或由后端为 SSE 端点提供一次性订阅票据（`POST /api/turns/{turnId}/subscribe` 换短时效 ticket，
+ticket 放 query）。**本项在实现阶段按后端鉴权方案二选一确定，不在前端硬编码绕过鉴权。**
+
+**前端不持有业务事实**（CONSTITUTION §2 在前端的延伸）：
+- 不维护工具名清单、模型名清单或任何业务映射——工具名称来自后端事件/诊断数据。
+- 错误提示文案来自后端稳定错误码对应消息，前端不自行推断失败原因。
+- 前端只按后端契约渲染，契约变更由后端单方面决定。
+
+**与多实例的关系**：前端不依赖任何后端单实例内存态。
+凭证与会话在 Redis，事件流经 Redis Pub/Sub 跨实例广播——
+所以「提交在实例 1、事件由实例 2 产生」仍能收到完整流（由 `web-console` 规格的多实例场景保证）。
+
+**登录页与鉴权的边界**：登录页本身是公开资源（`/login` 免鉴权），
+其余页面与全部 `/api/**` 需凭证。未登录访问 `/` 直接跳 `/login`，不渲染业务数据。
 
 ## 5. 多实例语义与故障降级
 
