@@ -48,45 +48,30 @@
 
 - [ ] 1.1 建库 `ai_cs_platform` + 版本化迁移机制（推荐 Flyway，`db/migration/V*__*.sql`）。
       判据：启动时自动迁移；重复启动不报错；迁移脚本纳入版本库。
-- [ ] 1.2 建全部 13 张表：`tenant`、`tenant_app`、`tenant_tool`、`account`、`channel_identity`、
-      `session`、`turn`、`turn_event`、`turn_diagnostic`、`long_term_memory`、`session_summary`、
-      `channel_msg_dedup`、`channel_feedback`。
-      判据：`SHOW TABLES` 返回 13 张；每表含 `id`/`created_at`/`updated_at`；varchar 均指定长度。
-- [ ] 1.3 索引与唯一约束：幂等键、事件序号、三元组身份、诊断 turnId、摘要 sessionId、应用标识。
-      判据：`uk(tenant_id,app_id,idempotency_key)`、`uk(turn_id,seq)`、
-      `uk(tenant_id,app_id,channel,external_user_id,external_chat_id)`、`uk(turn_id)`（诊断）、
-      `uk(session_id)`（摘要）、`uk(app_key)` 均存在；索引命名符合 `idx_`/`uk_`。
+- [ ] 1.2 建全部 11 张表：`tenant`、`account`、`channel_identity`、`session`、`turn`、`turn_event`、
+      `turn_diagnostic`、`long_term_memory`、`session_summary`、`channel_msg_dedup`、`channel_feedback`。
+      判据：`SHOW TABLES` 返回 11 张；每表含 `id`/`created_at`/`updated_at`；varchar 均指定长度。
+- [ ] 1.3 索引与唯一约束：幂等键、事件序号、渠道身份、诊断 turnId、摘要 sessionId。
+      判据：`uk(tenant_id,user_id,idempotency_key)`、`uk(turn_id,seq)`、
+      `uk(tenant_id,channel,external_user_id,external_chat_id)`、`uk(turn_id)`（诊断）、
+      `uk(session_id)`（摘要）均存在；索引命名符合 `idx_`/`uk_`。
 - [ ] 1.4 entity / mapper / repository（MyBatis-Plus），与表一一对应，不跨层暴露 entity。
-      判据：13 个 entity + 对应 mapper + 13 个 repository 编译通过；
+      判据：11 个 entity + 对应 mapper + 11 个 repository 编译通过；
       repository 一律 `extends BaseRepository<T>` 且构造器显式注入 mapper；
       `service` 不得直接依赖 `mapper`（由 ArchUnit 门禁校验）；对外接口只出 `dto`。
-- [ ] 1.5 请求级身份上下文：入口设置、请求结束清理（ThreadLocal 必须回收）。
-      判据：线程池复用后新请求读不到上一次租户/应用/用户；`finally` 中清理；无 ThreadLocal 泄漏。
+- [ ] 1.5 请求级身份上下文：入口从请求头解析租户与用户标识并注入，请求结束清理（ThreadLocal 必须回收）。
+      判据：线程池复用后新请求读不到上一次身份；`finally` 中清理；无 ThreadLocal 泄漏；
+      缺身份标识返回 400 而非默认值兜底；轮次异步执行时身份由提交时显式快照传递，不依赖 ThreadLocal 跨线程。
 - [ ] 1.6 租户行处理器：MyBatis-Plus 自动注入 `tenant_id` 条件，配置白名单表。
-      判据：任意业务查询 SQL 自动带 `tenant_id`；白名单表（`tenant`、`tenant_app` 等）不加条件。
+      判据：任意业务查询 SQL 自动带 `tenant_id`；白名单表（`tenant` 等）不加条件。
 - [ ] 1.7 内部账号登录：BCrypt 校验、凭证签发、Redis 共享会话、注销失效。
       判据：登录成功返回凭证；Redis 中存在会话键且带 TTL；注销后该凭证立即失效；
-      内部凭证不能用于开放接口。
+      凭证过期后返回 401 且不出现身份丢失或空指针。
 - [ ] 1.8 统一认证过滤器与失败响应。
       判据：无凭证/过期凭证/伪造凭证均返回统一 401 结构；不区分「用户不存在」与「密码错误」。
-- [ ] 1.9 验证：跨租户访问被拒、双实例凭证共享、密钥缺失启动失败。
-      判据：租户 A 访问租户 B 的 sessionId 返回 403/404 且无数据泄漏；7070 签发的凭证在 7071 可用。
-
-## 1A. 开放 API 接入（open-api）
-
-- [ ] 1A.1 应用凭证鉴权：`X-App-Key` + `X-App-Secret` 校验，常量时间比较，应用停用即拒。
-      判据：合法凭证通过；错误凭证 401；停用应用 403；日志/诊断/响应中不出现 `appSecret`。
-- [ ] 1A.2 外部用户身份映射：`(tenant_id, app_id, external_user_id)` → 内部 `user_id`，首次自动建映射。
-      判据：同三元组多次调用解析出同一内部用户；不同应用同名外部用户互相隔离；
-      缺 `X-External-User-Id` 返回 400；请求体伪造 `userId`/`tenantId` 被忽略。
-- [ ] 1A.3 幂等键：`Idempotency-Key` 头，作用域 `(tenant_id, app_id)`，Redis 存 `key → turnId`（TTL 24h）。
-      判据：同键同体返回原 `turnId` 且无第二次模型调用；同键异体返回 409；跨应用同键互不命中。
-- [ ] 1A.4 应用级配额限流：Redis 令牌桶，超限 429 + `Retry-After`。
-      判据：超限返回 429 且不产生轮次记录；单应用打满不影响其他应用；双实例下配额全局累计不翻倍。
-- [ ] 1A.5 网关注入身份上下文 + ArchUnit 门禁：业务代码不得从请求体/请求头直接读身份字段。
-      判据：上下文含 `tenantId`/`appId`/`userId`/`externalUserId`；门禁测试在故意违规时变红。
-- [ ] 1A.6 验证：端到端跑通「应用凭证 → 外部用户 → 提问 → 事件流」，并验证跨租户、跨应用、跨用户三类越权均被拒。
-      判据：四类场景均有真实运行证据；越权响应不含目标资源任何字段。
+- [ ] 1.9 验证：跨租户访问被拒、双实例凭证共享、身份上下文不串租户、密钥缺失启动失败。
+      判据：租户 A 访问租户 B 的 sessionId 返回 403/404 且无数据泄漏；7070 签发的凭证在 7071 可用；
+      业务代码中无直接读请求头取身份的写法（ArchUnit 门禁）。
 
 ## 2. 轮次与 SSE（chat-turn / streaming-sse）
 
@@ -158,22 +143,22 @@
 
 ## 6. 工具调用（tool-calling）
 
-- [ ] 6.1 租户级工具端点配置：按租户从 `tenant_tool` 加载端点，对真实端点做 `tools/list`，
-      **以返回值为唯一事实源**写入 `schema_json`。
-      判据：工具名/描述/schema 全部来自真实端点返回；代码中无工具名清单或映射表、无硬编码端点地址；
-      端点不可达即注册失败，不写空工具记录。
-- [ ] 6.2 轮次按租户加载工具清单并注册为 Function Calling 定义。
-      判据：租户 A 的轮次只看到租户 A 的工具；未注册工具的租户以「无工具」模式正常运行并落终态。
+- [ ] 6.1 启动时对配置的工具端点做 `tools/list`，以返回值为**唯一事实源**注册 Function Calling 定义。
+      判据：工具名/描述/schema 全部来自 `tools/list`；代码中无工具名清单、映射表或硬编码端点地址；
+      端点工具变更后重启即生效，代码无需改动。
+- [ ] 6.2 工具端点不可达时 fail-fast。
+      判据：端点未启动时应用启动失败并明确报错，不以「无工具」静默启动（无工具的 Agent 会编造业务数据）。
 - [ ] 6.3 模型自主工具选择 + 执行 + 结果回喂闭环 + 单工具超时预算。
       判据：真实 `get_order` 查到数据并被模型用于作答；单工具超时以「工具失败结果」回喂，不中断整轮；
-      无工具需求时不产生调用。
-- [ ] 6.4 **身份上下文注入**（安全红线）：平台注入 `{tenantId, appId, userId, externalUserId}`，
+      工具返回业务错误时模型收到可理解的失败描述；无工具需求时不产生调用；单轮多次调用正常收口。
+- [ ] 6.4 **身份上下文注入**（安全红线）：平台注入 `{tenantId, userId}`，
       模型在参数中填入的用户标识一律被覆盖。
-      判据：提问中携带他人标识时，工具收到的身份仍是当前提问者；跨租户工具调用被拒绝且不发请求。
+      判据：提问中携带他人标识时，工具收到的身份仍是当前提问者；模型填入的身份参数被平台覆盖。
 - [ ] 6.5 工具调用诊断节点 + 出向作用域正确恢复。
-      判据：诊断中可见工具节点与耗时（含失败节点）；线程池复用后不串轮。
-- [ ] 6.6 验证：真实 `get_order` 查询作答、工具超时回喂、无工具直答、身份注入防越权、线程池复用不串轮。
-      判据：五项均有真实运行证据（真实 MCP server，非替身）。
+      判据：诊断中可见工具节点与耗时（含失败节点）；入参返回已脱敏；线程池复用后不串轮。
+- [ ] 6.6 验证：真实 `get_order` 查询作答、工具超时回喂、工具错误回喂、无工具直答、
+      身份注入防越权、线程池复用不串轮。
+      判据：六项均有真实运行证据（真实 MCP server，非替身）。
 
 ## 7. 渠道接入（wecom-channel · 企微智能机器人长连接）
 

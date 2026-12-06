@@ -74,25 +74,23 @@ Lombok `@Data` 仅用于数据载体类；含密钥字段必须加 `@ToString.Ex
 | 表 | 关键字段 | 约束/用途 |
 |---|---|---|
 | `tenant` | `id`, `name`, `status` | 租户主数据 |
-| `tenant_app` | `id`, `tenant_id`, `app_key`, `app_secret_cipher`, `name`, `status`, `qps_limit`, `created_at` | `uk(app_key)`；接入方应用凭证，secret 加密存储 |
-| `tenant_tool` | `id`, `tenant_id`, `app_id`(可空), `name`, `endpoint_type`(MCP/HTTP), `endpoint`, `schema_json`, `status`, `synced_at` | `uk(tenant_id, name)`；租户级工具端点配置，schema 以真实端点返回为准 |
-| `account` | `id`, `tenant_id`, `username`, `password_hash`(BCrypt), `status` | `uk(tenant_id, username)`；**仅内部验证入口**，非开放接口身份来源 |
-| `channel_identity` | `id`, `tenant_id`, `app_id`, `channel`, `external_user_id`, `external_chat_id`, `chat_type`, `user_id`, `session_id` | `uk(tenant_id, app_id, channel, external_user_id, external_chat_id)`；**三元组身份映射**，群聊/单聊会话隔离 |
+| `account` | `id`, `tenant_id`, `username`, `password_hash`(BCrypt), `status` | `uk(tenant_id, username)`；内部验证入口登录 |
+| `channel_identity` | `id`, `tenant_id`, `channel`, `external_user_id`, `external_chat_id`, `chat_type`, `user_id`, `session_id` | `uk(tenant_id, channel, external_user_id, external_chat_id)`；外部身份 → 内部用户映射；群聊/单聊会话隔离 |
 | `session` | `id`, `tenant_id`, `user_id`, `title`, `status`, `closed_at` | 会话生命周期 |
-| `turn` | `id`, `tenant_id`, `session_id`, `user_id`, `idempotency_key`, `user_message`, `status`, `answer`, `error_reason`, `trace_id`, `created_at`, `finished_at` | `uk(tenant_id, app_id, idempotency_key)` 幂等（幂等键按应用隔离） |
-| `turn_event` | `id`, `turn_id`, `seq`, `type`, `payload` | `uk(turn_id, seq)`；SSE 续读、同步等待与渠道补偿的**同一事实源** |
+| `turn` | `id`, `tenant_id`, `session_id`, `user_id`, `idempotency_key`, `user_message`, `status`, `answer`, `error_reason`, `trace_id`, `created_at`, `finished_at` | `uk(tenant_id, user_id, idempotency_key)` 幂等 |
+| `turn_event` | `id`, `turn_id`, `seq`, `type`, `payload` | `uk(turn_id, seq)`；SSE 续读与渠道补偿的同一事实源 |
 | `turn_diagnostic` | `turn_id`(uk), `tenant_id`, `session_id`, `user_id`, `user_message_masked`, `status`, `total_ms`, `detail_json` | 诊断详情 JSON 树打码后落库 |
 | `long_term_memory` | `id`, `tenant_id`, `user_id`, `content`, `source`, `status`, `expires_at` | 稳定偏好，排除 PII/一次性数据 |
 | `session_summary` | `id`, `session_id`(uk), `tenant_id`, `summary_json` | 关闭会话异步蒸馏，幂等 |
 | `channel_msg_dedup` | `tenant_id`, `channel`, `msg_id`, `turn_id`, `created_at` | 渠道重复投递去重，带 TTL 清理 |
 | `channel_feedback` | `id`, `tenant_id`, `turn_id`, `feedback_id`, `rating`, `comment`, `created_at` | 企微用户反馈，R5 评测真实数据入口；`uk(feedback_id)` |
 
-**身份三元组的落地方式**：`channel_identity` 是「租户 + 应用 + 外部用户 → 内部 `user_id`」的唯一映射表，
-开放接口与企微渠道都走这张表（`channel` 区分来源）。企微机器人也登记为一条 `tenant_app` 记录
-（`channel = WECOM_BOT`），这样唯一键中不会出现 NULL——MySQL 唯一索引对 NULL 不去重，会让企微去重失效。
+**身份模型**：`channel_identity` 是「租户 + 渠道 + 外部用户 → 内部 `user_id`」的映射表。
+HTTP 接入与企微渠道都走这张表（`channel` 区分来源）。HTTP 接入的身份由请求头声明
+（内部系统间调用，信任调用方），企微由长连接入站消息携带。
 
-**R2 及以后预留**：`message` 消息表（转人工后人工消息需与 AI 消息落同一会话）、`handoff` 系列表、
-`audit_log` 审计表、`tenant_app.callback_url`（webhook 回调）、工具鉴权凭证字段。
+**R2 及以后预留**：`tenant_tool` 工具端点配置表（多租户独立工具端点）、`tenant_app` 应用凭证表、
+`message` 消息表（转人工后人工消息需与 AI 消息落同一会话）、`handoff` 系列表、`audit_log` 审计表。
 R1 不建这些表，但 `turn` / `session` 的字段设计不阻碍其引入。
 
 渠道层的**连接态与流式态不入库**（`req_id` / `stream.id` / 连接租约 / feedback 映射都在 Redis）：
@@ -140,27 +138,23 @@ R1 不建这些表，但 `turn` / `session` 的字段设计不阻碍其引入。
 R1 只做 traceId + 结构化日志 + 本地诊断落库，**不引入 Langfuse**，但 span 命名按 OTel `gen_ai.*` /
 `execute_tool` 语义约定，R4 接 OTLP 时无需重命名。
 
-### 4.4 工具调用（租户级注册）
+### 4.4 工具调用
 
-**工具由租户注册，平台不内置任何业务工具、不硬编码任何端点地址。** 订单等业务数据属于接入方，
-平台直连人家数据库既不现实也不合规——这是与旧 8080 平台最大的形态差异。
+**工具端点来自配置，代码不硬编码地址；工具定义以真实端点 `tools/list` 返回为唯一事实源。**
 
-- `tenant_tool` 表存租户配置的工具端点（`endpoint_type` = MCP / HTTP）。
-- 注册时对真实端点做一次 `tools/list`（MCP）或 schema 拉取（HTTP），**以端点返回的
-  name / description / inputSchema 为准**写入 `schema_json`；租户提交的描述不采信。
-  端点不可达即注册失败，不写「空工具」记录。
-- 轮次执行时按当前租户加载其工具清单，注册为 Function Calling 定义。
-  未注册工具的租户以「无工具」模式运行并正常落终态，不报错。
-- **身份上下文注入是安全红线**：每次工具调用由平台注入 `{tenantId, appId, userId, externalUserId}`，
+- 启动时对配置的工具端点做 `tools/list`，用返回的 name / description / inputSchema 注册
+  Function Calling 定义。端点不可达即启动失败（fail-fast），不静默降级为「无工具」——
+  无工具的 Agent 会开始编造业务数据，这是最危险的静默降级。
+- 业务代码与前端不维护工具名清单、别名映射或翻译层；新增/移除工具只需改端点或重启，不改代码。
+- **身份上下文注入是安全红线**：每次工具调用由平台注入 `{tenantId, userId}`，
   模型在参数中填入的任何用户标识一律被覆盖。工具侧据此确定数据范围——
-  这是「用户只能查自己的订单」的技术保证，不依赖模型自觉，也不依赖提示词约束。
-- 单工具超时以「工具失败结果」回喂模型，不中断整轮。跨租户工具调用直接拒绝，不发请求。
-- 工具鉴权凭证（接入方工具自身需要鉴权时）属接入治理能力，R1 不做，后期按需增强。
-- AgentScope 2.0.4 已含 `io.modelcontextprotocol.sdk:mcp:0.17.2`，MCP 类型优先用其客户端能力，
-  不自己拼协议帧。
-- R1 本机验证：`http://127.0.0.1:8081/mcp`（`get_order`/`get_ticket`/`sum_amounts`，读本机
-  `order-service` 库）作为**一个租户注册项**使用。它是独立测试服务，不是平台内置工具，
-  也不是 8080 工程的替身。
+  这是「用户只能查自己的数据」的技术保证，不依赖模型自觉，也不依赖提示词约束。
+- 单工具超时以「工具失败结果」回喂模型，不中断整轮；工具返回业务错误同样回喂可理解的失败描述。
+- AgentScope 2.0.4 已含 `io.modelcontextprotocol.sdk:mcp:0.17.2`，优先用其客户端能力，不自己拼协议帧。
+- R1 本机验证用 `http://127.0.0.1:8081/mcp`（`get_order`/`get_ticket`/`sum_amounts`，读本机
+  `order-service` 库）。它是独立测试服务，不是 8080 工程的替身。
+- **多租户独立工具端点属 R2**（`tenant_tool` 表）：R1 全局一个工具端点配置，
+  但身份注入从第一天就做对——它决定数据范围，错了是安全漏洞不是功能缺失。
 
 ### 4.5 守卫
 
@@ -301,64 +295,6 @@ ticket 放 query）。**本项在实现阶段按后端鉴权方案二选一确�
 **登录页与鉴权的边界**：登录页本身是公开资源（`/login` 免鉴权），
 其余页面与全部 `/api/**` 需凭证。未登录访问 `/` 直接跳 `/login`，不渲染业务数据。
 
-### 4.10 开放 API 接入（open-api）
-
-**这是本平台的主要接入面。** 接入方 App 的业务后端持应用凭证调用，终端用户在 App 里提问。
-R1 只支持「接入方后端调用」，且只做**最简鉴权**——接入治理能力（签名防重放、密钥轮换、
-API 版本、webhook 回调、App 直连 token 换发）全部后期按需增强，不进 R1。
-
-**为什么身份模型必须在 R1 定对**：接入方 App 的终端用户不可能来平台注册账号，身份在接入方体系里。
-若 R1 按「所有人都是平台账号」实现，App 一接入就要推翻身份模型，而 `turn.user_id`、
-`long_term_memory`、`channel_identity` 全挂在它上面——这是最难改的部分。
-所以 R1 保留三元组身份，但鉴权手段从简。
-
-**凭证**：
-
-```
-appKey        公开标识，随请求传递
-appSecret     仅接入方后端持有，平台侧加密存储（密钥来自环境变量，缺失即启动失败）
-```
-
-请求头：`X-App-Key` / `X-App-Secret` / `X-External-User-Id` / `Idempotency-Key`。
-
-| 校验项 | 规则 | 失败响应 |
-|---|---|---|
-| 应用存在且启用 | `tenant_app.status = ENABLED` | 403 |
-| 凭证一致 | 常量时间比较，防时序侧信道 | 401 |
-
-`appSecret` 在日志、诊断、异常消息中一律不出现，只出现 `appKey`。
-**后期增强路径**（不在 R1）：改为 HMAC-SHA256 签名 + 时间戳 + nonce 防重放 → 密钥轮换窗口
-→ App 直连的 user-token 换发。
-
-**外部用户身份映射**：
-
-```
-(tenant_id, app_id, external_user_id) → channel_identity.user_id
-```
-
-首次调用自动建立映射并创建内部用户，后续复用。**平台不校验 `external_user_id` 的真实性**
-（信任边界在接入方：它是自己的用户体系），但严格保证不同租户、不同应用的同名外部用户互相隔离。
-请求体中任何内部身份字段（`userId` / `tenantId`）一律忽略——身份只由凭证校验结果 +
-`X-External-User-Id` 决定。
-
-**幂等**：`Idempotency-Key` 请求头，作用域为 `(tenant_id, app_id)`，不同应用相同键互不命中。
-- 相同键 + 相同请求体 → 返回原 `turnId`，不重复执行模型调用
-- 相同键 + 不同请求体 → 409 冲突，不覆盖原轮次
-- Redis 存 `key → turnId`，TTL 24h
-
-**配额限流**：应用级令牌桶（Redis，多实例共享），超限返回 429 + `Retry-After`。
-单应用打满配额不得影响其他应用与租户——多租户 SaaS 的基本要求。
-**双实例下配额按应用维度全局累计**，不出现「每个实例各算一份」导致实际配额翻倍。
-
-**返回方式**：R1 只提供事件流订阅（`POST /api/v1/turns` 拿 `turnId` →
-`GET /api/v1/turns/{turnId}/events` 订阅）。接入方需要一次性结果时，自行订阅至终态或按
-`turnId` 查询轮次状态。同步返回模式（服务端等待终态）后期按需补充——
-它是接入便利性包装，不是 Agent 核心能力。
-
-**网关层强制隔离**：网关完成凭证校验与身份解析后，把 `{tenantId, appId, userId, externalUserId}`
-注入请求上下文；业务代码只从上下文对象取身份，**不得从请求体或请求头直接读身份字段**
-（由 ArchUnit 门禁校验）。上下文在请求结束时必须清理，防止线程池复用串租户。
-
 ## 5. 多实例语义与故障降级
 
 | 状态 | 存放 | 多实例保障 |
@@ -454,9 +390,9 @@ appSecret     仅接入方后端持有，平台侧加密存储（密钥来自环
 | 12 | **既有 Kafka 广播地址为 `127.0.0.1:9092`**（`KAFKA_ADVERTISED_LISTENERS`） | 容器内 `127.0.0.1` 不是宿主机，容器化运行无法完成元数据握手 | 不擅自改既有 Kafka 配置。R1 多实例 E2E 用宿主机双进程（7070/7071）验证；容器化消费 Kafka 需为其增加容器可达的广播监听器，属独立事项 |
 | 13 | **Maven 全局 settings 把 `*` 镜像到不可达的公司 nexus** | 联网构建失败；离线构建时本地已缓存依赖被判 `present, but unavailable`（来源 id 不匹配） | 提供可选项目级 `tools/maven-settings.xml`（id=central 指向中央仓库），`mvn -s tools/maven-settings.xml` 兜底；不改全局配置，nexus 恢复后仍走公司治理 |
 | 14 | 技术选型不得因「客服场景」降级 | 用场景当借口会选到简化实现，达不到工业级能力要求 | 见 CONSTITUTION §1.0：场景只是载体，选型以工业级主流成熟方案为唯一判据（如熔断重试用 Resilience4j 而非手写、追踪按 OTel 语义约定、架构约定用 ArchUnit 门禁） |
-| 15 | **产品形态判断错误**：初版把平台当「带网页的客服系统」，身份模型假设所有提问者都是平台账号、工具硬编码 8081 | App 接入时身份模型要推翻，`turn.user_id` / `long_term_memory` / `channel_identity` 全部受影响 | 已改为三元组身份（租户 + 应用 + 外部用户）与租户级工具配置（§4.4 / §4.10）。**身份与数据模型按商用形态设计，鉴权手段从简** |
-| 16 | **R1 范围过宽会冲掉学习重心**：接入治理（签名、轮换、版本、webhook、审计、计费）与运营功能（转人工、坐席、质检、报表）不是 Agent 技术 | 实现周期拉长，核心链路打磨不足 | R1 只做 Agent 技术栈 + 最小接入面；接入治理与运营功能全部移出，后期按需增强。取舍原则见 `proposal.md` 末尾 |
-| 17 | 企微渠道属渠道适配，与 Agent 技术正交且工作量大（8 Requirement / 27 Scenario） | 占用 R1 大量实现与验证成本 | 待用户确认是否留在 R1；开放 API + 内部验证页已足够验证完整 Agent 链路 |
+| 15 | **产品形态判断错误**：初版把平台当「带网页的客服系统」，身份模型假设所有提问者都是平台账号、工具硬编码 8081 | App 接入时身份模型要推翻，`turn.user_id` / `long_term_memory` / `channel_identity` 全部受影响 | 已改为「租户 + 渠道 + 外部用户」身份映射（`channel_identity`）与配置化工具端点（§4.4）。**身份与数据模型按商用形态设计，传递与鉴权手段从简** |
+| 16 | **R1 范围过宽会冲掉学习重心**：接入治理（应用凭证、签名、轮换、版本、webhook、配额、审计、计费）与运营功能（转人工、坐席、质检、报表）不是 Agent 技术 | 实现周期拉长，核心链路打磨不足 | R1 只做 Agent 技术栈 + 最简身份传递；接入治理与运营功能全部移出，后期按需增强。取舍原则见 `proposal.md` |
+| 17 | 企微渠道属渠道适配，与 Agent 技术正交且工作量大（8 Requirement / 27 Scenario） | 占用 R1 大量实现与验证成本 | 待用户确认是否留在 R1；HTTP 接入 + 内部验证页已足够验证完整 Agent 链路 |
 
 ## 9. 容量与高可用目标
 
