@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 M2 长期记忆技术方案</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">M2 长期记忆（事实源 / ES 向量召回 / 补偿 / 查看界面 / 待拍板项）</a></li>
+<li class="lv2"><a href="#p1-a2">1. 需求与判据</a></li>
+<li class="lv2"><a href="#p1-a3">2. 现状事实（调研核实，非假设）</a></li>
+<li class="lv2"><a href="#p1-a4">3. 架构分层（三层存储职责）</a></li>
+<li class="lv2"><a href="#p1-a5">4. 实施子项（M2-a ~ M2-f）</a></li>
+<li class="lv3"><a href="#p1-a6">M2-a 数据模型与索引 bootstrap</a></li>
+<li class="lv3"><a href="#p1-a7">M2-b 外部依赖客户端 + fail-fast 配置</a></li>
+<li class="lv3"><a href="#p1-a8">M2-c 自研记忆工具 + 禁用 SDK 文件记忆</a></li>
+<li class="lv3"><a href="#p1-a9">M2-d 每轮召回注入中间件（核心）</a></li>
+<li class="lv3"><a href="#p1-a10">M2-e 写路径补偿任务（多实例）</a></li>
+<li class="lv3"><a href="#p1-a11">M2-f 记忆查看界面 + 只读查询 API（本轮新增需求）</a></li>
+<li class="lv2"><a href="#p1-a12">5. 多实例语义（强制）</a></li>
+<li class="lv2"><a href="#p1-a13">6. 降级与失败语义</a></li>
+<li class="lv2"><a href="#p1-a14">7. E2E 自测矩阵（M2 实现后执行，M4 出报告）</a></li>
+<li class="lv2"><a href="#p1-a15">8. 待用户拍板的决策点</a></li>
+<li class="lv2"><a href="#p1-a16">9. 改动清单（批准后才动）</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R1 M2 长期记忆技术方案</h1>
+<p class="doc-meta">MySQL 事实源 · ES 语义向量召回 · 写入补偿 · 查看界面 · 待拍板项</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">M2 长期记忆（事实源 / ES 向量召回 / 补偿 / 查看界面 / 待拍板项）</div><div class="part-src">design-m2-long-term-memory.md</div></div>
+<h1 id="p1-a1">Design: M2 长期记忆（技术实现方案，待用户确认）</h1>
+<blockquote>
+<p>状态：<strong>待确认（2026-12-06 23:46）</strong>。流程：需求 → 方案 → 确认 → 开发 → E2E 自测 → 自测报告。</p>
+<p>本轮只出方案，<strong>未写任何实现代码</strong>。</p>
+<p>上游依据：<code>design-context-memory.md</code>（D1~D4 已拍板）、<code>design-4.2-guard.md</code>（M1 守卫已完成）。</p>
+<p>新增需求（2026-12-06 23:44 用户提出）：<strong>界面增加查看长期记忆内容的功能</strong>，点击可见记忆内容，</p>
+<p>让人直观感受长期记忆能力。本方案把它作为 M2-f 纳入，并指出它必须在 M2 内一起设计的数据链路。</p>
+<p>全局硬约束（用户规则）：商用级/工业级/主流成熟为唯一判据，不因量级降级；多实例（K8s 多 Pod）</p>
+<p>为前提，跨请求状态一律共享存储，定时/扫描任务加分布式锁；关键外部依赖缺失即启动失败（fail-fast），</p>
+<p>禁止静默降级成「无工具/无记忆还能跑」。</p>
+</blockquote>
+<h2 id="p1-a2">1. 需求与判据</h2>
+<table>
+<thead>
+<tr><th>编号</th><th>需求</th><th>判据（验收场景）</th></tr>
+</thead>
+<tbody>
+<tr><td>4.3</td><td>长期记忆召回与注入</td><td>跨会话召回同一用户稳定偏好；<strong>语义跨字面命中</strong>；<strong>过期与停用记忆不被注入</strong></td></tr>
+<tr><td>4.3+</td><td>记忆可观测（新增）</td><td>界面有入口，点击可见该用户长期记忆列表与内容；能看出本轮召回命中了哪条</td></tr>
+<tr><td>写入</td><td>记忆写入与向量化</td><td>memory_save 写入 MySQL 事实源 → embed → ES upsert；失败留 PENDING，补偿重试</td></tr>
+<tr><td>降级</td><td>记忆子系统故障</td><td>embed/ES 故障时本轮不注入但<strong>主对话照常完成</strong>，告警不静默；ES 恢复后补齐</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a3">2. 现状事实（调研核实，非假设）</h2>
+<table>
+<thead>
+<tr><th>项</th><th>事实</th><th>证据</th></tr>
+</thead>
+<tbody>
+<tr><td>表结构</td><td><code>long_term_memory</code> 现有 9 列，<strong>缺</strong> <code>embedding_status</code> / <code>embedding_model</code> / <code>source_turn_id</code>；<code>session_summary</code> 有 <code>uk(session_id)</code></td><td><code>SHOW COLUMNS</code> + <code>V1__init.sql:140</code></td></tr>
+<tr><td>表数据</td><td><code>long_term_memory</code> <strong>0 行</strong>（至今无一条真实记忆）</td><td><code>SELECT COUNT(*)</code></td></tr>
+<tr><td>ES</td><td>本机 docker <code>es8-wanshifu</code> 8.17.4，<code>127.0.0.1:9200</code> 可用；<strong>无</strong> <code>aics-*</code> 索引</td><td><code>curl _cat/indices</code></td></tr>
+<tr><td>Embedding</td><td>主网关（走 127.0.0.1:7890 代理）<code>text-embedding-3-small</code> 1536 维<strong>实测调通</strong>；小模型网关无 embedding 通道</td><td>上游 D4 实测记录</td></tr>
+<tr><td>pom 依赖</td><td><strong>无</strong> ES 客户端、无 embedding SDK；有 WebClient（webflux）、MyBatis-Plus、Flyway、Redis、Kafka</td><td><code>pom.xml</code></td></tr>
+<tr><td>配置</td><td>无 ES/embedding 配置段；MCP 仅配置 fail-fast 校验，<strong>代码未实际装配 Toolkit/MCP 客户端</strong></td><td><code>application.yml</code> + 全量 grep</td></tr>
+<tr><td>SDK 工具注册</td><td><code>Toolkit.registerTool(Object)</code> + <code>@Tool</code> 注解；工具方法可声明 <code>RuntimeContext</code> 参数<strong>自动注入</strong>，从中取 userId/sessionId</td><td>SDK <code>Toolkit.java:159</code>、<code>ToolMethodInvoker.java:134</code></td></tr>
+<tr><td>SDK 禁用开关</td><td><code>disableMemoryTools()</code> / <code>disableMemoryHooks()</code> 存在；<strong>filesystem 与之独立</strong>，删记忆工具不影响 workspace 文件通道</td><td>SDK <code>HarnessAgent.java:2232/2243</code></td></tr>
+<tr><td>注入接入点</td><td>自定义 middleware 的 <code>onReasoning</code> 可重建 messages 传给下游；SDK 自带 <code>TaskReminderMiddleware</code> 即此范式（注入 synthetic USER 消息，metadata <code>METADATA_SYNTHETIC=true</code>）</td><td>SDK <code>TaskReminderMiddleware.java:74-99</code>、<code>MiddlewareBase.java:101</code></td></tr>
+<tr><td>请求上下文</td><td><code>streamPrimary</code> 把 <code>userId=tenantId:userId</code>（复合键）、<code>sessionId</code> 放进 <code>RuntimeContext</code>；中间件用 <code>rc.getUserId()</code> / <code>getSessionId()</code> 即可拿到隔离键</td><td><code>HarnessAgentRuntime.java:234-248</code></td></tr>
+</tbody>
+</table>
+<p><strong>两个必须如实交代的事实</strong>：</p>
+<ol><li>当前工程 MCP 工具装配尚未落地（只有配置校验）。M2 注册的记忆工具是<strong>本工程基础设施工具</strong>， 与未来 MCP 业务工具共存于同一 Toolkit、不共享工具名命名空间，不与「工具名事实源是 MCP tools/list」的约定冲突。</li><li><code>filesystem(RemoteFilesystemSpec)</code> <strong>M2 后仍保留</strong>——它承载 AGENTS.md / skills / 压缩归档， 与长期记忆是两条通道。禁用的是 SDK 的<strong>文件式记忆工具</strong>，不是 filesystem 本身。</li></ol>
+<h2 id="p1-a4">3. 架构分层（三层存储职责）</h2>
+<table>
+<thead>
+<tr><th>层</th><th>存储</th><th>职责</th><th>是否事实源</th></tr>
+</thead>
+<tbody>
+<tr><td>事实源</td><td>MySQL <code>long_term_memory</code></td><td>结构化条目：tenant/user/content/status/expires_at/source、embedding 状态；PII 在写入前硬过滤</td><td>✅ 唯一事实源</td></tr>
+<tr><td>向量索引</td><td>ES <code>aics-ltm-v1</code></td><td>dense_vector(1536) + kNN topK；带 tenant/user/status/expires_at 过滤字段</td><td>派生索引，可全量重建</td></tr>
+<tr><td>工作记忆</td><td>Redis <code>agent_state</code></td><td>会话上下文（M1 已完成）</td><td>会话级</td></tr>
+</tbody>
+</table>
+<p>写路径（两个来源：M2 的 memory_save 工具 + M3 的蒸馏产物）： <code>PII/订单号/金额正则硬过滤（命中即拒写+告警）→ MySQL INSERT(embedding_status=PENDING) → 异步 embed → ES upsert(_id=memory_id 幂等) → 置 DONE</code>。</p>
+<p>读路径（每轮）：<code>用户消息 → embed（同一 embedding 端点，保证向量空间一致） → ES kNN topK=5 + filter[tenant,user,status=ACTIVE,expires_at 未过期] → 注入</code>。</p>
+<h2 id="p1-a5">4. 实施子项（M2-a ~ M2-f）</h2>
+<h3 id="p1-a6">M2-a 数据模型与索引 bootstrap</h3>
+<ul><li><strong>Flyway V2 迁移</strong>：<code>long_term_memory</code> 补 <code>embedding_status VARCHAR(16) DEFAULT 'PENDING'</code>、 <code>embedding_model VARCHAR(64)</code>、<code>source_turn_id BIGINT NULL</code>；加 <code>idx_embedding_status(embedding_status)</code> 供补偿扫描走索引。</li><li><strong>ES 索引幂等 bootstrap</strong>（代码侧，非 Flyway）：<code>aics-ltm-v1</code>，mapping 含 <code>memory_id(keyword) / tenant_id(long) / user_id(keyword) / content(text) / status(keyword) / expires_at(date) / embedding_model(keyword) / embedding(dense_vector, dims=1536, index=true, similarity=cosine)</code>。 别名 <code>aics-ltm-write</code> / <code>aics-ltm-read</code> 预留，换模型时按 alias 原子切换全量重建。</li><li><strong>启动探活</strong>：ping ES + 探 embedding 端点，任一不可达即启动失败（fail-fast），不静默降级。</li></ul>
+<h3 id="p1-a7">M2-b 外部依赖客户端 + fail-fast 配置</h3>
+<ul><li><strong>ES 客户端</strong>：官方 <code>elasticsearch-java</code> 8.17.x（<code>co.elastic.clients</code>），直接用原生 kNN 查询， 不经 Spring Data ES 封装层。</li><li><strong>Embedding 客户端</strong>：复用 WebClient 调 OpenAI 兼容 <code>/v1/embeddings</code>（<code>text-embedding-3-small</code>）， 不引新 SDK；走与模型一致的代理配置。</li><li><strong>新增配置</strong>（<code>AiCsProperties</code> + <code>application.yml</code>，全部 fail-fast）： <code>AICS_ES_BASE_URL</code>、<code>AICS_EMBEDDING_BASE_URL</code>、<code>AICS_EMBEDDING_API_KEY</code>、 <code>AICS_EMBEDDING_MODEL</code>、<code>AICS_EMBEDDING_DIMS=1536</code>、<code>AICS_MEMORY_TOP_K=5</code>。</li><li><strong>边界</strong>：ES/embedding 配置缺失 → 启动失败；<strong>运行时</strong>调用失败 → 降级（见 §6），两者语义不同，不混淆。</li></ul>
+<h3 id="p1-a8">M2-c 自研记忆工具 + 禁用 SDK 文件记忆</h3>
+<ul><li><code>HarnessAgent.builder()</code> 加 <code>.disableMemoryTools().disableMemoryHooks()</code>：关闭 SDK 文件式记忆的 工具与 MEMORY.md 注入；<strong>保留</strong> <code>.filesystem(...)</code>（workspace 通道）。</li><li>平台自研工具（<code>@Tool</code>，注册进 Toolkit）：</li><ul><li><code>memory_save(content, kind)</code>：写 <code>long_term_memory</code>（status=ACTIVE，source=MANUAL）→ 触发 M2-e 写路径； 方法参数声明 <code>RuntimeContext ctx</code>，从 <code>ctx.getUserId()</code>（即 <code>tenantId:userId</code>）拆出租户与用户， <strong>强制按调用者身份写入</strong>，不让模型自己传 userId（防越权）。</li><li><code>memory_search(query)</code>：走 M2-d 同一路 kNN 召回，返回命中条目供模型参考（与自动注入互补）。</li></ul><li>系统提示词补充记忆工具使用约定（何时该记、何时不该记、PII 禁写）。</li></ul>
+<h3 id="p1-a9">M2-d 每轮召回注入中间件（核心）</h3>
+<ul><li>新增 <code>MemoryRecallMiddleware</code>（<code>HarnessRuntimeMiddleware</code>，order 需与 <code>GuardedCompactionMiddleware</code> 协同， 在推理前、压缩守卫之后注入）：</li><ol><li>从 <code>ctx.getUserId()</code> / <code>getSessionId()</code> 取隔离键；</li><li>取 <code>input.messages()</code> 中最后一条 USER 消息文本 → embed → ES kNN topK；</li><li>命中条目拼成 <code>&lt;long_term_memory&gt;</code> 段，仿 <code>TaskReminderMiddleware</code> 造一条 synthetic USER 消息 （<code>name="system"</code>、metadata <code>METADATA_SYNTHETIC=true</code>）追加进 messages → <code>next.apply(new ReasoningInput(rebuilt, input.tools(), input.options()))</code>。</li></ol><li><strong>注入走每轮动态 middleware，不改构造期固定的 sysPrompt</strong>——这是"每轮按当前问题召回"的前提。</li><li><strong>缓存决策</strong>：跟随 Mem0/Zep 主流，每轮 embed+search，<strong>不做注入缓存</strong>（注入随查询文本变化， 缓存按 query 哈希短 TTL 仅在实测 P95 明显后加，属独立后续项）。</li></ul>
+<h3 id="p1-a10">M2-e 写路径补偿任务（多实例）</h3>
+<ul><li>后台补偿：定时扫描 <code>embedding_status=PENDING/FAILED</code> 的行 → 重新 embed → ES upsert → 置 DONE。</li><li><strong>分布式锁</strong>：Redis <code>SET NX PX</code> + 持锁续期（复用工程现有 JedisPooled），多 Pod 只有一个实例执行扫描； 失败重试 3 次递增间隔，超限保持 FAILED + 告警，等下个窗口重试。</li><li><strong>ES 挂时</strong>：MySQL 已存（事实源不丢），行留 PENDING，ES 恢复后补偿补齐——记忆不丢，召回延迟生效。</li><li><strong>换模型</strong>：<code>embedding_model</code> 版本不一致的行纳入重建队列，走 alias 切换。</li></ul>
+<h3 id="p1-a11">M2-f 记忆查看界面 + 只读查询 API（本轮新增需求）</h3>
+<ul><li><strong>后端</strong>：新增只读 <code>GET /api/memory?tenantId&amp;userId</code>（分页用 PageHelper，遵循宪法 §7）： 从 MySQL 事实源查 <code>long_term_memory</code>，返回 <code>id / content / source / status / expires_at / created_at / embedding_status / embedding_model</code>。<strong>按登录态 <code>TenantContext</code> 强制过滤 tenant+user</strong>， 不接受前端传入的越权参数；只读，不在 M2 提供删除（合规删除列后续项）。</li><li><strong>"本轮召回命中"标记的数据链路（必须在 M2-d 内一起设计，事后补要回头改注入链路）</strong>： M2-d 每轮把命中条目的 <code>memory_id</code> 列表通过 <code>RuntimeContext.builder().put("recalledIds", ids)</code> 带出， <code>streamPrimary</code> 收敛terminal 时写入 <code>turn</code> 表新增列 <code>recalled_memory_ids</code>（V2 迁移加列）， 查询 API 用 <code>LEFT JOIN</code> 标出每条记忆是否在本轮命中。</li><li><strong>前端</strong>（单文件 <code>src/main/resources/static/index.html</code>，原生 JS）：对话页顶部加 「长期记忆 N」入口 → 点击展开侧面板：列表展示内容/来源/生效状态/本轮命中标记/时间， 点单条展开详情（完整内容、来源轮次、创建时间、过期/停用、向量化状态）。 配色/交互沿用现有页面风格，不引前端框架。</li></ul>
+<h2 id="p1-a12">5. 多实例语义（强制）</h2>
+<table>
+<thead>
+<tr><th>状态</th><th>载体</th><th>多 Pod 行为</th></tr>
+</thead>
+<tbody>
+<tr><td>长期记忆条目</td><td>MySQL</td><td>共享事实源，天然一致</td></tr>
+<tr><td>向量索引</td><td>ES</td><td>共享，<code>_id=memory_id</code> upsert 幂等</td></tr>
+<tr><td>本轮召回命中</td><td>turn 表新列</td><td>随轮次落库，跨实例可读</td></tr>
+<tr><td>补偿扫描锁</td><td>Redis <code>SET NX PX</code></td><td>多 Pod 单执行，续期防死锁</td></tr>
+<tr><td>注入中间件</td><td>无状态（每轮从 ctx 取键）</td><td>无进程内存，实例可水平扩</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a13">6. 降级与失败语义</h2>
+<ul><li><strong>启动期</strong>：ES/embedding 配置缺失或探活失败 → 启动失败（fail-fast），不静默变「无记忆模式」。</li><li><strong>运行期 embed/ES 查询失败</strong>：M2-d 捕获异常 → 本轮不注入记忆、对话照常完成 → WARN + 告警指标 （记忆是增强不是阻断）。</li><li><strong>写路径失败</strong>：MySQL 事实源已存优先，PENDING 留给补偿；绝不因 ES 失败回滚事实源。</li><li><strong>PII 命中</strong>：拒写并告警，不进 MySQL 也不进 ES。</li></ul>
+<h2 id="p1-a14">7. E2E 自测矩阵（M2 实现后执行，M4 出报告）</h2>
+<table>
+<thead>
+<tr><th>判据</th><th>方法</th><th>多实例</th></tr>
+</thead>
+<tbody>
+<tr><td>跨会话召回（同字面）</td><td>会话 A 存偏好 → 新会话 B 直接问</td><td>7070 存 → 7071 召回（MySQL+ES 共享）</td></tr>
+<tr><td><strong>语义跨字面命中</strong></td><td>存「最喜欢藏青色」→ 问「上次说喜欢那种深蓝色调？」→ 命中</td><td>双实例</td></tr>
+<tr><td>语义排序</td><td>多条记忆下相关条目排前</td><td>—</td></tr>
+<tr><td>过期/停用不注入</td><td>构造过期/停用数据 → 断言不进注入段</td><td>双实例</td></tr>
+<tr><td>写路径补偿</td><td>停 ES → memory_save → MySQL 有行(PENDING)、召回暂无 → ES 恢复 → 补偿补齐 → 召回生效</td><td>双实例</td></tr>
+<tr><td>故障降级</td><td>embed/ES 失败 → 本轮无注入但对话 SUCCEEDED + WARN</td><td>—</td></tr>
+<tr><td><strong>记忆查看界面</strong></td><td>浏览器打开入口 → 列表/详情/本轮命中标记正确；越权参数被拒</td><td>双实例查同一用户一致</td></tr>
+<tr><td>PII 拒写</td><td>memory_save 含订单号/手机号 → 拒写告警</td><td>—</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a15">8. 待用户拍板的决策点</h2>
+<table>
+<thead>
+<tr><th>#</th><th>决策</th><th>方案推荐</th><th>影响</th></tr>
+</thead>
+<tbody>
+<tr><td>D-M2-1</td><td>SDK 文件记忆</td><td><code>disableMemoryTools()+disableMemoryHooks()</code>，<strong>保留 filesystem</strong></td><td>长期记忆单一走平台表，避免双轨矛盾；workspace 文件通道不受影响</td></tr>
+<tr><td>D-M2-2</td><td>注入方式</td><td>每轮动态 middleware synthetic 消息（§4 M2-d），<strong>不改构造期 sysPrompt</strong></td><td>才能按当前问题召回；改 sysPrompt 无法每轮变化</td></tr>
+<tr><td>D-M2-3</td><td>本轮命中标记</td><td>做，<code>RuntimeContext.put</code> → <code>turn.recalled_memory_ids</code> → 查询 API JOIN 标注</td><td>界面价值核心；不做则界面只能列记忆、看不出"这一答用了哪条"</td></tr>
+<tr><td>D-M2-4</td><td>Embedding 端点</td><td>独立配置，指向主网关 embedding 通道（实测可用），走同一代理</td><td>向量空间一致；小模型网关无此通道不可用</td></tr>
+<tr><td>D-M2-5</td><td>查看界面能力范围</td><td><strong>只读 + 详情 + 命中标记</strong>；删除/编辑列后续</td><td>用户提的是"查看"；合规删除需单独设计审计，不夹带进 M2</td></tr>
+<tr><td>D-M2-6</td><td>M2 边界</td><td>只做写入/召回/补偿/界面；<strong>蒸馏（M3）不在本轮</strong></td><td>M2 阶段记忆靠 memory_save 工具由模型主动写入；自动蒸馏是 M3</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a16">9. 改动清单（批准后才动）</h2>
+<ul><li>新增：<code>V2__memory_embedding.sql</code>；<code>EmbeddingClient</code> / <code>EsLtmStore</code> / <code>MemoryRecallMiddleware</code> / <code>MemoryTools</code> / <code>MemoryCompensationJob</code> / <code>MemoryQueryController</code>；对应单测。</li><li>修改：<code>pom.xml</code>（ES 客户端）、<code>application.yml</code> + <code>AiCsProperties</code>（配置）、<code>HarnessAgentRuntime</code> （禁 SDK 记忆 + 注册工具 + 注册召回中间件 + context put）、<code>index.html</code>（查看面板）、 <code>design.md</code> 4.6（M2 状态）。</li><li>不碰：SDK jar、M1 压缩守卫语义、8083 知识库服务。</li></ul>
+</section>
+
+<div class="footer">
+生成时间：2026-12-06 23:48:57 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

@@ -91,6 +91,11 @@ COMPACTION_GUARD_PARTS = [
     ("test-report-4.2.md", "4.2 自测报告（真实 E2E 证据 / 单测 / 未验证边界）"),
 ]
 
+# M2 长期记忆：技术方案（待用户确认）
+M2_MEMORY_PARTS = [
+    ("design-m2-long-term-memory.md", "M2 长期记忆（事实源 / ES 向量召回 / 补偿 / 查看界面 / 待拍板项）"),
+]
+
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
 # 这样讲解内容不污染 spec.md 的契约结构，避免「四不像」。
 OVERVIEW_PARTS = [
@@ -670,6 +675,10 @@ def main():
          "R1 §4.2 压缩收益守卫技术方案",
          "对 D1 的修正 · SDK 接入点 · 三道守卫 · 多实例熔断 · E2E 矩阵",
          COMPACTION_GUARD_PARTS),
+        ("R1-M2长期记忆方案.html",
+         "R1 M2 长期记忆技术方案",
+         "MySQL 事实源 · ES 语义向量召回 · 写入补偿 · 查看界面 · 待拍板项",
+         M2_MEMORY_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",
