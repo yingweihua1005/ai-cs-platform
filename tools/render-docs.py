@@ -614,7 +614,10 @@ def resolve_part(rel_path):
     if rel_path.startswith("root:"):
         return os.path.join(REPO_ROOT, rel_path[len("root:"):]), rel_path[len("root:"):]
     if rel_path.startswith("r3:"):
-        base = os.path.join(REPO_ROOT, "openspec", "changes", "r3-multi-agent-orchestration")
+        # R3 已归档（openspec archive）：change 目录移入 changes/archive/<date>-<name>/。
+        # 优先解析归档路径；若未来 R1 也归档，按同规则加 r1: 前缀即可。
+        base = os.path.join(REPO_ROOT, "openspec", "changes",
+                           "archive", "2026-12-07-r3-multi-agent-orchestration")
         return os.path.join(base, rel_path[len("r3:"):]), rel_path[len("r3:"):]
     return os.path.join(CHANGE_DIR, rel_path), rel_path
 
