@@ -131,6 +131,19 @@ INTENT_RESEARCH_PARTS = [
     ("research-intent-recognition.md", "意图识别行业调研（五平台机制拆解 / 通用构件 / 路线对比 / 本工程映射）"),
 ]
 
+# R3 意图路由与多智能体编排：需求（proposal + specs）与技术方案（design + tasks）。
+# 提案阶段工件：状态待确认，确认后才进入实现；实现报告实现期再追加本节。
+R3_MULTI_AGENT_REQUIREMENT_PARTS = [
+    ("r3:proposal.md", "提案（Why / What Changes / 完成定义 / 真实依赖 / 非功能需求）"),
+    ("r3:specs/intent-routing/spec.md", "意图路由规格（多标签识别 / 槽位回写 / 补判 / 寒暄安全线 / 双路抽取 / 落库 / 开关）"),
+    ("r3:specs/agent-orchestration/spec.md", "编排规格（领域白名单 / 无派活权 / 并行编排 / 分支超时降级 / 槽位门 / 流式 / 落库 / 多实例）"),
+]
+
+R3_MULTI_AGENT_DESIGN_PARTS = [
+    ("r3:design.md", "技术方案（总体形态 / 领域划分 / 槽位 6 项机制 / 降级矩阵 / 多实例语义 / 对比表 / 配置清单）"),
+    ("r3:tasks.md", "任务清单（7 组 33 条 · 每条判据可机械验证 · 横切门禁每组重跑）"),
+]
+
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
 # 这样讲解内容不污染 spec.md 的契约结构，避免「四不像」。
 OVERVIEW_PARTS = [
@@ -593,10 +606,15 @@ def resolve_part(rel_path):
     """把 parts 里的相对路径解析成绝对路径。
 
     默认相对 change 目录（openspec/changes/r1-core-agent-loop/）；
-    以 "root:" 开头的相对仓库根（用于 CONSTITUTION.md 这类不在 change 内的工件）。
+    以 "root:" 开头的相对仓库根（用于 CONSTITUTION.md 这类不在 change 内的工件）；
+    以 "r3:" 开头的相对 r3-multi-agent-orchestration change 目录（R3 工件专用前缀，
+    避免把两份变更混在同一基准目录下）。
     """
     if rel_path.startswith("root:"):
         return os.path.join(REPO_ROOT, rel_path[len("root:"):]), rel_path[len("root:"):]
+    if rel_path.startswith("r3:"):
+        base = os.path.join(REPO_ROOT, "openspec", "changes", "r3-multi-agent-orchestration")
+        return os.path.join(base, rel_path[len("r3:"):]), rel_path[len("r3:"):]
     return os.path.join(CHANGE_DIR, rel_path), rel_path
 
 
@@ -734,6 +752,10 @@ def main():
          "意图识别行业调研（主流商用 Agent 平台方案）",
          "Coze / Dify / Copilot Studio / Agentforce / Lex·Dialogflow 机制拆解 · 通用构件 · 路线对比 · 本工程映射",
          INTENT_RESEARCH_PARTS),
+        ("R3-意图路由与多智能体方案.html",
+         "R3 意图路由与多智能体编排（提案阶段 · 待确认）",
+         "确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义",
+         R3_MULTI_AGENT_REQUIREMENT_PARTS + R3_MULTI_AGENT_DESIGN_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",

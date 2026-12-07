@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R3 意图路由与多智能体编排（提案阶段 · 待确认）</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">提案（Why / What Changes / 完成定义 / 真实依赖 / 非功能需求）</a></li>
+<li class="lv2"><a href="#p1-a2">Why</a></li>
+<li class="lv2"><a href="#p1-a3">What Changes</a></li>
+<li class="lv2"><a href="#p1-a4">Capabilities</a></li>
+<li class="lv3"><a href="#p1-a5">New Capabilities</a></li>
+<li class="lv2"><a href="#p1-a6">完成定义</a></li>
+<li class="lv2"><a href="#p1-a7">真实依赖</a></li>
+<li class="lv2"><a href="#p1-a8">非功能需求</a></li>
+<li><a href="#part2">意图路由规格（多标签识别 / 槽位回写 / 补判 / 寒暄安全线 / 双路抽取 / 落库 / 开关）</a></li>
+<li class="lv2"><a href="#p2-a2">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p2-a3">Requirement: 多标签意图识别</a></li>
+<li class="lv4"><a href="#p2-a4">Scenario: 单意图问题命中规则</a></li>
+<li class="lv4"><a href="#p2-a5">Scenario: 混合意图多标签</a></li>
+<li class="lv4"><a href="#p2-a6">Scenario: 零命中归 GENERAL</a></li>
+<li class="lv3"><a href="#p2-a7">Requirement: 规则优先与小模型补判的两层结构</a></li>
+<li class="lv4"><a href="#p2-a8">Scenario: 指代句触发上下文补判</a></li>
+<li class="lv4"><a href="#p2-a9">Scenario: 补判超时退让</a></li>
+<li class="lv3"><a href="#p2-a10">Requirement: 订单号槽位解析与回写</a></li>
+<li class="lv4"><a href="#p2-a11">Scenario: 当前句订单号直接命中</a></li>
+<li class="lv4"><a href="#p2-a12">Scenario: 上下文订单号回写</a></li>
+<li class="lv3"><a href="#p2-a13">Requirement: 槽位状态参与意图决策</a></li>
+<li class="lv4"><a href="#p2-a14">Scenario: 短句加上下文订单号触发补判</a></li>
+<li class="lv3"><a href="#p2-a15">Requirement: 寒暄短路安全线</a></li>
+<li class="lv4"><a href="#p2-a16">Scenario: 无槽位寒暄短路</a></li>
+<li class="lv4"><a href="#p2-a17">Scenario: 有槽位不短路</a></li>
+<li class="lv3"><a href="#p2-a18">Requirement: 双路槽位抽取</a></li>
+<li class="lv4"><a href="#p2-a19">Scenario: 强格式槽位正则权威</a></li>
+<li class="lv4"><a href="#p2-a20">Scenario: 弱格式槽位 LLM 优先</a></li>
+<li class="lv4"><a href="#p2-a21">Scenario: LLM 抽取失败回退</a></li>
+<li class="lv3"><a href="#p2-a22">Requirement: 意图与槽位落库</a></li>
+<li class="lv4"><a href="#p2-a23">Scenario: 识别结果落库可查</a></li>
+<li class="lv3"><a href="#p2-a24">Requirement: 配置化与开关</a></li>
+<li class="lv4"><a href="#p2-a25">Scenario: 总开关关闭回退</a></li>
+<li><a href="#part3">编排规格（领域白名单 / 无派活权 / 并行编排 / 分支超时降级 / 槽位门 / 流式 / 落库 / 多实例）</a></li>
+<li class="lv2"><a href="#p3-a2">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p3-a3">Requirement: 领域 Agent 注册与工具白名单</a></li>
+<li class="lv4"><a href="#p3-a4">Scenario: 白名单隔离生效</a></li>
+<li class="lv4"><a href="#p3-a5">Scenario: 白名单配置错误启动失败</a></li>
+<li class="lv4"><a href="#p3-a6">Scenario: 白名单工具保留身份注入</a></li>
+<li class="lv3"><a href="#p3-a7">Requirement: 模型无派活权</a></li>
+<li class="lv4"><a href="#p3-a8">Scenario: 模型无法派生子任务</a></li>
+<li class="lv3"><a href="#p3-a9">Requirement: 混合意图并行编排</a></li>
+<li class="lv4"><a href="#p3-a10">Scenario: 领域加通用知识并行执行</a></li>
+<li class="lv4"><a href="#p3-a11">Scenario: 单分支失败降级不拖累其他分支</a></li>
+<li class="lv4"><a href="#p3-a12">Scenario: 单标签不进编排器</a></li>
+<li class="lv4"><a href="#p3-a13">Scenario: 分支数超上限截断</a></li>
+<li class="lv3"><a href="#p3-a14">Requirement: 分支独立超时</a></li>
+<li class="lv4"><a href="#p3-a15">Scenario: 分支超时降级</a></li>
+<li class="lv3"><a href="#p3-a16">Requirement: 槽位门按分支拦截</a></li>
+<li class="lv4"><a href="#p3-a17">Scenario: 混合轮缺号只拦订单分支</a></li>
+<li class="lv4"><a href="#p3-a18">Scenario: 单标签缺号前置澄清</a></li>
+<li class="lv3"><a href="#p3-a19">Requirement: 流式语义</a></li>
+<li class="lv4"><a href="#p3-a20">Scenario: 单标签保持流式</a></li>
+<li class="lv4"><a href="#p3-a21">Scenario: 混合轮统一收口</a></li>
+<li class="lv3"><a href="#p3-a22">Requirement: 编排开关与回退</a></li>
+<li class="lv4"><a href="#p3-a23">Scenario: 混合开关关闭退回单 Agent</a></li>
+<li class="lv3"><a href="#p3-a24">Requirement: 落库与诊断</a></li>
+<li class="lv4"><a href="#p3-a25">Scenario: 子任务事件可查</a></li>
+<li class="lv4"><a href="#p3-a26">Scenario: 输出守卫单次执行</a></li>
+<li class="lv3"><a href="#p3-a27">Requirement: 多实例语义</a></li>
+<li class="lv4"><a href="#p3-a28">Scenario: 双实例混合轮正确执行</a></li>
+<li><a href="#part4">技术方案（总体形态 / 领域划分 / 槽位 6 项机制 / 降级矩阵 / 多实例语义 / 对比表 / 配置清单）</a></li>
+<li class="lv2"><a href="#p4-a2">1. 总体形态与决策依据</a></li>
+<li class="lv2"><a href="#p4-a3">2. 领域划分（基于 2026-12-07 16:26 实测 tools/list）</a></li>
+<li class="lv2"><a href="#p4-a4">3. 执行链路（单标签 vs 混合）</a></li>
+<li class="lv2"><a href="#p4-a5">4. 意图与槽位机制明细（6 项，含旧平台证据出处）</a></li>
+<li class="lv3"><a href="#p4-a6">4.1 识别两层结构</a></li>
+<li class="lv3"><a href="#p4-a7">4.2 槽位与意图是同一结果对象的两个维度</a></li>
+<li class="lv3"><a href="#p4-a8">4.3 会话上下文订单号</a></li>
+<li class="lv3"><a href="#p4-a9">4.4 寒暄短路安全线</a></li>
+<li class="lv3"><a href="#p4-a10">4.5 双路槽位抽取</a></li>
+<li class="lv3"><a href="#p4-a11">4.6 槽位门按分支拦截</a></li>
+<li class="lv2"><a href="#p4-a12">5. 领域 Agent 与 Toolkit 构建</a></li>
+<li class="lv2"><a href="#p4-a13">6. 混合编排器</a></li>
+<li class="lv2"><a href="#p4-a14">7. 流式与落库</a></li>
+<li class="lv2"><a href="#p4-a15">8. 失败降级矩阵</a></li>
+<li class="lv2"><a href="#p4-a16">9. 多实例语义</a></li>
+<li class="lv2"><a href="#p4-a17">10. 易混机制对比</a></li>
+<li class="lv2"><a href="#p4-a18">11. 配置清单（AiCsProperties 新增 Agent 嵌套段）</a></li>
+<li class="lv2"><a href="#p4-a19">12. 边界与不做</a></li>
+<li class="lv2"><a href="#p4-a20">13. 预计代码落点（实现阶段以此为准绳）</a></li>
+<li><a href="#part5">任务清单（7 组 33 条 · 每条判据可机械验证 · 横切门禁每组重跑）</a></li>
+<li class="lv2"><a href="#p5-a2">1. 配置与数据层</a></li>
+<li class="lv2"><a href="#p5-a3">2. 意图路由（intent-routing）</a></li>
+<li class="lv2"><a href="#p5-a4">3. 领域 Agent 注册（agent-orchestration 前半）</a></li>
+<li class="lv2"><a href="#p5-a5">4. 路由与单标签链路</a></li>
+<li class="lv2"><a href="#p5-a6">5. 混合并行编排</a></li>
+<li class="lv2"><a href="#p5-a7">6. E2E 与回归</a></li>
+<li class="lv2"><a href="#p5-a8">7. 横切门禁（每组交付前重跑）</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R3 意图路由与多智能体编排（提案阶段 · 待确认）</h1>
+<p class="doc-meta">确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">提案（Why / What Changes / 完成定义 / 真实依赖 / 非功能需求）</div><div class="part-src">proposal.md</div></div>
+<h1 id="p1-a1">Proposal: R3 意图路由与多智能体编排</h1>
+<blockquote>
+<p>状态：<strong>需求文档，待确认</strong>。确认前不进入实现阶段。</p>
+<p>本文件 + <code>specs/</code> 下的增量规格共同构成《需求文档》；<code>design.md</code> + <code>tasks.md</code> 构成《技术实现方案》。</p>
+</blockquote>
+<h2 id="p1-a2">Why</h2>
+<p>R1 交付了单智能体闭环：所有提问进入同一个 Agent，由模型在工具循环里自行决定调什么工具。 这在工具少、问题单一的阶段是正确取舍。但 MCP 工具源已扩到 <strong>9 个工具、3 个业务域</strong> （订单 4、工单 2、城市信息 4），两类真实问题开始出现：</p>
+<ol><li><strong>路由缺失</strong>：订单类、工单类、城市信息类、通用知识类问题混在同一个 system prompt 和 同一份工具清单里，模型要在 9+ 个工具中跨域选择，选错率随工具数上升；每个工具的领域 话术、澄清策略也无法按域定制。</li><li><strong>混合意图无编排</strong>：用户一句话问两件事（"我订单到哪了？顺便问下退货政策"）时， 单 agent loop 串行处理，延迟叠加，且两类诉求在同一个上下文里互相污染；旧商用平台 实测过「领域+通用知识」组合会丢知识诉求（<code>mixed = domainCount &gt; 1</code> 才触发编排）。</li></ol>
+<p>本变更引入<strong>确定性意图路由 + 1 主 Agent + N 领域 Agent + 混合意图并行编排</strong>：派活由代码 决定（可预测、可审计、可测试），工具选择与表达由模型在各领域内自主完成。这是旧商用 平台验证过的形态，也是业界头部客服平台的共识架构（调研结论见 <code>research-intent-recognition.md</code>：Decagon AOP、Sierra 星座、瓴羊分域 Agent 均为 "流程驱动 + 专职 agent 节点"，自由多 agent 协商在生产客服环境几乎不存在）。</p>
+<p><strong>与 R2（RAG）的顺序调整</strong>：原路线图 R2=RAG、R3=编排。本方案把编排提前——理由：意图路由 与领域 Agent 不依赖知识库，而 RAG 的两种接入形态（预注入 vs 检索工具）恰恰需要 意图路由先就位才能按意图决策是否检索。RAG 顺延，GENERAL 知识问答在本阶段由主 Agent 基于上下文回答，system prompt 加"不得编造平台政策与流程"硬约束兜底。</p>
+<h2 id="p1-a3">What Changes</h2>
+<ul><li>新增<strong>意图路由</strong>：每轮在输入守卫之后、进模型之前同步执行；规则多标签分类（零成本零延迟） → 规则零命中且句子依赖上文时小模型上下文补判（超时 2.5s 退让，不阻断主链路）； 识别结果落库（turn 表扩列）。</li><li>新增<strong>槽位机制</strong>（意图与槽位是同一结果对象的两个维度）：</li><ul><li>订单号解析：当前句正则 → 会话上下文兜底 → 回写进意图结果；</li><li>双路抽取：强格式槽位（订单号）正则为权威，弱格式槽位（时间、城市名）LLM 结构化抽取 优先、失败回退正则/关键词；LLM 抽取仅在规则抽取失败且句含槽位信号时触发，非每轮调用；</li><li>槽位状态参与意图决策：上下文订单号是上下文补判的触发信号之一；寒暄短路的 安全线必须含"无关键槽位"条件。</li></ul><li>新增<strong>领域 Agent 注册</strong>：按工具域拆分 Agent，每个领域 Agent = 独立 HarnessAgent （专属 system prompt + 工具白名单子集 + 独立 maxIters）。<strong>工具白名单是真实代码边界</strong>： 注册时按 Agent 角色过滤 tools/list 子集，白名单配置的工具名在 tools/list 中不存在时 启动失败（fail-fast），不做静默降级。</li><li>新增<strong>混合意图并行编排</strong>：多标签轮次由 <code>MixedIntentOrchestrator</code> 虚拟线程并行派发子任务， 每分支独立超时（默认 15s）、独立降级（单分支失败回固定话术，其余分支照常）、按标签顺序 模板拼接汇总（不额外调 LLM 润色）；GENERAL 标签作为并行子任务交给主 Agent， 补齐旧平台"领域+通用知识"组合的缺口。</li><li>新增<strong>流式语义</strong>：单标签轮保持现有 text_delta 流式不变；混合轮子任务期间不推增量、 汇总后统一 final（多股流交错污染前端，旧平台实测结论）。</li><li>新增<strong>诊断与落库</strong>：turn 表扩 intent（多标签逗号分隔）、routed_agent 列；新增 subtask_started / subtask_finished 轮次事件；诊断树加 ROUTE / INTENT_CTX / SUBTASK → TOOL 节点层级；输出守卫只在汇总点执行一次。</li><li>新增<strong>灰度开关</strong>：<code>ai.cs.agent.multi-agent.enabled</code> 总开关（默认 false，关闭时逐字节回退 R1 单 Agent 行为）及混合编排子开关。</li></ul>
+<p><strong>本变更不做</strong>（边界显式列出）：</p>
+<ul><li>不做动态 spawn、Agent 互调、辩论式协同——模型无派活权（<code>disableSubagents</code>）；</li><li>不做 RAG 检索（R2 范围，顺延）；</li><li>领域 Agent 本阶段只挂只读查询工具（tools/list 现有 9 个工具全部带 readOnlyHint， 天然满足）；写操作与 HITL 确认流程留后续阶段；</li><li>不做意图识别模型微调、不做置信度阈值路由（规则+小模型补判的两层结构已满足当前 工具规模；置信度三件套留工具规模扩张后按 R5 金标集数据再评估）。</li></ul>
+<h2 id="p1-a4">Capabilities</h2>
+<h3 id="p1-a5">New Capabilities</h3>
+<ul><li><code>intent-routing</code>: 每轮多标签意图识别（规则 + 小模型上下文补判）、槽位双路抽取与回写、 寒暄短路安全线、识别与槽位结果落库、诊断节点</li><li><code>agent-orchestration</code>: 领域 Agent 注册与工具白名单隔离、混合意图并行编排、分支超时 与降级、汇总与流式语义、总开关回退、多实例语义、可观测</li></ul>
+<h2 id="p1-a6">完成定义</h2>
+<ol><li>单标签三类典型问题（查订单、查工单、问城市信息）各走各的领域 Agent，工具白名单 生效（跨域工具不可见）；</li><li>混合意图轮（"查订单 + 问政策"）并行执行，两分支结果都出现在最终答复中；</li><li>槽位链路成立：上下文订单号回写、缺号按分支澄清、LLM 抽取失败回退正则均有真实证据；</li><li>总开关关闭时 R1 行为逐字节回退（现有 E2E 不变）；</li><li>双实例部署下混合轮并行执行、事件落库、诊断树、幂等全部正确；</li><li><code>openspec validate --all --strict</code> 与文档同步门禁通过。</li></ol>
+<h2 id="p1-a7">真实依赖</h2>
+<ul><li>MCP server <code>http://127.0.0.1:8081/mcp</code>（<code>/Users/yingweihua/Documents/ChatGPT/AI/mcp-test-server</code>， 用时启动）。2026-12-07 16:26 实测 tools/list 共 9 工具： 订单域 <code>get_order</code> / <code>list_orders</code>，工单域 <code>get_ticket</code> / <code>list_tickets</code>， 城市域 <code>find_place</code> / <code>get_weather_forecast</code> / <code>get_terrain_elevation</code> / <code>get_air_quality</code>， 通用计算 <code>sum_amounts</code>。</li><li>现有小模型端点（agnes-2.5-flash）：意图上下文补判与槽位 LLM 抽取复用，不新增外部依赖。</li><li>MySQL（turn 表扩列迁移）、Redis（会话上下文订单号读取）、无新增中间件。</li></ul>
+<h2 id="p1-a8">非功能需求</h2>
+<ul><li><strong>无状态</strong>：编排器状态是请求内的（per-turn 虚拟线程），不承载跨请求全局状态； 会话上下文订单号从 DB/Redis 读取，符合多实例红线。</li><li><strong>高可用/多实例</strong>：总开关、意图结果、领域 Agent 白名单均配置化；双实例 E2E 必测。</li><li><strong>幂等</strong>：混合轮不重复执行子任务（幂等键复用 R1 轮次幂等）；分支结果落库带分支标识。</li><li><strong>降级</strong>：小模型补判超时退让规则结果；LLM 槽位抽取失败回退正则；分支失败只降级自己。</li><li><strong>可观测</strong>：意图、路由、子任务、工具调用全部有诊断节点与轮次事件；指标可抓取。</li><li><strong>安全</strong>：领域 Agent 工具白名单是代码边界；工具身份注入沿用 §6 机制，白名单过滤 不绕过身份包装与追踪包装。</li></ul>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">意图路由规格（多标签识别 / 槽位回写 / 补判 / 寒暄安全线 / 双路抽取 / 落库 / 开关）</div><div class="part-src">specs/intent-routing/spec.md</div></div>
+<h1 id="p2-a1">intent-routing Specification</h1>
+<h2 id="p2-a2">ADDED Requirements</h2>
+<h3 id="p2-a3" class="req">Requirement: 多标签意图识别</h3>
+<p>系统 SHALL 在每轮输入守卫通过之后、进入任何模型或 Agent 执行之前，同步完成多标签意图识别； 识别结果 SHALL 是有序标签列表（零命中时为单个 GENERAL），并作为路由与编排的唯一依据。</p>
+<h4 id="p2-a4" class="scn">Scenario: 单意图问题命中规则</h4>
+<ul><li>WHEN 用户输入"我的订单 ORD-202611-0014 到哪了"</li><li>THEN 识别结果为 <code>["ORDER"]</code> 且不含其他标签</li><li>AND 轮次落库 <code>intent</code> 列值为 <code>ORDER</code></li></ul>
+<h4 id="p2-a5" class="scn">Scenario: 混合意图多标签</h4>
+<ul><li>WHEN 用户输入"我订单到哪了？顺便问下退货政策是什么"</li><li>THEN 识别结果同时包含 <code>ORDER</code> 与 <code>GENERAL</code> 两个标签</li><li>AND 落库 <code>intent</code> 列值为逗号分隔的多标签</li></ul>
+<h4 id="p2-a6" class="scn">Scenario: 零命中归 GENERAL</h4>
+<ul><li>WHEN 用户输入与任何规则关键词不匹配且不依赖上文（如"你好"）</li><li>THEN 识别结果为 <code>["GENERAL"]</code> 且不触发上下文补判</li></ul>
+<h3 id="p2-a7" class="req">Requirement: 规则优先与小模型补判的两层结构</h3>
+<p>意图识别 SHALL 先执行确定性规则分类（关键词有序表）；仅当规则零命中且句子依赖上文时， SHALL 调用小模型做上下文补判；补判 SHALL 只补标签，不推翻规则已命中结果；小模型超时 （默认 2500ms）或失败时 SHALL 退让回规则结果，不阻断主链路。</p>
+<h4 id="p2-a8" class="scn">Scenario: 指代句触发上下文补判</h4>
+<ul><li>GIVEN 上一轮用户询问过订单且提供了订单号</li><li>WHEN 用户输入"它到哪了"</li><li>THEN 规则零命中后触发小模型上下文补判</li><li>AND 补判结果继承上文订单意图（如 <code>["LOGISTICS"]</code>）</li></ul>
+<h4 id="p2-a9" class="scn">Scenario: 补判超时退让</h4>
+<ul><li>WHEN 规则零命中且句子依赖上文且小模型调用超过 2500ms 未返回</li><li>THEN 意图结果回退为规则结果（<code>["GENERAL"]</code>）</li><li>AND 轮次正常继续执行且诊断树记录补判降级</li></ul>
+<h3 id="p2-a10" class="req">Requirement: 订单号槽位解析与回写</h3>
+<p>系统 SHALL 在意图识别后解析订单号槽位：当前句正则提取优先，当前句无订单号时从本会话 上文（最近若干轮用户消息）兜底读取；解析得到的订单号 SHALL 回写进意图结果对象， 供路由后的 Agent 与工具调用使用；会话上下文读取 SHALL 走数据库/Redis，不得驻留 JVM 内存。</p>
+<h4 id="p2-a11" class="scn">Scenario: 当前句订单号直接命中</h4>
+<ul><li>WHEN 用户输入"查下订单 ORD-202611-0014"</li><li>THEN 槽位解析结果为 <code>ORD-202611-0014</code>，来源标记为当前句</li></ul>
+<h4 id="p2-a12" class="scn">Scenario: 上下文订单号回写</h4>
+<ul><li>GIVEN 上一轮用户消息包含订单号 ORD-202611-0014</li><li>WHEN 用户输入"物流到哪了"（当前句无订单号）</li><li>THEN 槽位解析从会话上文读到订单号并回写进意图结果</li><li>AND 后续订单/物流工具调用使用该订单号</li></ul>
+<h3 id="p2-a13" class="req">Requirement: 槽位状态参与意图决策</h3>
+<p>订单号是否来自上下文 SHALL 作为上下文补判的触发信号之一：当前句极短（默认不超过 10 字） 且订单号来自上文时，SHALL 判定句子依赖上文并触发补判。</p>
+<h4 id="p2-a14" class="scn">Scenario: 短句加上下文订单号触发补判</h4>
+<ul><li>GIVEN 上一轮用户提供了订单号</li><li>WHEN 用户输入"到哪了"（不超过 10 字且当前句无订单号、无规则命中）</li><li>THEN 因订单号来自上下文，触发小模型补判而不是直接归 GENERAL</li></ul>
+<h3 id="p2-a15" class="req">Requirement: 寒暄短路安全线</h3>
+<p>系统对纯寒暄轮次可跳过模型直接模板答复；短路安全线 SHALL 要求标签为且仅为 GENERAL 且无任何关键槽位（含订单号）时才允许短路；不满足安全线的轮次 SHALL 走正常链路。</p>
+<h4 id="p2-a16" class="scn">Scenario: 无槽位寒暄短路</h4>
+<ul><li>WHEN 用户输入"好的谢谢"</li><li>THEN 规则结果仅 GENERAL 且无订单号槽位，短路返回模板话术，不产生模型调用</li></ul>
+<h4 id="p2-a17" class="scn">Scenario: 有槽位不短路</h4>
+<ul><li>GIVEN 上一轮用户提供了订单号</li><li>WHEN 用户输入"到哪了"（极短句）</li><li>THEN 因订单号槽位来自上下文存在，不允许短路，走正常识别与执行链路</li></ul>
+<h3 id="p2-a18" class="req">Requirement: 双路槽位抽取</h3>
+<p>结构化槽位抽取 SHALL 分两路：强格式槽位（订单号）SHALL 以正则提取为唯一权威，LLM 抽取 结果不得覆盖正则结果；弱格式槽位（如城市名）SHALL 允许 LLM 结构化抽取优先；LLM 抽取 SHALL 仅在规则抽取失败且句含槽位信号时触发，不得每轮固定调用；LLM 抽取失败或超时 SHALL 回退正则/关键词结果。</p>
+<h4 id="p2-a19" class="scn">Scenario: 强格式槽位正则权威</h4>
+<ul><li>WHEN 用户输入含订单号且 LLM 抽取返回不同订单号</li><li>THEN 最终槽位值取正则结果，LLM 结果被丢弃</li></ul>
+<h4 id="p2-a20" class="scn">Scenario: 弱格式槽位 LLM 优先</h4>
+<ul><li>WHEN 用户输入"上海那边天气怎么样"且正则无法提取城市名</li><li>THEN 触发 LLM 抽取得到城市名"上海"并作为槽位值</li></ul>
+<h4 id="p2-a21" class="scn">Scenario: LLM 抽取失败回退</h4>
+<ul><li>WHEN LLM 槽位抽取超时或返回非法结构</li><li>THEN 槽位值回退为正则/关键词结果（可能为空），轮次不失败</li></ul>
+<h3 id="p2-a22" class="req">Requirement: 意图与槽位落库</h3>
+<p>每轮意图识别与槽位解析结果 SHALL 落库：turn 表 SHALL 扩展 intent（多标签逗号分隔）、 slot_order_no 列；诊断树 SHALL 包含 INTENT 与槽位校验节点，记录标签、槽位来源与补判触发原因。</p>
+<h4 id="p2-a23" class="scn">Scenario: 识别结果落库可查</h4>
+<ul><li>WHEN 一轮混合意图识别完成</li><li>THEN 对应 turn 行的 intent 列为多标签逗号分隔值且可按标签 SQL 检索</li><li>AND 诊断树可见 INTENT 节点（标签列表）与槽位节点（订单号及来源）</li></ul>
+<h3 id="p2-a24" class="req">Requirement: 配置化与开关</h3>
+<p>意图路由 SHALL 受配置开关控制且默认关闭：总开关关闭时轮次 SHALL 跳过意图识别直接进入 R1 单 Agent 链路，行为与 R1 完全一致；规则关键词表 SHALL 配置化，不在代码中硬编码。</p>
+<h4 id="p2-a25" class="scn">Scenario: 总开关关闭回退</h4>
+<ul><li>WHEN <code>ai.cs.agent.multi-agent.enabled=false</code></li><li>THEN 轮次不执行意图识别与槽位解析，直接走 R1 单 Agent 链路</li><li>AND 现有 R1 E2E 场景全部行为不变</li></ul>
+</section>
+<section class="part" id="part3">
+<div class="part-head"><div class="part-name">编排规格（领域白名单 / 无派活权 / 并行编排 / 分支超时降级 / 槽位门 / 流式 / 落库 / 多实例）</div><div class="part-src">specs/agent-orchestration/spec.md</div></div>
+<h1 id="p3-a1">agent-orchestration Specification</h1>
+<h2 id="p3-a2">ADDED Requirements</h2>
+<h3 id="p3-a3" class="req">Requirement: 领域 Agent 注册与工具白名单</h3>
+<p>系统 SHALL 按工具域注册领域 Agent：每个领域 Agent 是独立 HarnessAgent 实例，持有专属 system prompt、独立 maxIters 与工具白名单子集；工具白名单 SHALL 在注册时按 Agent 角色从 tools/list 结果中过滤，是代码层真实边界（非提示词约束）；白名单中配置的工具名在 tools/list 中不存在时系统 SHALL 启动失败（fail-fast），不得静默降级；白名单过滤后的工具 SHALL 保留身份注入与追踪包装，不得绕过。</p>
+<h4 id="p3-a4" class="scn">Scenario: 白名单隔离生效</h4>
+<ul><li>WHEN order-agent 被构建且 MCP tools/list 返回 9 个工具</li><li>THEN order-agent 的 Toolkit 中仅含订单域白名单工具（如 get_order、list_orders）</li><li>AND 模型在 order-agent 的工具循环中不可见城市域工具</li></ul>
+<h4 id="p3-a5" class="scn">Scenario: 白名单配置错误启动失败</h4>
+<ul><li>WHEN 配置中某领域 Agent 白名单含工具名 <code>get_order2</code> 而 tools/list 无此工具</li><li>THEN 应用启动失败并明确报错指向该白名单项</li></ul>
+<h4 id="p3-a6" class="scn">Scenario: 白名单工具保留身份注入</h4>
+<ul><li>WHEN 领域 Agent 调用白名单内的身份保护工具</li><li>THEN 调用仍注入服务端签名的 callerToken 并覆盖模型填写值</li></ul>
+<h3 id="p3-a7" class="req">Requirement: 模型无派活权</h3>
+<p>所有 Agent（主 Agent 与领域 Agent）SHALL 禁用子智能体派生能力（disableSubagents）； 任务分发只由应用层代码执行；Agent 之间 SHALL 不得互相调用或协商。</p>
+<h4 id="p3-a8" class="scn">Scenario: 模型无法派生子任务</h4>
+<ul><li>WHEN 任一 Agent 运行工具循环</li><li>THEN 其工具清单中不存在 agent_spawn 类派生工具</li></ul>
+<h3 id="p3-a9" class="req">Requirement: 混合意图并行编排</h3>
+<p>多标签轮次 SHALL 由编排器并行执行子任务：每个非 GENERAL 标签路由到对应领域 Agent， GENERAL 标签作为并行子任务交给主 Agent；分支数超过上限（默认 3）时 SHALL 截断并记录； 分支间 SHALL 互不阻塞，单分支失败只降级该分支（回固定话术），其余分支照常返回； 汇总 SHALL 按标签顺序模板拼接，不额外调用 LLM 润色；单标签轮次 SHALL 不进入编排器。</p>
+<h4 id="p3-a10" class="scn">Scenario: 领域加通用知识并行执行</h4>
+<ul><li>WHEN 意图结果为 <code>ORDER,GENERAL</code> 且用户问"我订单到哪了？顺便问下退货政策"</li><li>THEN 编排器并行启动 order-agent 分支与主 Agent 通用分支</li><li>AND 最终答复同时包含订单信息与通用知识回答两部分</li></ul>
+<h4 id="p3-a11" class="scn">Scenario: 单分支失败降级不拖累其他分支</h4>
+<ul><li>GIVEN 混合轮两个分支在执行中</li><li>WHEN 其中一个分支抛出异常或超时</li><li>THEN 仅该分支回固定降级话术，另一分支结果正常出现在汇总答复中</li></ul>
+<h4 id="p3-a12" class="scn">Scenario: 单标签不进编排器</h4>
+<ul><li>WHEN 意图结果仅一个标签</li><li>THEN 轮次直接路由到对应 Agent 执行，不创建并行子任务</li></ul>
+<h4 id="p3-a13" class="scn">Scenario: 分支数超上限截断</h4>
+<ul><li>WHEN 意图结果包含 4 个标签且上限为 3</li><li>THEN 仅执行前 3 个分支并在诊断树记录截断</li></ul>
+<h3 id="p3-a14" class="req">Requirement: 分支独立超时</h3>
+<p>每个并行子任务 SHALL 有独立超时（默认 15 秒）；超时分支 SHALL 以降级话术参与汇总， 不取消其他分支，不使整轮失败。</p>
+<h4 id="p3-a15" class="scn">Scenario: 分支超时降级</h4>
+<ul><li>WHEN 一个分支执行超过 15 秒</li><li>THEN 该分支取消并以固定话术参与汇总，轮次整体仍成功收口</li></ul>
+<h3 id="p3-a16" class="req">Requirement: 槽位门按分支拦截</h3>
+<p>缺订单号槽位时 SHALL 仅拦截需要订单号的分支（该分支回前置澄清话术，不启动该分支 Agent、 不调工具），不需要订单号的分支 SHALL 照常执行；澄清话术 SHALL 作为该分支的汇总贡献返回。</p>
+<h4 id="p3-a17" class="scn">Scenario: 混合轮缺号只拦订单分支</h4>
+<ul><li>WHEN 意图结果为 <code>ORDER,GENERAL</code> 且无任何订单号可用</li><li>THEN 订单分支回"请提供订单号"类澄清话术，通用知识分支照常执行并返回回答</li></ul>
+<h4 id="p3-a18" class="scn">Scenario: 单标签缺号前置澄清</h4>
+<ul><li>WHEN 意图结果仅 <code>ORDER</code> 且无任何订单号可用且非列表类问题</li><li>THEN 不启动领域 Agent、不产生模型调用，轮次以澄清话术收口</li></ul>
+<h3 id="p3-a19" class="req">Requirement: 流式语义</h3>
+<p>单标签轮次 SHALL 保持现有 text_delta 流式推送不变；混合轮次 SHALL 在子任务执行期间不推送 增量、汇总完成后统一推送 final，不得出现多分支文本交错。</p>
+<h4 id="p3-a20" class="scn">Scenario: 单标签保持流式</h4>
+<ul><li>WHEN 单标签轮次执行</li><li>THEN 前端持续收到 text_delta 事件，行为与 R1 一致</li></ul>
+<h4 id="p3-a21" class="scn">Scenario: 混合轮统一收口</h4>
+<ul><li>WHEN 混合轮次子任务执行期间</li><li>THEN 无 text_delta 事件推送</li><li>AND 汇总完成后一次推送 final 事件</li></ul>
+<h3 id="p3-a22" class="req">Requirement: 编排开关与回退</h3>
+<p>混合编排 SHALL 受独立开关控制（默认关闭）；开关关闭时多标签轮次 SHALL 退回单 Agent 串行处理（与 R1 行为一致）；总开关关闭时整个多智能体层不加载。</p>
+<h4 id="p3-a23" class="scn">Scenario: 混合开关关闭退回单 Agent</h4>
+<ul><li>WHEN 混合编排开关关闭且意图结果为多标签</li><li>THEN 轮次由主 Agent 单循环串行处理全部诉求，不并行派发</li></ul>
+<h3 id="p3-a24" class="req">Requirement: 落库与诊断</h3>
+<p>混合轮次 SHALL 落库：turn 表记 routed_agent 为编排标识与 intent 多标签；子任务 SHALL 产生 subtask_started / subtask_finished 轮次事件（含分支标签与结果状态）；诊断树 SHALL 包含 ROUTE 节点与 SUBTASK 父子节点，工具调用 SHALL 挂在所属 SUBTASK 下；输出守卫 SHALL 只在汇总点执行一次。</p>
+<h4 id="p3-a25" class="scn">Scenario: 子任务事件可查</h4>
+<ul><li>WHEN 混合轮次完成</li><li>THEN turn_event 表存在该轮的 subtask_started 与 subtask_finished 事件且分支标签正确</li><li>AND 诊断树可见 SUBTASK 节点及其下挂的 TOOL 调用节点</li></ul>
+<h4 id="p3-a26" class="scn">Scenario: 输出守卫单次执行</h4>
+<ul><li>WHEN 混合轮次汇总完成</li><li>THEN 输出守卫对最终汇总文本执行且仅执行一次</li></ul>
+<h3 id="p3-a27" class="req">Requirement: 多实例语义</h3>
+<p>编排器 SHALL 不持有跨请求状态（子任务生命周期在轮次请求内完成）；意图与槽位数据 SHALL 通过数据库/Redis 跨实例可见；双实例部署下混合轮次行为 SHALL 与单实例一致。</p>
+<h4 id="p3-a28" class="scn">Scenario: 双实例混合轮正确执行</h4>
+<ul><li>GIVEN 双实例部署共享 MySQL/Redis</li><li>WHEN 混合轮请求落在任一实例</li><li>THEN 并行编排、事件落库、诊断树与单实例行为一致</li></ul>
+</section>
+<section class="part" id="part4">
+<div class="part-head"><div class="part-name">技术方案（总体形态 / 领域划分 / 槽位 6 项机制 / 降级矩阵 / 多实例语义 / 对比表 / 配置清单）</div><div class="part-src">design.md</div></div>
+<h1 id="p4-a1">Design: R3 意图路由与多智能体编排</h1>
+<blockquote>
+<p>状态：<strong>技术方案，待确认</strong>。确认前不进入实现阶段。</p>
+<p>事实源：<code>proposal.md</code>（需求与边界）、<code>specs/intent-routing</code>、<code>specs/agent-orchestration</code>（验收契约）。</p>
+</blockquote>
+<h2 id="p4-a2">1. 总体形态与决策依据</h2>
+<p><strong>确定性意图路由 + 1 主 Agent + N 领域 Agent + 应用层混合意图并行编排</strong>。</p>
+<p>派活（意图识别、路由、并行、超时、汇总、槽位门）全部由代码决定；模型只在领域内做 工具选择与表达。<strong>不引入动态 spawn、Agent 互调、辩论协同。</strong></p>
+<p>依据（三类来源）：</p>
+<table>
+<thead>
+<tr><th>来源</th><th>结论</th></tr>
+</thead>
+<tbody>
+<tr><td>业界调研（<code>research-intent-recognition.md</code>）</td><td>头部平台（Decagon AOP / Sierra 星座 / 瓴羊分域）全是"流程驱动 + 专职 agent 节点"，自由多 agent 协商在生产客服环境几乎不存在</td></tr>
+<tr><td>旧商用平台代码（customer-service-agent）</td><td>该形态经真实流量验证；两个已知缺口：工具边界只靠 prompt（<code>DomainAgentRegistry.java:35-36</code>）、混合编排只判 <code>domainCount&gt;1</code> 丢 GENERAL 诉求（<code>AgentTurnRunner.java:481-482</code>）</td></tr>
+<tr><td>本工程 R1 底座</td><td>轮次生命周期、幂等、事件落库、诊断树、多实例红线全部就位，编排是其上的一层，不需要动底座</td></tr>
+</tbody>
+</table>
+<p><strong>与旧平台的差异（本方案三处优化）</strong>：</p>
+<ol><li>工具权限真实白名单（代码边界，非 prompt 约束）；</li><li>GENERAL 作为并行子任务参与编排（补"领域+通用知识"缺口）；</li><li>旧平台踩坑经验（槽位×意图 4 个耦合点）固化为 spec Scenario，不依赖注释口口相传。</li></ol>
+<h2 id="p4-a3">2. 领域划分（基于 2026-12-07 16:26 实测 tools/list）</h2>
+<p>MCP server 实测 9 工具（证据：tools/list 响应全文已存档，示例订单号 ORD-202611-0014）：</p>
+<table>
+<thead>
+<tr><th>领域 Agent</th><th>白名单工具</th><th>意图标签</th></tr>
+</thead>
+<tbody>
+<tr><td><code>order-agent</code></td><td>get_order, list_orders</td><td>ORDER（含物流轨迹：get_order 返回物流段）</td></tr>
+<tr><td><code>ticket-agent</code></td><td>get_ticket, list_tickets</td><td>TICKET</td></tr>
+<tr><td><code>geo-agent</code></td><td>find_place, get_weather_forecast, get_terrain_elevation, get_air_quality</td><td>GEO / WEATHER</td></tr>
+<tr><td>主 Agent（main）</td><td>全部 9 个 + memory_save/search</td><td>GENERAL / CHITCHAT / 兜底</td></tr>
+</tbody>
+</table>
+<p>设计要点：</p>
+<ul><li><strong>物流不单列领域</strong>：实测 get_order 返回已含物流轨迹（订单详情查询订单（商品、金额、收货信息、物流轨迹）），旧平台的 LOGISTICS 标签映射到 order-agent，物流诉求不需要独立工具域。</li><li><strong>主 Agent 保留全量工具</strong>：兜底角色必须能处理任何被错误路由或组合的问题；领域 Agent 才做白名单收窄。这是与旧平台一致的选择（单标签直达领域，但兜底永远有全量能力）。</li><li><strong>白名单是 yml 配置</strong>（运营资产，与守卫规则集同思路），代码只做"配置 ∩ tools/list"过滤。</li><li><strong>maxIters</strong>：领域 Agent 默认 6（查询类场景 2~3 轮工具调用足够，收紧止损）；主 Agent 维持 10。</li></ul>
+<h2 id="p4-a4">3. 执行链路（单标签 vs 混合）</h2>
+<pre><code class="lang-text">                          ┌────────────────────────────────────────────┐
+ 用户输入 → 输入守卫 → INTENT 意图识别（规则多标签）                          │
+                          │  └ 槽位解析：当前句正则 → 会话上下文 → 回写     │
+                          ├ 单标签：寒暄短路？─是→ 模板话术收口（安全线：   │
+                          │           仅 GENERAL 且无关键槽位）             │
+                          ├ ROUTE：单标签直达                                     │
+                          │   ORDER/TICKET/GEO→领域Agent；GENERAL→主Agent  │
+                          └ 多标签：MixedIntentOrchestrator                      │
+                              ├ 分支A: order-agent（缺号→分支澄清话术）        │
+                              ├ 分支B: ticket-agent（虚拟线程并行）            │
+                              └ 分支C: 主Agent（GENERAL 诉求）                 │
+                              → 分支独立超时/降级 → 模板拼接 → 输出守卫(1次)   │
+                              → 统一 final（子任务期不推 delta）               │</code></pre>
+<p>插入点：三条轮次链路（TurnService / TurnStreamService / TurnChatService）在守卫后、 Runtime 执行前统一插入路由层；总开关关闭时该层短路直通（行为逐字节回退 R1）。</p>
+<h2 id="p4-a5">4. 意图与槽位机制明细（6 项，含旧平台证据出处）</h2>
+<h3 id="p4-a6">4.1 识别两层结构</h3>
+<ul><li><strong>第一层 规则多标签</strong>：关键词有序表（yml 配置）匹配，一句可多标签；零命中 = GENERAL。 规则命中即终判，不调模型——零成本零延迟。</li><li><strong>第二层 小模型补判</strong>：仅当「规则零命中 <strong>且</strong> 句子依赖上文」触发。触发判据： 句含指代词（它/这个/那单/对/还有…）、承接词开头、极短句（≤10 字）且订单号来自上下文。 补判只补标签不推翻规则；超时 2.5s 或失败退让规则结果。<strong>这是兜底位，不是必经位</strong>。</li></ul>
+<h3 id="p4-a7">4.2 槽位与意图是同一结果对象的两个维度</h3>
+<p><code>IntentResult { List&lt;String&gt; tags; String orderNo; Source orderNoSource; }</code> （当前句 / 上下文 / 无）。解析顺序：当前句正则 → 会话上文兜底 → 回写。路由、编排、 Agent 注入（focusHint/orderNoHint）消费同一对象——不存在"意图层一份槽位、执行层另一份" 的双真相源。</p>
+<h3 id="p4-a8">4.3 会话上下文订单号</h3>
+<ul><li>读取来源：本会话最近 N 轮（默认 5）用户消息，从 turn 表读（多实例一致，不驻 JVM）。</li><li>写入时机：每轮用户消息含订单号时由路由层顺手记录（不额外写路径），落 turn 表既有列。</li></ul>
+<h3 id="p4-a9">4.4 寒暄短路安全线</h3>
+<p>允许跳过模型的三个条件<strong>同时</strong>成立：规则标签仅 GENERAL、无任何关键槽位、无订单号 （含上下文来源）。任一不满足 → 走正常链路。旧平台证据：<code>AgentTurnRunner.java:346-355</code>， "到哪了"这种极短句误短路成寒暄就是这个坑。</p>
+<h3 id="p4-a10">4.5 双路槽位抽取</h3>
+<table>
+<thead>
+<tr><th>槽位</th><th>规则路径</th><th>LLM 路径</th><th>权威</th></tr>
+</thead>
+<tbody>
+<tr><td>订单号（强格式）</td><td>正则</td><td>允许但仅校验</td><td><strong>正则</strong>，LLM 不得覆盖（错一位查错单）</td></tr>
+<tr><td>城市名（弱格式）</td><td>词典/关键词</td><td>结构化抽取</td><td>LLM 优先（"上海那边"正则抓不住）</td></tr>
+</tbody>
+</table>
+<p>LLM 抽取触发条件：规则抽取失败 <strong>且</strong> 句含槽位信号（问句含域关键词）。非每轮调用—— 寒暄轮不得白烧 LLM。失败/超时回退正则/关键词结果。旧平台证据：<code>AgentTurnRunner.java:822-834</code>。</p>
+<h3 id="p4-a11">4.6 槽位门按分支拦截</h3>
+<p>混合轮缺订单号：只拦 requiresOrderNo 的分支（该分支回澄清话术参与汇总），其余分支照常。 单标签缺号且非列表意图：整轮前置澄清，不启动 Agent、不调 MCP、无模型调用。 旧平台证据：<code>AgentTurnRunner.java:683-700</code>（分支拦截）、<code>:563-580</code>（整轮拦截）。</p>
+<h2 id="p4-a12">5. 领域 Agent 与 Toolkit 构建</h2>
+<p>每个领域 Agent 独立 HarnessAgent（复用 R1 装配模式：stateStore / filesystem / middleware 全部同配置），差异只在：sysPrompt（领域话术+澄清策略）、Toolkit 白名单、maxIters。</p>
+<p>构建流程（启动期一次性）：</p>
+<ol><li><code>toolkit.registerMcpClient(mcpClientWrapper).block()</code> 拿全量工具（失败 → 启动失败，同 §6）；</li><li>对每个领域 Agent：从全量 Toolkit 按 yml 白名单过滤构建子 Toolkit；</li><li>白名单项在 tools/list 不存在 → <strong>启动失败</strong>（fail-fast，报错指名缺失工具）；</li><li>白名单工具逐一保留 IdentityGuardedTool / TracedTool 包装（不绕过安全层）。</li></ol>
+<p><strong>会话状态设计（对齐旧平台 DomainAgentRegistry）</strong>：领域 Agent 与主 Agent <strong>共享同一 AgentStateStore</strong>（同一 sessionId 空间）——混合轮里"订单分支查到的上下文"主 Agent 后续轮次 可见，不产生分裂记忆。各 Agent 的 workspace/filesystem 同理共享（isolationScope=USER）。</p>
+<p><strong>意图层上下文 vs 主模型会话状态</strong>：意图层只读 turn 表（消息原文），不维护独立会话状态机； 补判的小模型调用是无状态单轮调用。不存在第二个"真相源"。</p>
+<h2 id="p4-a13">6. 混合编排器</h2>
+<ul><li>虚拟线程并行（每分支一个，JDK21）；分支上限 3，超出截断并记诊断（防一句话无限放大）。</li><li>每分支独立超时 15s：超时分支取消、以降级话术参与汇总（不取消其他分支、不失败整轮）。</li><li>汇总：按标签顺序（配置顺序）模板拼接，<strong>不调 LLM 润色</strong>（可复现、可回归、省一次调用）。</li><li>子任务期间不推 text_delta，汇总后统一 final（多股流交错污染前端——旧平台实测教训）。</li><li>输出守卫只在汇总点执行一次（防多分支重复打码/复核导致指标翻倍）。</li></ul>
+<h2 id="p4-a14">7. 流式与落库</h2>
+<ul><li>turn 表迁移：<code>intent</code>（多标签逗号分隔）、<code>routed_agent</code>、<code>slot_order_no</code> 列（V5 迁移）。</li><li>事件：<code>subtask_started</code> / <code>subtask_finished</code>（seq 续用全局单调，复用 TurnEventPublisher）。</li><li>诊断树：INTENT（标签+触发源）→ 槽位（来源）→ [INTENT_CTX（补判原因+结果）] → ROUTE （路由目标）→ [SUBTASK（分支标签+状态）→ TOOL …]。</li><li>指标：aics_intent_rule_hit_total{tag}、aics_intent_ctx_resolve_total{trigger}、 aics_orchestration_branch_total{tag,status}、aics_slot_gate_total{tag}。</li></ul>
+<h2 id="p4-a15">8. 失败降级矩阵</h2>
+<table>
+<thead>
+<tr><th>故障点</th><th>行为</th><th>依据</th></tr>
+</thead>
+<tbody>
+<tr><td>规则分类异常</td><td>捕获 → GENERAL + 告警，轮次继续</td><td>意图是增强不是门禁</td></tr>
+<tr><td>小模型补判超时/失败</td><td>退让规则结果，不阻断</td><td>旁路降级</td></tr>
+<tr><td>LLM 槽位抽取失败/超时</td><td>回退正则/关键词结果</td><td>旁路降级</td></tr>
+<tr><td>会话上下文订单号读取失败</td><td>视为无上下文号，走澄清</td><td>存储 DB，无 JVM 态</td></tr>
+<tr><td>领域 Agent 执行异常</td><td>单标签轮：整轮失败收口；混合轮：分支降级话术</td><td>故障域隔离</td></tr>
+<tr><td>分支超时</td><td>取消该分支，降级话术参与汇总</td><td>不拖累其他分支</td></tr>
+<tr><td>汇总后输出守卫失败</td><td>按 R1 守卫拦截语义收口</td><td>沿用 §5</td></tr>
+<tr><td>MCP tools/list 不可达</td><td>启动失败（沿用 §6 fail-fast）</td><td>无工具静默启动是红线</td></tr>
+</tbody>
+</table>
+<h2 id="p4-a16">9. 多实例语义</h2>
+<ul><li>编排器状态 = 请求内（per-turn 虚拟线程 + 并发结构），随轮次生灭——不需要分布式锁；</li><li>会话上下文订单号、意图结果落库 → 跨实例可见；</li><li>白名单在启动期构建，每实例各自校验 tools/list（与 R1 一致）；</li><li>无全局资源竞争（无选主新增、无 Redis 新键）；</li><li>双实例 E2E 为验收必测项（判据见 tasks）。</li></ul>
+<h2 id="p4-a17">10. 易混机制对比</h2>
+<table>
+<thead>
+<tr><th>机制</th><th>谁决策</th><th>时机</th><th>本设计归属</th></tr>
+</thead>
+<tbody>
+<tr><td>意图路由</td><td>代码规则（+LLM 兜底）</td><td>守卫后、进模型前，每轮</td><td>IntentRouter</td></tr>
+<tr><td>上下文补判</td><td>触发判据=代码，结果=小模型</td><td>仅"零命中+依赖上文"轮</td><td>IntentRouter 内</td></tr>
+<tr><td>工具循环</td><td>模型</td><td>领域/主 Agent 内部</td><td>HarnessAgent 原有能力</td></tr>
+<tr><td>混合并行编排</td><td>代码</td><td>仅多标签轮</td><td>MixedIntentOrchestrator</td></tr>
+<tr><td>子 Agent 派生</td><td>模型</td><td>运行时</td><td><strong>禁用</strong>（disableSubagents）</td></tr>
+<tr><td>槽位门</td><td>代码</td><td>分支启动前</td><td>Orchestrator / 单标签链路</td></tr>
+<tr><td>寒暄短路</td><td>代码</td><td>意图识别后</td><td>单标签链路（安全线四条件）</td></tr>
+</tbody>
+</table>
+<h2 id="p4-a18">11. 配置清单（AiCsProperties 新增 Agent 嵌套段）</h2>
+<pre><code class="lang-yaml">ai.cs.agent:
+  multi-agent:
+    enabled: false            # 总开关：false=R1 行为逐字节回退
+    mixed-intent-enabled: false
+    max-subtasks: 3
+    subtask-timeout-seconds: 15
+  intent:
+    context-resolve-timeout-ms: 2500
+    slot-llm-enabled: true
+    context-order-window: 5   # 会话上文读最近 N 轮用户消息
+  domains:
+    - id: order
+      tags: [ORDER, LOGISTICS]
+      tools: [get_order, list_orders]
+    - id: ticket
+      tags: [TICKET]
+      tools: [get_ticket, list_tickets]
+    - id: geo
+      tags: [GEO, WEATHER]
+      tools: [find_place, get_weather_forecast, get_terrain_elevation, get_air_quality]</code></pre>
+<h2 id="p4-a19">12. 边界与不做</h2>
+<ul><li>不做 RAG（R2 顺延；GENERAL 暂由主 Agent 上下文回答 + "不得编造平台政策/流程" prompt 硬约束）；</li><li>不做写操作工具与 HITL（现有 9 工具全只读；写操作+确认流留后续）；</li><li>不做意图置信度阈值路由（工具规模不需要；R5 金标集数据再评估）；</li><li>不做意图识别模型微调/训练；</li><li>前端不追求新交互形态（混合轮统一 final，现有对话页天然兼容）。</li></ul>
+<h2 id="p4-a20">13. 预计代码落点（实现阶段以此为准绳）</h2>
+<p>新增包 <code>com.ai.agent.intent</code>（IntentRouter、IntentCategory、ContextIntentResolver、 SlotExtractor、IntentResult）、<code>com.ai.agent.DomainAgentRegistry</code>、 <code>com.ai.agent.MixedIntentOrchestrator</code>；修改：AiCsProperties（Agent 嵌套段）、 HarnessAgentRuntime（按角色构建多 Agent）、三条轮次链路（插入路由层）、 DiagnosticRecorder（新节点）、V5 迁移、application.yml。实现完成时交付按文件/类变更清单。</p>
+</section>
+<section class="part" id="part5">
+<div class="part-head"><div class="part-name">任务清单（7 组 33 条 · 每条判据可机械验证 · 横切门禁每组重跑）</div><div class="part-src">tasks.md</div></div>
+<h1 id="p5-a1">Tasks: R3 意图路由与多智能体编排</h1>
+<blockquote>
+<p>状态：<strong>待确认，确认后才执行</strong>。任务编号与 <code>specs/**/spec.md</code> 的验收场景通过 AT 编号追溯；</p>
+<p>实现阶段每个任务完成后必须留下真实验证记录，禁止以「测试通过」冒充「链路成立」。</p>
+<p><strong>本清单是实现阶段的唯一进度事实源</strong>：每条任务都带「判据」，判据是<strong>可机械验证</strong>的完成标准。</p>
+<p>第 10 组「横切门禁」在<strong>每一组交付前</strong>都要重跑一遍，不是最后才做。</p>
+</blockquote>
+<h2 id="p5-a2">1. 配置与数据层</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">1.1 <code>AiCsProperties</code> 新增 <code>Agent</code> 嵌套配置段（multi-agent 开关、混合开关、max-subtasks、 subtask-timeout、intent 超时与槽位配置、domains 白名单映射）。 判据：<code>application.yml</code> 全量可覆盖；默认值与 design §11 一致；enabled 默认 false。</span></li><li class="task"><span class="box"></span><span class="txt">1.2 V5 Flyway 迁移：turn 表扩 <code>intent</code>（逗号分隔多标签）、<code>routed_agent</code>、<code>slot_order_no</code>。 判据：<code>flyway info</code> V5 applied；三列存在且可空；既有行不回填。</span></li><li class="task"><span class="box"></span><span class="txt">1.3 关键词规则集配置化：意图标签关键词有序表进 yml（对齐守卫规则集形态）。 判据：改关键词不改代码可生效；代码中无硬编码关键词清单。</span></li></ul>
+<h2 id="p5-a3">2. 意图路由（intent-routing）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">2.1 <code>IntentCategory</code> 枚举 + <code>IntentResult</code> 结果对象（tags + 槽位 + 来源）。 判据：单测覆盖标签归并（零命中=GENERAL、多标签有序去重）。</span></li><li class="task"><span class="box"></span><span class="txt">2.2 <code>IntentRouter</code> 规则层：多标签关键词分类 + 订单号当前句正则提取与回写。 判据：单测覆盖典型问句三类域命中、混合句多标签、零命中 GENERAL、订单号正则提取； 诊断树 INTENT 节点落库可见。</span></li><li class="task"><span class="box"></span><span class="txt">2.3 会话上下文订单号：从 turn 表读最近 N 轮用户消息兜底提取，来源标记回写 （AT：槽位解析与回写 / 上下文订单号回写）。 判据：上一轮给号、本轮"物流到哪了"→IntentResult.orderNo 非空且 source=CONTEXT； 无号轮 source=NONE；无 JVM 缓存（每轮查库）。</span></li><li class="task"><span class="box"></span><span class="txt">2.4 <code>ContextIntentResolver</code> 小模型补判：触发判据（指代词/承接词/极短句+上下文号）</span></li><ul><li>超时 2.5s 退让 + 只补不推翻（AT：指代句触发补判 / 补判超时退让 / 短句加上下文号触发）。 判据：真实小模型调用成功案例（标签继承上文订单）；断端点超时退让案例；诊断树 INTENT_CTX 节点记录触发原因与结果。</li></ul><li class="task"><span class="box"></span><span class="txt">2.5 寒暄短路：安全线四条件（仅 GENERAL、无槽位、无订单号、无上下文号）+ 模板话术 （AT：无槽位寒暄短路 / 有槽位不短路）。 判据：纯寒暄轮无模型调用记录（turn 无 MODEL 节点/事件）；"到哪了"+上下文号不短路走完整链路。</span></li><li class="task"><span class="box"></span><span class="txt">2.6 <code>SlotExtractor</code> 双路抽取：强格式正则权威、弱格式 LLM 优先、失败回退、 触发条件=规则失败且含槽位信号（AT：强格式正则权威 / 弱格式 LLM 优先 / LLM 抽取失败回退）。 判据：LLM 返回不同订单号时正则胜出；断端点时回退正则结果且轮次不失败； 寒暄轮无 LLM 抽取调用日志。</span></li></ul>
+<h2 id="p5-a4">3. 领域 Agent 注册（agent-orchestration 前半）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">3.1 <code>DomainAgentRegistry</code>：按 yml domains 构建领域 HarnessAgent（专属 sysPrompt + 白名单 Toolkit + maxIters=6 + 共享 stateStore/filesystem + disableSubagents）。 判据：启动日志逐 Agent 打印工具数；order-agent Toolkit 工具集=白名单∩tools/list。</span></li><li class="task"><span class="box"></span><span class="txt">3.2 白名单 fail-fast：配置含 tools/list 不存在的工具名时启动失败，报错指名 （AT：白名单配置错误启动失败）。 判据：临时加 <code>get_order2</code> → 启动异常信息含该工具名；恢复后启动正常。</span></li><li class="task"><span class="box"></span><span class="txt">3.3 白名单工具保留身份注入与追踪包装（AT：白名单工具保留身份注入）。 判据：领域 Agent 真实调 get_order 的请求含服务端签名 callerToken；MCP server 日志 端身份校验通过；模型伪造 callerToken 被覆盖（沿用 §6 测试手法）。</span></li><li class="task"><span class="box"></span><span class="txt">3.4 主 Agent 全量工具 + 兜底角色确认。 判据：主 Agent 工具数=tools/list 全量+memory 工具；单标签 GENERAL 轮直答正常。</span></li></ul>
+<h2 id="p5-a5">4. 路由与单标签链路</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">4.1 三条轮次链路插入路由层（守卫后、Runtime 前），总开关短路直通 （AT：总开关关闭回退）。 判据：enabled=false 时现有 R1 E2E 全部重跑不变；诊断树无 INTENT/ROUTE 节点。</span></li><li class="task"><span class="box"></span><span class="txt">4.2 ROUTE 诊断节点 + turn 落库 intent/routed_agent/slot_order_no （AT：识别结果落库可查）。 判据：SQL 查 turn 行三列有值；诊断树 ROUTE 节点记录路由目标。</span></li><li class="task"><span class="box"></span><span class="txt">4.3 单标签直达：ORDER/TICKET/GEO → 领域 Agent；GENERAL → 主 Agent；保持流式 （AT：单标签保持流式）。 判据：真实三类问句各一轮，delta 流式正常、终态 SUCCEEDED、routed_agent 正确。</span></li><li class="task"><span class="box"></span><span class="txt">4.4 槽位门：单标签缺号前置澄清（不启动 Agent 不调 MCP）（AT：单标签缺号前置澄清）。 判据："查下我的订单"（无号）轮无 MCP 调用日志、无模型调用事件，答复为澄清话术。</span></li></ul>
+<h2 id="p5-a6">5. 混合并行编排</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">5.1 <code>MixedIntentOrchestrator</code>：虚拟线程并行 + 分支上限 3 截断（AT：领域加通用知识 并行执行 / 分支数超上限截断 / 单标签不进编排器）。 判据：混合轮诊断树两个 SUBTASK 并行（started 时间重叠）；4 标签构造轮只见 3 分支+截断记录。</span></li><li class="task"><span class="box"></span><span class="txt">5.2 分支独立超时 15s + 分支失败降级不拖累（AT：分支超时降级 / 单分支失败降级不拖累其他分支）。 判据：超时分支话术参与汇总、其他分支正常；指标 aics_orchestration_branch_total{status} 计数正确。</span></li><li class="task"><span class="box"></span><span class="txt">5.3 槽位门按分支拦截（AT：混合轮缺号只拦订单分支）。 判据："查下订单顺便问下退货政策"（无号）→ 订单分支澄清话术 + 通用分支正常回答并存。</span></li><li class="task"><span class="box"></span><span class="txt">5.4 汇总与流式语义：标签顺序模板拼接、无 LLM 润色、子任务期无 delta、统一 final、 输出守卫汇总点一次（AT：混合轮统一收口 / 输出守卫单次执行）。 判据：混合轮 turn_event 无 delta 型事件、有 final；守卫复核调用次数=1（日志计数）。</span></li><li class="task"><span class="box"></span><span class="txt">5.5 subtask_started/subtask_finished 事件 + SUBTASK→TOOL 诊断层级 （AT：子任务事件可查）。 判据：turn_event 表两事件分支标签正确；诊断树 TOOL 节点挂在所属 SUBTASK 下。</span></li><li class="task"><span class="box"></span><span class="txt">5.6 混合开关关闭退回单 Agent 串行（AT：混合开关关闭退回单 Agent）。 判据：mixed-intent-enabled=false 时多标签轮无 SUBTASK 节点、主 Agent 单循环答复两诉求。</span></li></ul>
+<h2 id="p5-a7">6. E2E 与回归</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">6.1 单标签三类典型问题真实 E2E（订单/工单/城市），白名单隔离+身份注入+流式。 判据：三类各一轮真实运行证据（诊断树+DB+日志），跨域工具在领域 Agent 请求中不可见。</span></li><li class="task"><span class="box"></span><span class="txt">6.2 混合意图真实 E2E（"订单+政策"），含缺号分支拦截变体。 判据：两分支结果并存于 final；变体轮订单分支为澄清话术。</span></li><li class="task"><span class="box"></span><span class="txt">6.3 槽位链路真实 E2E：上下文号回写、短句补判、LLM 抽取失败回退（断端点）。 判据：三场景各有诊断树证据；断端点轮轮次成功。</span></li><li class="task"><span class="box"></span><span class="txt">6.4 回退开关真实 E2E：总开关 false 重跑 R1 关键场景（守卫拦截/压缩/记忆/工具）。 判据：与 R1 既有 E2E 记录逐项一致，无行为差异。</span></li><li class="task"><span class="box"></span><span class="txt">6.5 双实例 E2E：7070/7071 共享存储，混合轮分别打到两实例 （AT：双实例混合轮正确执行）。 判据：两实例各处理混合轮时编排/事件/诊断/幂等全部正确；上下文订单号跨实例可见 （A 实例给号、B 实例短句补判成功）。</span></li><li class="task"><span class="box"></span><span class="txt">6.6 测试报告 <code>test-report-r3.md</code> + HTML：全部场景证据、已知边界、多实例语义说明。 判据：报告含每场景真实运行证据链接/截图；未验证项显式标注。</span></li></ul>
+<h2 id="p5-a8">7. 横切门禁（每组交付前重跑）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">7.1 注释门禁：新增类每个方法有方法级中文注释 + 关键分支行内注释 （含 @Override）。 判据：抽查无「无注释方法」与「无注释关键分支」。</span></li><li class="task"><span class="box"></span><span class="txt">7.2 阿里 Java 规范 / Lombok 安全：敏感字段 @ToString.Exclude；构造器注入 + final。 判据：静态检查通过；新增配置类含敏感字段时已排除。</span></li><li class="task"><span class="box"></span><span class="txt">7.3 无替身门禁：不引入假意图、假模型、假 MCP；E2E 全真实端点。 判据：测试代码扫描无替身实现；E2E 记录真实端点。</span></li><li class="task"><span class="box"></span><span class="txt">7.4 无 JVM 内存态门禁：意图/槽位/编排无跨请求进程内状态。 判据：ArchUnit/代码评审确认；上下文号每轮查库。</span></li><li class="task"><span class="box"></span><span class="txt">7.5 规格追溯：实现与 spec 场景一一对应，无 drift；工件改动后 <code>openspec validate --all --strict</code> + <code>render-docs.py --check</code> 通过。 判据：两条命令通过；每个 AT 场景在测试报告中可追溯。</span></li></ul>
+</section>
+
+<div class="footer">
+生成时间：2026-12-07 16:33:45 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>
