@@ -352,13 +352,14 @@ ai:
           - tag: ORDER
             keywords: [订单, 下单, 买了, 购买, 发货, 到哪了, 到哪儿了, 物流, 快递, 运单, 签收, 收到货]
           - tag: TICKET
-            keywords: [工单, 投诉, 反馈, 售后, 退换, 退款, 维修]
+            keywords: [工单, 投诉, 反馈, 售后, 退换, 退款, 退货, 维修]
           - tag: GEO
             keywords: [城市, 地区, 经纬度, 海拔, 地形]
           - tag: WEATHER
             keywords: [天气, 下雨, 气温, 温度, 空气质量, AQI, PM2.5, 风速]
-          - tag: CHITCHAT
-            keywords: [你好, 您好, 谢谢, 再见, 拜拜, 在吗]
+          # 注意：不配置 CHITCHAT 标签规则行。寒暄句必须规则零命中归 GENERAL，
+          # 寒暄短路安全线（仅 GENERAL + 无槽位）才能生效（spec「无槽位寒暄短路」场景）。
+          # 若配了 CHITCHAT 关键词行，「你好」会命中 CHITCHAT 而非 GENERAL，短路永不触发。
         # 小模型上下文补判超时：超时退让规则结果，不阻断主链路
         context-resolve-timeout-ms: 2500
         # 弱格式槽位 LLM 抽取开关与超时
@@ -366,8 +367,9 @@ ai:
         slot-llm-timeout-ms: 2500
         # 会话上文订单号兜底：读最近 N 轮用户消息（每轮查 turn 表，多实例一致）
         context-order-window: 5
-        # 订单号正则（强格式槽位唯一权威）
-        order-no-pattern: 'ORD-[0-9]{4}-[0-9]{3,}'
+        # 订单号正则（强格式槽位唯一权威）。对齐旧平台 OrderNoPatterns 实测口径，兼容四种
+        # 真实格式：ORD-202611-0038 / WSF2026091001 / N234455 / A100、C846（恰好 3 位短单号）
+        order-no-pattern: '[A-Za-z]\d{3}(?!\d)|[A-Za-z]{1,4}-?\d{6,12}(?:-\d{2,6})?'
         # 寒暄短路话术与判定句长上限（安全线：仅 GENERAL 且无关键槽位才短路）
         chitchat-text: "您好，很高兴为您服务～请问有什么可以帮您？"
         chitchat-max-chars: 10

@@ -6,6 +6,8 @@ import com.ai.common.PiiPatterns;
 import com.ai.common.TenantContext;
 import com.ai.common.TraceContext;
 import com.ai.agent.HarnessAgentRuntime;
+import com.ai.agent.intent.IntentOrchestrationService;
+import com.ai.agent.intent.IntentResult;
 import com.ai.config.AiCsProperties;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
@@ -73,6 +75,8 @@ public class TurnServiceImpl implements TurnService {
     private final GuardContextAssembler guardContextAssembler;
     /** 词库缓存服务（守卫增强 D-GM-5）：词条命中共表落库与指标（service 层职责）。 */
     private final GuardWordLibraryService guardWordLibraryService;
+    /** 意图编排服务（R3）：守卫后、Runtime 前的意图路由层入口。 */
+    private final IntentOrchestrationService intentOrchestrationService;
 
     @Qualifier("turnExecutor")
     private final ThreadPoolTaskExecutor turnExecutor;
@@ -231,6 +235,45 @@ public class TurnServiceImpl implements TurnService {
             // 2.6) 模型输入选择：SANITIZE 用净化文本（turn.user_message 已存原文，D-G-2 不受影响）
             String modelInput = guard.getAction() == GuardAction.SANITIZE
                     ? guard.getSanitizedText() : message;
+
+            // 2.7) 意图路由层（R3，design §3 插入点：守卫后、Runtime 前）。
+            //      总开关关闭时短路直通（行为逐字节回退 R1，spec「总开关关闭回退」判据）；
+            //      寒暄短路命中时模板话术收口（无模型调用、无 MCP 调用）。
+            String routedAgent = "main";
+            String slotOrderNo = null;
+            if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
+                IntentOrchestrationService.Outcome outcome = intentOrchestrationService.resolve(
+                        tenantId, sessionId, turnId, identity.getUserId(), modelInput);
+                // 意图与槽位落库（spec「意图与槽位落库」：turn 行 intent/slot_order_no 可查）
+                IntentResult intentResult = outcome.intent();
+                slotOrderNo = intentResult.orderNo();
+                if (outcome.chitchatShort()) {
+                    // 寒暄短路终态：SUCCEEDED（轮次职责=模板答复已完成），不调模型
+                    Turn shorted = turnRepository.getById(turnId);
+                    shorted.setIntent(String.join(",", intentResult.tags()));
+                    shorted.setRoutedAgent("main");
+                    shorted.setSlotOrderNo(slotOrderNo);
+                    shorted.setStatus(ST_SUCCEEDED);
+                    shorted.setAnswer(outcome.chitchatReply());
+                    shorted.setFinishedAt(LocalDateTime.now());
+                    shorted.setUpdatedAt(LocalDateTime.now());
+                    turnRepository.updateById(shorted);
+                    eventPublisher.publish(turnId, tenantId, "delta", outcome.chitchatReply());
+                    eventPublisher.publish(turnId, tenantId, "terminal",
+                            "{\"status\":\"SUCCEEDED\",\"finishReason\":\"CHITCHAT_SHORTCUT\"}");
+                    log.info("寒暄短路终态：turnId={} kind={}", turnId, outcome.chitchatKind());
+                    return;
+                }
+                // 意图结果落 turn 行（routed_agent 当前 R3 阶段记录路由目标；领域 Agent 在 4.x 接入）
+                Turn intentTurn = turnRepository.getById(turnId);
+                intentTurn.setIntent(String.join(",", intentResult.tags()));
+                intentTurn.setRoutedAgent(intentResult.isMixed() ? "mixed" : routedAgent);
+                intentTurn.setSlotOrderNo(slotOrderNo);
+                intentTurn.setUpdatedAt(LocalDateTime.now());
+                turnRepository.updateById(intentTurn);
+                // 后续组（4.x 路由与单标签链路）在此分支接入领域 Agent 直达；
+                // 本阶段意图已识别并落库，执行仍走主 Agent（分步交付）
+            }
 
             // 3) 调真实主模型：delta 回调 publishes SSE 事件（网关内部已含重试/降级/兜底）
             List<ModelMessage> messages = new ArrayList<>();

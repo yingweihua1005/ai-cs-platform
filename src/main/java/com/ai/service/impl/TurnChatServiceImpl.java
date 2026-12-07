@@ -1,6 +1,8 @@
 package com.ai.service.impl;
 
 import com.ai.agent.HarnessAgentRuntime;
+import com.ai.agent.intent.IntentOrchestrationService;
+import com.ai.agent.intent.IntentResult;
 import com.ai.common.BizException;
 import com.ai.common.ErrorCode;
 import com.ai.common.PiiPatterns;
@@ -79,6 +81,8 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final GuardContextAssembler guardContextAssembler;
     /** 词库缓存服务（守卫增强 D-GM-5）：词条命中共表落库与指标（service 层职责）。 */
     private final GuardWordLibraryService guardWordLibraryService;
+    /** 意图编排服务（R3）：守卫后、Runtime 前的意图路由层入口。 */
+    private final IntentOrchestrationService intentOrchestrationService;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
     @Qualifier("turnExecutor")
@@ -249,6 +253,40 @@ public class TurnChatServiceImpl implements TurnChatService {
             // SANITIZE 时传净化文本（D-G-2：turn.user_message 已存原文）
             String modelInput = guard.getAction() == GuardAction.SANITIZE
                     ? guard.getSanitizedText() : message;
+
+            // 意图路由层（R3，design §3 插入点：守卫后、Runtime 前）。
+            // 总开关关闭时短路直通（行为逐字节回退 R1）；寒暄短路命中时模板话术收口。
+            // 与分离式（TurnServiceImpl）同一 IntentOrchestrationService，同一套判定语义。
+            if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
+                IntentOrchestrationService.Outcome outcome = intentOrchestrationService.resolve(
+                        tenantId, sessionId, turnId, identity.getUserId(), modelInput);
+                IntentResult intentResult = outcome.intent();
+                if (outcome.chitchatShort()) {
+                    // 寒暄短路终态：SUCCEEDED，不调模型；SSE 推模板话术 + CHITCHAT_SHORTCUT
+                    Turn shorted = turnRepository.getById(turnId);
+                    shorted.setIntent(String.join(",", intentResult.tags()));
+                    shorted.setRoutedAgent("main");
+                    shorted.setSlotOrderNo(intentResult.orderNo());
+                    shorted.setStatus(ST_SUCCEEDED);
+                    shorted.setAnswer(outcome.chitchatReply());
+                    shorted.setFinishedAt(LocalDateTime.now());
+                    shorted.setUpdatedAt(LocalDateTime.now());
+                    turnRepository.updateById(shorted);
+                    sendDelta(emitter, turnId, new AtomicLong(), outcome.chitchatReply(), clientGone);
+                    sendTerminal(emitter, turnId, ST_SUCCEEDED, "CHITCHAT_SHORTCUT", clientGone);
+                    emitter.complete();
+                    log.info("寒暄短路终态（合并式）：turnId={} kind={}", turnId, outcome.chitchatKind());
+                    return;
+                }
+                // 意图结果落 turn 行（4.x 接领域 Agent 直达，本阶段执行仍走主 Agent）
+                Turn intentTurn = turnRepository.getById(turnId);
+                intentTurn.setIntent(String.join(",", intentResult.tags()));
+                intentTurn.setRoutedAgent(intentResult.isMixed() ? "mixed" : "main");
+                intentTurn.setSlotOrderNo(intentResult.orderNo());
+                intentTurn.setUpdatedAt(LocalDateTime.now());
+                turnRepository.updateById(intentTurn);
+            }
+
             messages.add(ModelMessage.user(modelInput));
             // 调模型,流式调用 Agent，把 delta 直写 SSE 响应体，是流式的，一直流给前端
             ModelCallResult result = agentRuntime.streamPrimary(

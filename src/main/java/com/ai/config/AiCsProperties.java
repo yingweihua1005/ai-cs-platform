@@ -120,8 +120,14 @@ public class AiCsProperties {
             /** 会话上文订单号兜底读取的最近用户消息轮数（多实例：每轮查 turn 表，不驻 JVM）。 */
             private Integer contextOrderWindow = 5;
 
-            /** 订单号正则（强格式槽位唯一权威，覆盖默认 ORD/纯数字混合等常见形态）。 */
-            private String orderNoPattern = "ORD-[0-9]{4}-[0-9]{3,}";
+            /**
+             * 订单号正则（强格式槽位唯一权威）。默认值对齐旧平台 {@code OrderNoPatterns}
+             * 实测口径，兼容四种真实格式：ORD-202611-0038（字母-年月-序号）、
+             * WSF2026091001（2~4 字母+6~12 数字）、N234455（单字母+6~12 数字）、
+             * A100/C846（单字母+恰好 3 位数字，负向断言防吞验证码）。
+             */
+            private String orderNoPattern =
+                    "[A-Za-z]\\d{3}(?!\\d)|[A-Za-z]{1,4}-?\\d{6,12}(?:-\\d{2,6})?";
 
             /** 寒暄短路话术：安全线（仅 GENERAL 且无任何关键槽位）满足时的模板答复。 */
             private String chitchatText = "您好，很高兴为您服务～请问有什么可以帮您？";

@@ -299,6 +299,57 @@ public class DiagnosticRecorder {
     }
 
     /**
+     * 通用诊断节点写入（R3 意图路由 INTENT / INTENT_CTX 节点载体）。
+     *
+     * <p>与 {@link #recordGuardNode} 同一棵 detail_json 树、同一套读-合并-写语义；
+     * 节点内容由调用方通过 mutator 构建（意图层只关心字段，不重复 JSON 样板）。
+     * 观测数据，失败只记日志，不阻断轮次。
+     *
+     * @param turnId    轮次 ID
+     * @param tenantId  租户 ID
+     * @param sessionId 会话 ID
+     * @param userId    用户 ID
+     * @param mutator   节点构建函数：入参是 detail_json 根节点，调用方在其上 put 子树
+     * @return true 写入成功；false 写入失败（已记日志，调用方无需处理）
+     */
+    public boolean recordNode(long turnId, Long tenantId, Long sessionId, String userId,
+                              java.util.function.Consumer<ObjectNode> mutator) {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            // 按 turn_id 列回查（同 recordGuardNode 的教训：主键是自增 id，不能 getById(turnId)）
+            TurnDiagnostic d = findByTurnId(turnId);
+            boolean isNew = false;
+            if (d == null) {
+                d = new TurnDiagnostic();
+                d.setTurnId(turnId);
+                d.setTenantId(tenantId);
+                d.setSessionId(sessionId);
+                d.setUserId(userId);
+                d.setStatus("RUNNING");
+                d.setCreatedAt(now);
+                isNew = true;
+            }
+            ObjectNode root = parseRoot(d.getDetailJson());
+            // 调用方在根节点上构建自己的子树（intent / intent_ctx / route 等）
+            mutator.accept(root);
+            // 改写后的 root 必须显式回写 detail_json（同第 83 行口径，漏掉会静默丢失）
+            d.setDetailJson(objectMapper.writeValueAsString(root));
+            d.setUpdatedAt(now);
+            if (isNew) {
+                diagnosticRepository.save(d);
+            } else {
+                diagnosticRepository.updateById(d);
+            }
+            return true;
+        } catch (Exception e) {
+            // 观测降级：不抛异常、不影响轮次终态，只留证据
+            log.error("诊断节点落库失败（不影响轮次）：turnId={} err={}",
+                    turnId, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
      * 按 turn_id 列查诊断行（实体主键是自增 id，{@code getById(turnId)} 语义错误——
      * E2E 实测会查不到已有行而走插入，撞 turn_id 唯一键 DuplicateKeyException）。
      *
