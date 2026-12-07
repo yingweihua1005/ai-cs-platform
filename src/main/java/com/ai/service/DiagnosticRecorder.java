@@ -320,15 +320,24 @@ public class DiagnosticRecorder {
      * 本方法再过一遍 {@code PiiPatterns.mask}（recordToolNodes 的打码循环复用到此处）
      * ——观察数据先脱敏再落库是全表红线。
      *
-     * @param turnId   轮次 ID
-     * @param tenantId 租户 ID
-     * @param sessionId 会话 ID
-     * @param userId   用户 ID
-     * @param branches 分支结果列表（与标签同序；每个分支含状态/答复/工具节点）
+     * <p><b>并行阶段时间口径（spec observability-baseline）</b>：{@code wallClockMs} 是各分支
+     * 墙钟区间的并集（用户实际等待），写入 {@code total_ms} 列；{@code cumulativeMs} 是各分支
+     * 区间长度之和（总计算量），写入 detail_json 的 {@code timing} 节点。两者由
+     * {@link com.ai.agent.IntervalUnion} 在编排器收口时算好传入——本方法只负责落库，
+     * 不重复计算（单一口径，避免两处算法漂移）。观测字段写失败不影响轮次终态。
+     *
+     * @param turnId       轮次 ID
+     * @param tenantId     租户 ID
+     * @param sessionId    会话 ID
+     * @param userId       用户 ID
+     * @param branches     分支结果列表（与标签同序；每个分支含状态/答复/工具节点）
+     * @param wallClockMs  分支墙钟区间并集（毫秒，写 total_ms）
+     * @param cumulativeMs 分支区间累计和（毫秒，写 timing 节点）
      * @return true 写入成功
      */
     public boolean recordSubtasks(long turnId, Long tenantId, Long sessionId, String userId,
-                                  java.util.List<com.ai.agent.MixedIntentOrchestrator.BranchRecord> branches) {
+                                  java.util.List<com.ai.agent.MixedIntentOrchestrator.BranchRecord> branches,
+                                  long wallClockMs, long cumulativeMs) {
         try {
             LocalDateTime now = LocalDateTime.now();
             TurnDiagnostic d = findByTurnId(turnId);
@@ -344,6 +353,13 @@ public class DiagnosticRecorder {
                 isNew = true;
             }
             ObjectNode root = parseRoot(d.getDetailJson());
+            // 时间口径落库（spec 并行阶段）：墙钟并集进 total_ms 列（DDL 注释即此语义），
+            // 累计和进 detail_json.timing——两者并存，排障时可对照"等待多久 / 烧了多少计算"
+            d.setTotalMs(wallClockMs);
+            ObjectNode timing = root.putObject("timing");
+            timing.put("wallClockMs", wallClockMs);
+            timing.put("cumulativeMs", cumulativeMs);
+
             ArrayNode subtasks = root.putArray("subtasks");
             for (com.ai.agent.MixedIntentOrchestrator.BranchRecord branch : branches) {
                 ObjectNode st = subtasks.addObject();

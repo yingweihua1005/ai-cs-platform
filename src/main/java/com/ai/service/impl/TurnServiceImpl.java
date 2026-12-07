@@ -481,8 +481,9 @@ public class TurnServiceImpl implements TurnService {
                     o.tag(), MixedIntentOrchestrator.statusOf(o), o.elapsedMs(),
                     o.answer(), o.failure(), branchTools.get(o.tag())));
         }
+        // 时间口径：墙钟并集写 total_ms、累计和写 timing 节点（spec 并行阶段时间口径）
         diagnosticRecorder.recordSubtasks(turnId, tenantId, sessionId,
-                identity.getUserId(), records);
+                identity.getUserId(), records, merged.wallClockMs(), merged.cumulativeMs());
 
         // 汇总文本输出守卫：只在汇总点执行一次（spec「输出守卫单次执行」）
         GuardDecision outputDecision = inputGuardService.decideOutput(merged.answer());

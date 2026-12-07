@@ -258,6 +258,33 @@ class MixedIntentOrchestratorTest {
     }
 
     @Test
+    @DisplayName("8.1 并行阶段时间口径：重叠分支的墙钟并集 < 累计和，且两者都落进 MergeResult")
+    void parallelTimingUsesUnionNotSum() {
+        // 三个分支各睡 200ms 并行执行（几乎同时起止）→ 墙钟并集≈200ms，累计≈600ms。
+        // 若误用简单累加，wallClock 会接近累计（虚高 3 倍）——这正是 spec 要防的口径错误。
+        MixedIntentOrchestrator.MergeResult result = orchestrator.orchestrate(
+                mixedIntent("TICKET", "GEO", "WEATHER"),
+                "报下工单，看下城市，查下天气",
+                tag -> {
+                    Thread.sleep(200);
+                    return tag + " 的答复";
+                },
+                countingObserver());
+
+        long wall = result.wallClockMs();
+        long cumulative = result.cumulativeMs();
+        // 累计 = 三段实际耗时之和，应接近 600ms（每分支约 200ms）
+        assertTrue(cumulative >= 500 && cumulative <= 1500,
+                "累计应为三分支耗时之和（约 600ms），实际=" + cumulative);
+        // 墙钟并集应显著小于累计——三个分支并行，重叠段只算一次
+        assertTrue(wall < cumulative,
+                "并行分支墙钟并集应小于累计，实际 wall=" + wall + " cumulative=" + cumulative);
+        // 墙钟并集不应离谱到 0（分支确实各跑了一阵），且不应超过累计
+        assertTrue(wall > 0 && wall <= cumulative,
+                "墙钟并集应在 (0, cumulative] 区间，实际 wall=" + wall);
+    }
+
+    @Test
     @DisplayName("5.2 statusOf 五态映射：success/gated/empty/timeout/error 单一口径")
     void statusOfCoversFiveStates() {
         assertTrue(MixedIntentOrchestrator.statusOf(

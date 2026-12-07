@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>更新记录 · AI 智能体平台</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="changelog-wrap">
+  <div class="changelog-inner">
+    <div class="changelog-head">
+      <h1>更新记录</h1>
+      <a href="/" id="backLink">← 返回对话</a>
+    </div>
+    <div id="releaseList"></div>
+  </div>
+</div>
+
+<!-- jQuery 走本地 webjar（tasks 10.1，不用 CDN） -->
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script src="/js/releases.js"></script>
+<script>
+(function ($) {
+  // 版本数组即唯一数据源；数据定义在 releases.js，页面只负责渲染。
+  // 侧栏与记录页共用同一数组，新增版本只在数组首位插入即可两处同步。
+  var releases = window.AICS_RELEASES || [];
+  var list = $('#releaseList');
+
+  if (!releases.length) {
+    list.html('<div class="release"><div class="sub">暂无版本记录。</div></div>');
+    return;
+  }
+
+  // 数组已按倒序约定（最新在首位）；此处不再排序，保证「数组首位 = 当前版本」的单一语义。
+  releases.forEach(function (r, idx) {
+    var card = $('<div class="release"></div>');
+    if (idx === 0) { card.addClass('current'); }
+    var row = $('<div class="ver-row"></div>');
+    row.append($('<span class="ver"></span>').text('v' + r.version));
+    row.append($('<span class="date"></span>').text(r.date));
+    if (idx === 0) { row.append($('<span class="badge"></span>').text('当前版本')); }
+    card.append(row);
+    var ul = $('<ul></ul>');
+    (r.changes || []).forEach(function (c) {
+      ul.append($('<li></li>').text(c));
+    });
+    card.append(ul);
+    list.append(card);
+  });
+})(jQuery);
+</script>
+</body>
+</html>

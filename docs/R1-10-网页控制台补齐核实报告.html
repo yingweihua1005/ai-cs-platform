@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>R1 第10组 · 网页控制台补齐核实报告</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f7f8fa; color:#1d2129; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; line-height:1.65; }
+  .wrap { max-width:1160px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:27px; color:#0C447C; margin:0 0 6px; }
+  .sub { color:#4e5969; font-size:14px; margin-bottom:24px; }
+  h2 { font-size:19px; color:#0C447C; margin:32px 0 12px; padding-left:12px; border-left:4px solid #185FA5; }
+  h3 { font-size:15px; color:#085041; margin:20px 0 8px; }
+  .note { background:#E6F1FB; border:1px solid #185FA5; border-radius:8px; padding:13px 18px; font-size:14px; color:#0C447C; margin-bottom:22px; }
+  .warn { background:#FAEEDA; border:1px solid #854F0B; border-radius:8px; padding:13px 18px; font-size:14px; color:#6b4a10; margin:16px 0; }
+  table { width:100%; border-collapse:collapse; background:#fff; border-radius:8px; overflow:hidden; font-size:13.5px; margin-bottom:14px; }
+  th { background:#E6F1FB; color:#0C447C; text-align:left; padding:10px 12px; font-weight:700; border-bottom:2px solid #185FA5; }
+  td { padding:10px 12px; border-bottom:1px solid #e5e6eb; vertical-align:top; color:#1d2129; }
+  tr:last-child td { border-bottom:none; }
+  code { background:#f2f3f5; color:#B42318; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  .id { font-weight:700; color:#185FA5; white-space:nowrap; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .t-ok { background:#E1F5EE; color:#0F6E56; }
+  .t-part { background:#FAEEDA; color:#854F0B; }
+  .t-gap { background:#FEF3F2; color:#B42318; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.5px; }
+  .foot { margin-top:36px; background:#fff; border:1px solid #e5e6eb; border-radius:10px; padding:20px 24px; }
+  .foot h3 { color:#0C447C; margin-top:0; }
+  .foot ul { margin:0; padding-left:22px; }
+  .foot li { margin-bottom:7px; }
+  .small { font-size:12.5px; color:#4e5969; }
+  .ok-mark { color:#0F6E56; font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>R1 第 10 组 · 网页控制台补齐核实报告</h1>
+  <div class="sub">范围：<code>10.1</code> 静态资源与页面入口、<code>10.8</code> 版本号与更新记录 · 工程 <code>ai-cs-platform</code>（main）· 2026-12-08</div>
+
+  <div class="note">
+    <b>本轮做了什么：</b>把单文件 <code>index.html</code> 拆为「对话页 + 登录页 + 更新记录页 + 共享 CSS/JS」四文件结构，jQuery 改走本地 webjar，版本号接入单一数据源 <code>js/releases.js</code>。
+    验证用<b>隔离临时实例（端口 7099，禁企微/记忆/蒸馏/守卫/Kafka 监听）</b>做真实 HTTP 请求，现有 7070/8081 服务全程未动。
+  </div>
+
+  <h2>一、判据逐条对照</h2>
+  <table>
+    <tr><th style="width:70px">编号</th><th style="width:190px">判据要点</th><th style="width:96px">结论</th><th>证据 / 边界</th></tr>
+    <tr>
+      <td class="id">10.1</td>
+      <td>jQuery 走 webjar 3.7.1；四文件就位；<code>/</code>/<code>/login</code>/<code>/changelog.html</code> 可访问；无外部域名</td>
+      <td><span class="tag t-ok">已达成</span></td>
+      <td>真实 HTTP 全部 200（见第二节）；jQuery 返回 <code>/*! jQuery v3.7.1 ... */</code>；三页扫描无任何 <code>http(s)://</code> 外链。</td>
+    </tr>
+    <tr>
+      <td class="id">10.8</td>
+      <td>侧栏版本号入口 → <code>/changelog.html</code>；版本数据单一来源 <code>js/releases.js</code>；首位新增一条两处同步；记录页可返回</td>
+      <td><span class="tag t-ok">已达成</span></td>
+      <td>侧栏读 <code>releases[0].version</code>；记录页当前版本徽章用 <code>idx===0</code>；两页均按数组遍历无写死条数（见第三节）。</td>
+    </tr>
+    <tr>
+      <td class="id">10.2<br>10.4<br>10.5</td>
+      <td>登录表单与凭证、可收缩侧栏、流式增量渲染</td>
+      <td><span class="tag t-ok">随拆分迁移</span></td>
+      <td>原单页功能全部保留并迁至新结构：登录页提交 <code>/api/auth/login</code>、侧栏状态存 sessionStorage、SSE 用 fetch 流按 seq 续读。逐条判据验证留待 10.x 整体回归。</td>
+    </tr>
+    <tr>
+      <td class="id">10.3</td>
+      <td>未登录跳登录 / 401 清凭证跳转 / <b>注销调用后端使凭证失效</b></td>
+      <td><span class="tag t-part">前端已做·后端缺</span></td>
+      <td>前端三项均已实现（<code>authFetch</code> 统一 401 拦截、token 缺失跳 <code>/login</code>、注销清本地凭证）。<b>后端无 logout 端点</b>：<code>AuthService.logout()</code> 有实现但 <code>AuthController</code> 未暴露，凭证靠 Redis 8h TTL 自然过期。缺口如实标注，未自造端点。</td>
+    </tr>
+    <tr>
+      <td class="id">10.9<br>10.11</td>
+      <td>前端不持业务事实；身份不可篡改</td>
+      <td><span class="tag t-ok">静态确认</span></td>
+      <td>前端无工具名/模型名清单；错误文案全部取后端 <code>res.message</code>；请求体只发业务字段，身份由 Bearer 凭证确定，不发 <code>userId/tenantId</code>。</td>
+    </tr>
+  </table>
+
+  <h2>二、真实 HTTP 验证结果（隔离实例 7099）</h2>
+  <p class="small">起法：加载 <code>.env</code> + 覆盖 <code>--server.port=7099</code>、<code>--ai.cs.wecom.enabled=false</code> 等副作用开关；验证后立即停止，未触碰 7070/7071/8081。</p>
+  <table>
+    <tr><th style="width:300px">请求路径</th><th style="width:80px">状态</th><th style="width:150px">Content-Type</th><th>响应体 / 说明</th></tr>
+    <tr><td class="mono">/</td><td class="ok-mark">200</td><td>text/html</td><td>13606 B，Welcome page = index.html（启动日志确认）</td></tr>
+    <tr><td class="mono">/index.html</td><td class="ok-mark">200</td><td>text/html</td><td>13606 B，与 / 一致</td></tr>
+    <tr><td class="mono">/login</td><td class="ok-mark">200</td><td>text/html</td><td>2864 B，内容为登录页（含 <code>login-card</code>）——由 WebConsoleConfig 内部 forward，地址栏保持 /login</td></tr>
+    <tr><td class="mono">/login-page.html</td><td class="ok-mark">200</td><td>text/html</td><td>2864 B，与 /login 一致</td></tr>
+    <tr><td class="mono">/changelog.html</td><td class="ok-mark">200</td><td>text/html</td><td>1847 B，更新记录页</td></tr>
+    <tr><td class="mono">/css/app.css</td><td class="ok-mark">200</td><td>text/css</td><td>7935 B，三页共享样式</td></tr>
+    <tr><td class="mono">/js/releases.js</td><td class="ok-mark">200</td><td>text/javascript</td><td>762 B，版本单一数据源</td></tr>
+    <tr><td class="mono">/webjars/jquery/3.7.1/jquery.min.js</td><td class="ok-mark">200</td><td>text/javascript</td><td>87533 B，首行 <code>/*! jQuery v3.7.1 | (c) OpenJS Foundation ... */</code></td></tr>
+  </table>
+  <p class="small">补充确认：三页整体扫描均无任何 <code>http(s)://</code> 外部 URL；首页含 <code>releases.js</code> 引用、<code>sidebarVer</code> 节点、<code>changelog.html</code> 链接。编译 <code>mvn -o -DskipTests compile</code> 与全量 <code>mvn -o test</code>（193/193 全绿 BUILD SUCCESS）均通过。</p>
+
+  <h2>三、10.8 单一数据源语义验证</h2>
+  <p class="small">判据要求「在数组首位新增一条后两处同时更新，无需改页面结构或样式」。以下为静态语义核对结果：</p>
+  <table>
+    <tr><th style="width:300px">检查项</th><th style="width:80px">结果</th><th>说明</th></tr>
+    <tr><td>releases.js 版本数组首位</td><td class="ok-mark">R1</td><td><code>version:'R1'</code>，当前版本即数组第 0 项</td></tr>
+    <tr><td>侧栏读 <code>releases[0].version</code></td><td class="ok-mark">命中 1 处</td><td>index.html 无硬编码版本号</td></tr>
+    <tr><td>记录页当前版本徽章</td><td class="ok-mark">命中</td><td>用 <code>idx===0</code> 判定，版本号取数组字段 <code>r.version</code>，无硬编码</td></tr>
+    <tr><td>遍历方式</td><td class="ok-mark">动态</td><td>两页按数组长度/<code>forEach</code> 渲染，无写死条数——首位插入新条目后自动同步</td></tr>
+    <tr><td>记录页返回对话</td><td class="ok-mark">有</td><td><code>#backLink</code> 指向 <code>/</code></td></tr>
+  </table>
+
+  <div class="warn">
+    <b>边界与未做：</b>① 10.3 的「注销调用后端使凭证失效」未做——后端无 logout 端点，属能力缺口，未自造替身；② 未做真实断网物理拔网验证，但三页资源全部本地化、无外部域名请求，断网可用由架构保证；③ 10.10 双实例登录态、10.11 伪造身份仍属整组 E2E 范围，本轮仅做静态确认；④ 未勾选 tasks.md（10.1/10.8 的 checkbox 留待 R1 归档统一处理）。
+  </div>
+
+  <div class="foot">
+    <h3>本次代码/类变更清单（按职责分组）</h3>
+    <ul class="small">
+      <li><b>新增 Java</b>：<code>com.ai.config.WebConsoleConfig</code> —— 实现 <code>WebMvcConfigurer.addViewControllers</code>，把 <code>/login</code> 内部 forward 到 <code>/login-page.html</code>；不引模板引擎、不改鉴权语义（类级/方法级/关键分支均有中文注释）。</li>
+      <li><b>修改配置</b>：<code>pom.xml</code> —— 新增 <code>org.webjars:jquery:3.7.1</code> 本地依赖（版本写死，不用 CDN），位于 web starter 之后。</li>
+      <li><b>新增静态资源</b>：<code>static/css/app.css</code>（三页共享样式：登录/侧栏/对话/记忆面板/更新记录）；<code>static/js/releases.js</code>（版本号与更新内容唯一数据源 <code>window.AICS_RELEASES</code>）；<code>static/login-page.html</code>（独立登录页，jQuery + <code>/api/auth/login</code>）；<code>static/changelog.html</code>（按版本倒序渲染记录页，含返回对话链接）。</li>
+      <li><b>重写静态资源</b>：<code>static/index.html</code> —— 从单页拆出样式/版本数据，新增侧栏（版本号入口 + 收起/展开，状态存 sessionStorage）、统一 <code>authFetch</code>（401 跳登录）、SSE 按 seq 续读、错误文案取后端 message；保留原对话/记忆/新会话全部功能。</li>
+      <li><b>文档</b>：<code>docs/R1-10-网页控制台补齐核实报告.html</code>（本报告）；<code>docs/R1-收尾清单.html</code>（10.1/10.8 状态更新为已补齐）。</li>
+      <li><b>未改</b>：无 SQL、无鉴权过滤器、无业务 Controller；未勾选 tasks.md；<b>未动服务进程</b>（7070/7071/8081 保持现状，临时 7099 验证后已停止）。</li>
+    </ul>
+    <p class="small" style="margin-bottom:0">证据口径：所有状态均来自隔离实例真实 HTTP 响应与静态语义核对；缺口（10.3 后端注销）如实标注，未以任何模拟实现顶替。</p>
+  </div>
+</div>
+</body>
+</html>

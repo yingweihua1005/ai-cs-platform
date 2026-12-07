@@ -91,14 +91,39 @@ public class MixedIntentOrchestrator {
     /**
      * 单个分支的执行结果（tasks 5.5 subtask_finished 事件与 SUBTASK 诊断的载荷）。
      *
-     * @param tag      分支标签（ORDER/TICKET/.../GENERAL）
+     * <p><b>时间口径（spec observability-baseline「并行阶段时间口径」）</b>：除相对耗时
+     * {@code elapsedMs} 外，新增墙钟绝对起止 {@code startMs/endMs}（同一时基
+     * {@link System#currentTimeMillis()}）。只有绝对时间戳才能在收口时把并行分支投影到
+     * 同一时间轴算区间并集——单独的 elapsedMs 无起点信息，无法判断分支是否重叠。
+     *
+     * @param tag       分支标签（ORDER/TICKET/.../GENERAL）
      * @param succeeded 分支是否成功（gate 澄清分支=false，不启动 Agent）
      * @param answer    分支答复（成功=Agent 输出；门拦截=澄清话术；降级=空串）
-     * @param elapsedMs 分支耗时（毫秒；降级超时分支为 0）
+     * @param elapsedMs 分支相对耗时（毫秒；降级超时分支为 0）
      * @param failure   失败原因（成功分支为 null；timeout_15s / empty_answer / 异常摘要）
+     * @param startMs   分支开始墙钟时刻（毫秒 epoch；兼容构造缺省为 0）
+     * @param endMs     分支结束墙钟时刻（毫秒 epoch；兼容构造缺省为 0）
      */
     public record SubtaskOutcome(String tag, boolean succeeded, String answer,
-                                 long elapsedMs, String failure) {
+                                 long elapsedMs, String failure,
+                                 long startMs, long endMs) {
+
+        /**
+         * 五参兼容构造：老调用点（纯逻辑测试、外部观察者）不传绝对时间时，起止缺省 0。
+         *
+         * <p>起止为 0 的 outcome 在 {@link IntervalUnion#of} 中因 end&lt;=start 被过滤，
+         * 不参与墙钟并集/累计计算——老测试只断言状态与汇总语义，不受时间口径影响。
+         *
+         * @param tag       分支标签
+         * @param succeeded 是否成功
+         * @param answer    答复
+         * @param elapsedMs 相对耗时
+         * @param failure   失败原因
+         */
+        public SubtaskOutcome(String tag, boolean succeeded, String answer,
+                              long elapsedMs, String failure) {
+            this(tag, succeeded, answer, elapsedMs, failure, 0L, 0L);
+        }
     }
 
     /**
@@ -147,14 +172,35 @@ public class MixedIntentOrchestrator {
     /**
      * 混合轮汇总结果（outcomes 与输入标签同序，便于按顺序落事件与拼接答复）。
      *
-     * @param answer   汇总答复（模板拼接，无 LLM 润色）
-     * @param outcomes 分支结果列表（含被门拦截的分支）
-     * @param succeeded 成功分支数
-     * @param failed    失败分支数（含门拦截与降级）
-     * @param truncated 是否发生分支截断
+     * <p><b>时间口径</b>：{@code wallClockMs} 是各分支墙钟区间的并集（用户实际等待、
+     * 写 {@code total_ms}），{@code cumulativeMs} 是各分支区间长度之和（总计算量、写
+     * detail_json）。两者在 {@link #orchestrate} join 汇合后由 {@link IntervalUnion} 统一计算。
+     *
+     * @param answer       汇总答复（模板拼接，无 LLM 润色）
+     * @param outcomes     分支结果列表（含被门拦截的分支）
+     * @param succeeded    成功分支数
+     * @param failed       失败分支数（含门拦截与降级）
+     * @param truncated    是否发生分支截断
+     * @param wallClockMs  分支墙钟区间并集（毫秒）
+     * @param cumulativeMs 分支区间累计和（毫秒）
      */
     public record MergeResult(String answer, List<SubtaskOutcome> outcomes,
-                              int succeeded, int failed, boolean truncated) {
+                              int succeeded, int failed, boolean truncated,
+                              long wallClockMs, long cumulativeMs) {
+
+        /**
+         * 五参兼容构造：老调用点不传时间口径时缺省 0（老测试不断言时间字段）。
+         *
+         * @param answer    汇总答复
+         * @param outcomes  分支结果列表
+         * @param succeeded 成功分支数
+         * @param failed    失败分支数
+         * @param truncated 是否截断
+         */
+        public MergeResult(String answer, List<SubtaskOutcome> outcomes,
+                           int succeeded, int failed, boolean truncated) {
+            this(answer, outcomes, succeeded, failed, truncated, 0L, 0L);
+        }
 
         /**
          * 是否全部分支失败（整轮仍成功收口——汇总文本是降级话术集合）。
@@ -216,22 +262,37 @@ public class MixedIntentOrchestrator {
         List<String> selected = tags.subList(0, Math.min(tags.size(), max));
 
         List<CompletableFuture<SubtaskOutcome>> futures = selected.stream()
-                .map(tag -> CompletableFuture
-                        .supplyAsync(() -> executeBranch(tag, intent, message, executor, observer), workers)
-                        // 分支独立超时（spec「分支独立超时」）：执行体内部超时是第一道防线，
-                        // orTimeout 是第二道——防执行体卡在非阻塞路径让整轮无限等待；
-                        // +2s 余量给执行体自身的超时留优先触发机会（谁先到算谁的）
-                        .orTimeout(timeoutSeconds + 2L, TimeUnit.SECONDS)
-                        .exceptionally(err -> degraded(tag, err, timeoutSeconds, observer)))
+                .map(tag -> {
+                    // 派发墙钟时刻：降级分支（超时触发）拿不到 executeBranch 内部的 start，
+                    // 用它作区间起点，使降级分支占用的整段等待墙钟也计入并集
+                    long dispatchStart = System.currentTimeMillis();
+                    return CompletableFuture
+                            .supplyAsync(() -> executeBranch(tag, intent, message, executor, observer), workers)
+                            // 分支独立超时（spec「分支独立超时」）：执行体内部超时是第一道防线，
+                            // orTimeout 是第二道——防执行体卡在非阻塞路径让整轮无限等待；
+                            // +2s 余量给执行体自身的超时留优先触发机会（谁先到算谁的）
+                            .orTimeout(timeoutSeconds + 2L, TimeUnit.SECONDS)
+                            .exceptionally(err -> degraded(tag, err, timeoutSeconds, observer, dispatchStart));
+                })
                 .toList();
 
         // join 汇合：所有分支都已完成或降级（futures 内部已吞异常，join 不会抛）
         List<SubtaskOutcome> outcomes = futures.stream().map(CompletableFuture::join).toList();
         int succeeded = (int) outcomes.stream().filter(SubtaskOutcome::succeeded).count();
+
+        // 时间口径（spec 并行阶段）：把各分支的墙钟绝对区间投影到同一时间轴算并集。
+        // 只有并行分支才可能出现重叠——单分支时并集==累计==该分支区间长度，口径自洽。
+        List<long[]> intervals = outcomes.stream()
+                .map(o -> new long[]{o.startMs(), o.endMs()})
+                .toList();
+        IntervalUnion.Timing timing = IntervalUnion.of(intervals);
+
         MergeResult result = new MergeResult(merge(outcomes, truncated), outcomes,
-                succeeded, outcomes.size() - succeeded, truncated);
-        log.info("混合轮编排完成：tags={} 分支成功 {}/{} 截断={} 汇总 {} 字",
-                selected, succeeded, outcomes.size(), truncated, result.answer().length());
+                succeeded, outcomes.size() - succeeded, truncated,
+                timing.wallClockMs(), timing.cumulativeMs());
+        log.info("混合轮编排完成：tags={} 分支成功 {}/{} 截断={} 汇总 {} 字 墙钟={}ms 累计={}ms",
+                selected, succeeded, outcomes.size(), truncated, result.answer().length(),
+                timing.wallClockMs(), timing.cumulativeMs());
         return result;
     }
 
@@ -277,8 +338,11 @@ public class MixedIntentOrchestrator {
             if (requiresOrderNo(tag) && !intent.hasOrderNo()
                     && !slotExtractor.isListIntent(message)
                     && !slotExtractor.hasPlausibleIdToken(message)) {
+                // 墙钟起止：门拦截分支同样占用了从派发到判定的时间片，必须记录，
+                // 否则并集会漏算这段——虽然极短，但口径必须完整（spec 并行阶段时间口径）
+                long gatedEnd = System.currentTimeMillis();
                 SubtaskOutcome gated = new SubtaskOutcome(tag, false,
-                        clarifyTextFor(tag), elapsed(start), "order_slot_gate");
+                        clarifyTextFor(tag), elapsed(start), "order_slot_gate", start, gatedEnd);
                 observer.onFinish(gated);
                 recordBranchMetric(gated);
                 log.info("混合轮分支槽位门拦截：tag={} 不启动该分支 Agent", tag);
@@ -288,18 +352,24 @@ public class MixedIntentOrchestrator {
             String answer = executor.execute(tag);
             if (answer == null || answer.isBlank()) {
                 // 空答复是失败形态（模型输出空但未抛异常）：按降级参与汇总，不冒充成功
-                SubtaskOutcome empty = new SubtaskOutcome(tag, false, "", elapsed(start), "empty_answer");
+                long emptyEnd = System.currentTimeMillis();
+                SubtaskOutcome empty = new SubtaskOutcome(tag, false, "", elapsed(start),
+                        "empty_answer", start, emptyEnd);
                 observer.onFinish(empty);
                 recordBranchMetric(empty);
                 return empty;
             }
-            SubtaskOutcome ok = new SubtaskOutcome(tag, true, answer.strip(), elapsed(start), null);
+            long okEnd = System.currentTimeMillis();
+            SubtaskOutcome ok = new SubtaskOutcome(tag, true, answer.strip(), elapsed(start),
+                    null, start, okEnd);
             observer.onFinish(ok);
             recordBranchMetric(ok);
             return ok;
         } catch (Exception e) {
             log.warn("混合轮分支执行失败：tag={} err={}", tag, e.toString());
-            SubtaskOutcome failed = new SubtaskOutcome(tag, false, "", elapsed(start), safeMessage(e));
+            long failEnd = System.currentTimeMillis();
+            SubtaskOutcome failed = new SubtaskOutcome(tag, false, "", elapsed(start),
+                    safeMessage(e), start, failEnd);
             observer.onFinish(failed);
             recordBranchMetric(failed);
             return failed;
@@ -313,16 +383,20 @@ public class MixedIntentOrchestrator {
      * @param err           异常（CompletionException 穿透取 cause）
      * @param timeoutSeconds 超时预算（秒）
      * @param observer      事件观察者
+     * @param startMs       分支派发墙钟时刻（区间起点，超时分支占用整段等待时间）
      * @return 降级分支结果
      */
     private SubtaskOutcome degraded(String tag, Throwable err, long timeoutSeconds,
-                                    SubtaskObserver observer) {
+                                    SubtaskObserver observer, long startMs) {
         Throwable cause = err instanceof CompletionException && err.getCause() != null
                 ? err.getCause() : err;
         boolean timeout = cause instanceof TimeoutException;
         String failure = timeout ? "timeout_" + timeoutSeconds + "s" : safeMessage(cause);
         log.warn("混合轮分支降级：tag={} reason={}", tag, failure);
-        SubtaskOutcome degraded = new SubtaskOutcome(tag, false, "", 0L, failure);
+        // elapsedMs 维持历史语义 0（demo 分支"无有效产出"），但墙钟起止必须记录：
+        // 超时分支实际上占满了整段等待窗口，不记会让并集少算这段时间而虚低
+        long degradeEnd = System.currentTimeMillis();
+        SubtaskOutcome degraded = new SubtaskOutcome(tag, false, "", 0L, failure, startMs, degradeEnd);
         observer.onFinish(degraded);
         recordBranchMetric(degraded);
         return degraded;

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>R1 核实报告 · 9.1 无状态 / 8.1 并集口径 / 8.2 出向作用域</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f7f8fa; color:#1d2129; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; line-height:1.65; }
+  .wrap { max-width:1200px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:27px; color:#0C447C; margin:0 0 6px; }
+  .sub { color:#4e5969; font-size:14px; margin-bottom:24px; }
+  .cards { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:24px; }
+  .card { flex:1; min-width:250px; background:#ffffff; border:1px solid #e5e6eb; border-radius:10px; padding:16px 18px; }
+  .card .t { font-size:13px; color:#4e5969; font-weight:600; }
+  .card .v { font-size:20px; font-weight:700; margin:6px 0 4px; }
+  .card .d { font-size:12.5px; color:#4e5969; }
+  .v-ok{color:#0F6E56;} .v-part{color:#854F0B;} .v-gap{color:#B42318;}
+  h2 { font-size:19px; color:#0C447C; margin:32px 0 12px; padding-left:12px; border-left:4px solid #185FA5; }
+  h3 { font-size:15px; color:#0C447C; margin:20px 0 8px; }
+  .note { background:#E6F1FB; border:1px solid #185FA5; border-radius:8px; padding:14px 18px; font-size:13.5px; color:#0C447C; margin-bottom:20px; }
+  .warn { background:#FEF3F2; border:1px solid #B42318; border-radius:8px; padding:14px 18px; font-size:13.5px; color:#7A271A; margin:14px 0; }
+  table { width:100%; border-collapse:collapse; background:#ffffff; border-radius:8px; overflow:hidden; font-size:13px; margin-bottom:12px; }
+  th { background:#E6F1FB; color:#0C447C; text-align:left; padding:10px 11px; font-weight:700; border-bottom:2px solid #185FA5; }
+  td { padding:10px 11px; border-bottom:1px solid #e5e6eb; vertical-align:top; color:#1d2129; }
+  tr:last-child td { border-bottom:none; }
+  .id { font-weight:700; color:#185FA5; white-space:nowrap; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .t-ok  { background:#E1F5EE; color:#0F6E56; }
+  .t-part{ background:#FAEEDA; color:#854F0B; }
+  .t-gap { background:#FEF3F2; color:#B42318; }
+  code { background:#f2f3f5; color:#B42318; padding:1px 5px; border-radius:4px; font-size:12px; }
+  ul { margin:8px 0; padding-left:22px; } li { margin-bottom:5px; }
+  .foot { margin-top:36px; background:#ffffff; border:1px solid #e5e6eb; border-radius:10px; padding:18px 22px; }
+  .foot h3 { margin:0 0 10px; }
+  .small { font-size:12.5px; color:#4e5969; }
+  .ev { font-size:12px; color:#4e5969; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>R1 核实报告 · 9.1 无状态 / 8.1 并集口径 / 8.2 出向作用域</h1>
+  <div class="sub">按 <code>openspec/changes/r1-core-agent-loop/tasks.md</code> 判据逐条核实 · 现状以 main 分支代码/配置/数据库事实为准 · 2026-12-08 · <b>更新（12-08 晚）</b>：8.1 已补齐实现（墙钟并集 + total_ms 写入 + 11 用例），8.2 已拍板 A（按语义验收，零代码）；服务进程全程未动。</div>
+
+  <div class="cards">
+    <div class="card"><div class="t">9.1 无状态审查</div><div class="v v-ok">状态全合规</div><div class="d">8 类共享状态全部在 Redis/MySQL；进程内仅请求级 ThreadLocal（finally 清理）+ 实例级瞬时连接引用（持有权在 Redis 租约）。缺的是「审查清单」这份交付物。</div></div>
+    <div class="card"><div class="t">8.1 墙钟并集口径</div><div class="v v-ok">已补齐实现</div><div class="d">新增 <code>IntervalUnion</code> 纯函数算区间并集；分支记录绝对起止；<code>total_ms</code> 写墙钟并集、detail_json.timing 写累计；全量 193 用例全绿。</div></div>
+    <div class="card"><div class="t">8.2 出向作用域</div><div class="v v-ok">已定 A · 按语义验收</div><div class="d">拍板 A：改判据文字认可「每轮实例 + 不可变快照 + finally clear」等价形态，代码零改动。下文对照表作为验收证据。</div></div>
+  </div>
+
+  <div class="note">
+    <b>这份报告纠正了上一版清单的三处模糊判断：</b>9.1 从「缺失」细化为「状态本身合规、只差交付文档」；8.1 从「代码在」收敛为「采集器在、但并集口径未实现」；8.2 从「疑似缺」确定为「语义等价达成、仅命名形态不同」。三处都以代码事实为准，不再用「疑似/待确认」搪塞。
+  </div>
+
+  <h2>一、9.1 无状态审查 · 逐类核实</h2>
+  <p class="small">判据（tasks 9.1）：会话凭证、限流、租约、压缩状态、渠道连接持有权、流式映射、反馈映射、序号 <b>全部在 Redis/MySQL</b>；进程内只保留请求级与单轮级状态且必然清理。发现 JVM 全局态即视为未完成。</p>
+  <table>
+    <tr><th style="width:110px">状态类别</th><th style="width:150px">存放位置</th><th>代码事实（证据）</th><th style="width:78px">判定</th></tr>
+    <tr><td class="id">会话凭证/身份</td><td>请求级 ThreadLocal + MySQL 身份表</td><td><code>TenantContext.java:73</code> ThreadLocal HOLDER，<code>:113-115</code> clear；执行线程用不可变 <code>Identity</code> 快照显式传值（<code>TurnServiceImpl.java:194-195</code>），finally 清理（<code>:374/:447</code>）；持久化身份在 <code>channel_identity</code> / <code>platform_user</code>。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">限流</td><td>Redis INCR + EXPIRE（Lua 原子）</td><td><code>TurnRateLimiter.java:43-83</code>：用户频率 <code>userRate</code>、租户并发 <code>tenantConcurrent</code> 均为 Redis 计数；<code>RedisKeys.java:22-26</code> 键定义。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">租约</td><td>Redis SET NX PX + Lua token 校验</td><td><code>SessionLease.java:47-68</code> 会话租约（随机 token + Lua 防误删）；企微连接租约 <code>RedisKeys.CHANNEL_CONN_LEASE</code>（<code>:38/:60</code>）。TTL 兜底自愈。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">压缩状态</td><td>Redis INCR + EXPIRE（TTL 24h）</td><td><code>CompactionFailureCounter.java:29-75</code>：连续失败计数/熔断在 Redis，跨 Pod 一致；<code>GuardedCompactionMiddleware.java:46-47</code> 中间件本身无状态单例。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">渠道连接持有权</td><td>持有权在 Redis 租约；连接对象在 winning 进程内</td><td>选主权威是 Redis 租约（<code>WecomConnectionManager</code> + <code>RedisKeys.java:38</code>）；<code>WecomClientHolder.java:31</code> 是本实例 volatile 引用。物理 WebSocket 对象必然只在持租约进程内——这与「全局一致状态放共享存储」不冲突：共享的是"谁能持有"，不是连接对象本身。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">流式映射</td><td>Redis（TTL 24h）</td><td><code>WecomStreamRelay.java:143-166</code>：<code>bindTurn</code> 写 <code>TURN_CHANNEL_MAP</code>（turnId→reqId/chatId/sessionId JSON），<code>contextOf</code> 读；<code>RedisKeys.java:40-41/:68</code>。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">反馈映射</td><td>无状态编码 + MySQL</td><td><code>WecomFeedbackProcessor.java:86-112</code>：feedback id 直接编码 <code>fb-{turnId}</code>（无映射表），落 <code>channel_feedback</code>（MySQL）；msgid 排重复用渠道去重表 <code>dedupOps.tryRecord</code>。</td><td><span class="tag t-ok">合规</span></td></tr>
+    <tr><td class="id">序号</td><td>Redis INCR + MySQL 自增</td><td><code>RedisKeys.java:31-32</code> <code>TURN_EVENT_SEQ</code> 全局单调 seq；实体主键 <code>IdType.AUTO</code>（<code>TurnDiagnostic.java:24</code>、<code>PlatformUser</code>），DB 自增全局唯一。</td><td><span class="tag t-ok">合规</span></td></tr>
+  </table>
+
+  <h3>进程内静态字段扫描（专门排查 JVM 全局态）</h3>
+  <p class="small">扫描 <code>static ... Map/Set/List/AtomicLong/LongAdder</code>，命中项<b>全部是不可变常量</b>，无一个可变全局状态容器：</p>
+  <ul>
+    <li><code>GuardWordMatcher.java:46</code> <code>T2S</code> 繁简转换映射表 —— 不可变常量表；敏感词 AC 自动机走 <code>WordLibrary</code> 原子引用快照 + Redis Pub/Sub 广播重建（词库本身在配置/DB）。</li>
+    <li><code>InputNormalizer.java:26/:29</code>、<code>GuardReviewService.java:99</code> 等 —— 预编译正则 <code>Pattern</code>，不可变。</li>
+    <li><code>WecomFrame.java:203</code> <code>Mappers</code> —— 内部类，非状态容器。</li>
+    <li>其余 <code>RELEASE_SCRIPT</code>/<code>INCR_WITH_TTL</code> —— Lua 脚本常量。</li>
+  </ul>
+  <div class="note"><b>9.1 结论：</b>8 类共享状态全部合规，无 JVM 内存态承载全局一致状态；进程内只有请求级 ThreadLocal（finally 清理）与执行线程用的一次性实例（<code>ToolCallCollector</code>）。<b>唯一缺口是交付物</b>——需要把上面这张表落成一个「无状态审查清单」文档（即 tasks 9.1 字面要求），并确保 11.5 门禁复用同一份。代码层无需改动。</div>
+
+  <h2>二、8.1 诊断采集器 · 墙钟并集口径核实</h2>
+  <h3>现状：采集与落库链路齐全</h3>
+  <ul>
+    <li>实体/表：<code>TurnDiagnostic.java</code> + <code>turn_diagnostic</code>，<code>total_ms</code> 列注释即「墙钟总耗时（毫秒，<b>并行节点按并集口径</b>）」（<code>V1__init.sql:128</code>）。</li>
+    <li>写入器：<code>DiagnosticRecorder.java</code> 提供 guard / output / tools / subtasks / 通用 node 五类写入口，均为「读-合并-写」单 JSON 树，失败只记日志不阻断轮次（<code>:92-97</code> 等）。</li>
+    <li>工具耗时：<code>ToolCallCollector.java:110-124</code> 每工具节点记 <code>elapsed_ms</code>；混合意图分支耗时：<code>MixedIntentOrchestrator.BranchRecord.elapsedMs</code>（<code>:142</code>），由 <code>recordSubtasks</code> 写入 <code>subtasks[*].elapsedMs</code>。</li>
+  </ul>
+  <div class="warn">
+    <b>缺口（真实，非勾选滞后）：spec 判据「并行阶段时间口径」未落地。</b><br>
+    spec 原文（<code>observability-baseline/spec.md:24-27</code>）：<i>墙钟耗时取区间并集而非简单累加，同时保留累计耗时字段</i>。核实发现：<br>
+    ① <code>TurnDiagnostic.totalMs</code>（<code>TurnDiagnostic.java:46</code>）<b>全仓无任何 <code>setTotalMs</code> 调用、无 SQL 写入</b>——该列恒为 DDL 默认值 0；<br>
+    ② 无 start/end 时间区间字段、无区间并集（union/overlap）算法——<code>subtasks[*].elapsedMs</code> 只是各分支独立耗时，没有「取并集汇总为整轮墙钟」的计算；<br>
+    ③ 现有 <code>GuardDecision.totalMs</code> 是<b>守卫阶段</b>耗时（<code>GuardDecision.java:64</code>），不是整轮墙钟，语义不同，不能顶替。
+  </div>
+  <p class="small"><b>要补什么：</b>让执行主链路在终态前计算整轮墙钟（区间并集），写入 <code>turn_diagnostic.total_ms</code> 并回填 status；并行分支保留各自 <code>elapsedMs</code>（累计口径）。同时补一条 spec 对应的验证记录（构造并行分支，断言 total_ms ≤ 整轮墙钟、且小于各分支耗时累加）。<b>这是代码缺口，不是文档缺口。</b></p>
+
+  <div class="note">
+    <b>✅ 12-08 晚已补齐（上述缺口全部关闭）：</b><br>
+    <b>① 纯函数算法</b>：新增 <code>com.ai.agent.IntervalUnion</code>——输入各分支 <code>[startMs,endMs]</code>，排序后线性合并重叠/相含区间得墙钟并集，同时累加各段长度得累计值；无效/零长度区间过滤。<br>
+    <b>② 绝对时间采集</b>：<code>SubtaskOutcome</code> 增 <code>startMs/endMs</code>（保留 5 参兼容构造），四类分支（成功/空答复/异常/门拦截）记录真实起止，超时降级分支以派发时刻为起点记满整段等待窗。<br>
+    <b>③ 落库</b>：<code>DiagnosticRecorder.recordSubtasks</code> 增两参，墙钟并集写 <code>total_ms</code> 列、累计写 <code>detail_json.timing</code>；两个消费点（<code>TurnServiceImpl</code>/<code>TurnChatServiceImpl</code>）在 join 后串行收口传入。<br>
+    <b>④ 验证</b>：<code>IntervalUnionTest</code> 10 用例（重叠/相含/相接/乱序/空档/无效过滤/恒等关系）+ <code>MixedIntentOrchestratorTest</code> 新增 1 条并行时间口径用例。实测三分支并行 <b>墙钟 203ms / 累计 609ms</b>，并集显著小于累加——口径正确。全量 <b>193 用例全绿</b>。<br>
+    <b>边界</b>：非混合轮（单分支）没有并行区间，<code>total_ms</code> 维持 0——spec 该判据针对「并行执行的模型调用」，单分支无并集语义，不在本条范围。
+  </div>
+
+  <h2>三、8.2 出向调用作用域 · ScopeHandle 核实</h2>
+  <h3>语义 vs 形态对比（易混淆，必须用表格）</h3>
+  <table>
+    <tr><th style="width:150px">维度</th><th>tasks 8.2 字面判据</th><th>当前实现（代码事实）</th><th style="width:78px">语义</th></tr>
+    <tr><td class="id">线程池复用不串轮</td><td><code>ScopeHandle</code> + try-with-resources</td><td><code>ToolCallCollector.java:26-28</code> 每轮 new 一个实例，状态全是实例字段、不依赖 ThreadLocal，「天然免疫线程池复用串轮」。</td><td><span class="tag t-ok">达成</span></td></tr>
+    <tr><td class="id">身份跨线程</td><td>close 恢复上一层</td><td><code>TenantContext.java:24-73</code> 不可变 <code>Identity</code> 快照显式传值，执行线程 set（<code>TurnServiceImpl:195</code>）+ finally clear（<code>:374/:447</code>）；不靠 ThreadLocal 传播。</td><td><span class="tag t-ok">达成</span></td></tr>
+    <tr><td class="id">异常路径恢复</td><td>close() 在异常时也恢复</td><td>finally 块兜底清理（<code>TurnServiceImpl:365-374/:445-447</code>）；诊断采集异常逐事件 catch、不污染下一轮（<code>ToolCallCollector:77-80</code>）。</td><td><span class="tag t-ok">达成</span></td></tr>
+    <tr><td class="id">命名抽象</td><td>显式 <code>ScopeHandle</code> 类</td><td>全仓无 <code>ScopeHandle</code> 类、无 try-with-resources 作用域（grep 全仓 0 命中）。</td><td><span class="tag t-gap">缺失</span></td></tr>
+  </table>
+  <p class="small"><b>关键辨析：</b>「恢复上一层」这个语义在两种架构下需求不同。tasks 判据假设的是<b>作用域嵌套</b>（一个线程串行跑多轮、需要层层恢复）；而当前执行模型是<b>一轮一个执行实例/虚拟线程</b>（<code>TurnServiceImpl.java:412</code> 注释「虚拟线程不复用请求上下文」），轮次结束对象即丢弃，不需要「恢复到上一层」——清空（clear）就已足够且更安全。所以语义目标（不串轮、异常清理）已达成，缺的只是判据描述的那个具体类名/形态。</p>
+  <div class="note">
+    <b>✅ 12-08 晚已拍板：选 A · 按语义验收。</b><br>
+    依据：上表三项「达成」（线程池复用不串轮、身份跨线程、异常路径恢复）均来自代码事实，<code>ToolCallCollector</code> 每轮实例 + <code>TenantContext</code> 不可变快照 + finally clear 已完整覆盖 ScopeHandle 意图。执行模型是<b>一轮一个执行实例/虚拟线程</b>，轮次结束对象即丢弃，「恢复上一层」在本模型下无需求——clear 即足够且更安全。<br>
+    <b>处理</b>：以本节对照表作为验收证据，8.2 判据按等价形态验收；<b>代码零改动</b>，不新增 <code>ScopeHandle</code>（避免与「一轮一实例」模型功能重叠）。待总报告归档时把 tasks 8.2 / spec 的字面「ScopeHandle + try-with-resources」文字修订为「每轮实例 + 不可变快照 + finally clear 等价形态」即可，本轮不改 tasks.md。
+  </div>
+
+  <h2>四、结论与下一步</h2>
+  <table>
+    <tr><th style="width:80px">编号</th><th style="width:150px">结论</th><th>下一步</th><th style="width:90px">是否改代码</th></tr>
+    <tr><td class="id">9.1</td><td><span class="tag t-ok">状态合规</span></td><td>把本文第一节表格落成 <code>docs/R1-无状态审查清单.md</code>（或直接在总报告引用本节），11.5 门禁复用同一份。</td><td>否（仅文档）</td></tr>
+    <tr><td class="id">8.1</td><td><span class="tag t-ok">已补齐</span></td><td>IntervalUnion 并集算法 + 绝对起止采集 + total_ms/timing 落库 + 11 用例；全量 193 全绿。</td><td>是（已做）</td></tr>
+    <tr><td class="id">8.2</td><td><span class="tag t-ok">已定 A</span></td><td>按语义验收，第三节对照表为证据；tasks/spec 文字留待归档时修订。</td><td>否</td></tr>
+  </table>
+
+  <div class="foot">
+    <h3>本次改动清单（12-08 晚更新后）</h3>
+    <ul class="small">
+      <li><b>新增 Java</b>：<code>com.ai.agent.IntervalUnion</code>（区间并集纯函数：wallClockMs 并集 / cumulativeMs 累计，含 Timing record）；<code>com.ai.agent.IntervalUnionTest</code>（10 用例）。</li>
+      <li><b>修改 Java</b>：<code>MixedIntentOrchestrator</code>（SubtaskOutcome 增 startMs/endMs + 5 参兼容构造；MergeResult 增 wallClockMs/cumulativeMs + 5 参兼容构造；orchestrate 算并集；executeBranch/degraded 记录绝对起止）；<code>DiagnosticRecorder</code>（recordSubtasks 增两参，写 total_ms + timing 节点）；<code>TurnServiceImpl</code>/<code>TurnChatServiceImpl</code>（收口传时间口径）；<code>MixedIntentOrchestratorTest</code>（+1 并行时间口径用例）。</li>
+      <li><b>文档</b>：<code>docs/R1-9.1-8.1-8.2-核实报告.html</code>（本轮按 8.1 已补齐 / 8.2 已定 A 更新，分析产物，配色写死、可分享）。</li>
+      <li><b>未改</b>：无配置、无 SQL、未勾选 tasks.md（8.2 的判据文字留待 R1 归档时统一修订）。</li>
+      <li><b>服务进程</b>：未动（7070/7071/8081 保持现状）。</li>
+    </ul>
+    <p class="small" style="margin-bottom:0">证据口径：所有「现状」均给出文件:行号，可逐条复核；标注「缺口/语义达成」处均已排除 SQL 隐式写入、隐式作用域等误判可能。</p>
+  </div>
+</div>
+</body>
+</html>

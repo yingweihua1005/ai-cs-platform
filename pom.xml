@@ -62,6 +62,13 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
+        <!-- 网页控制台 jQuery：走本地 webjar（不用 CDN），保证断网/内网环境交互可用（tasks 10.1）。
+             版本写死 3.7.1，避免 CDN 不可用或版本漂移导致页面行为变化。 -->
+        <dependency>
+            <groupId>org.webjars</groupId>
+            <artifactId>jquery</artifactId>
+            <version>3.7.1</version>
+        </dependency>
         <!-- 仅取 WebClient 用于出向 HTTP（模型 / 知识库 / MCP 之外的 HTTP 调用）；
              不启用 WebFlux 服务器（application.yml 中 spring.main.web-application-type=servlet）。 -->
         <dependency>

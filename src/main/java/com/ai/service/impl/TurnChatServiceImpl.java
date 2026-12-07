@@ -475,8 +475,9 @@ public class TurnChatServiceImpl implements TurnChatService {
                     o.tag(), com.ai.agent.MixedIntentOrchestrator.statusOf(o), o.elapsedMs(),
                     o.answer(), o.failure(), branchTools.get(o.tag())));
         }
+        // 时间口径：墙钟并集写 total_ms、累计和写 timing 节点（spec 并行阶段时间口径）
         diagnosticRecorder.recordSubtasks(turnId, tenantId, sessionId,
-                identity.getUserId(), records);
+                identity.getUserId(), records, merged.wallClockMs(), merged.cumulativeMs());
 
         // 汇总文本输出守卫一次 + 终态收口
         GuardDecision outputDecision = inputGuardService.decideOutput(merged.answer());

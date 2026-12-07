@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>登录 · AI 智能体平台</title>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+<div class="login-page">
+  <div class="login-card">
+    <h2>AI 智能体平台</h2>
+    <div class="subtitle">请使用内部账号登录</div>
+    <label for="tenantId">租户 ID</label>
+    <input id="tenantId" type="number" value="1">
+    <label for="username">账号</label>
+    <input id="username" value="demo" autocomplete="username">
+    <label for="password">口令</label>
+    <input id="password" type="password" value="demo123456" autocomplete="current-password">
+    <button class="primary" id="loginBtn">登录</button>
+    <div class="err" id="loginErr"></div>
+    <div class="hint">演示账号已预填 · 凭证仅存本地会话，不写入 URL</div>
+  </div>
+</div>
+
+<!-- jQuery 走本地 webjar（tasks 10.1，不用 CDN） -->
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<script>
+(function ($) {
+  // 已登录则直接回对话页（登录页是公开页，不做 401 拦截）。
+  // 凭证存 localStorage：多标签页/刷新后保持，且不出现在 URL 中（tasks 10.2）。
+  if (localStorage.getItem('aics_token')) {
+    location.replace('/');
+    return;
+  }
+
+  $('#loginBtn').on('click', function () {
+    $('#loginErr').text('');
+    var $btn = $(this).prop('disabled', true);
+    // 错误文案统一取后端 message（tasks 10.9：前端不持有业务事实/错误码映射）。
+    $.ajax({
+      url: '/api/auth/login',
+      method: 'POST',
+      contentType: 'application/json',
+      // 只提交登录所需三要素：身份由后端凭证确定，不传 userId/tenantId 之外的身份字段。
+      data: JSON.stringify({
+        tenantId: Number($('#tenantId').val()),
+        username: $('#username').val(),
+        password: $('#password').val()
+      })
+    }).done(function (res) {
+      if (res && res.code === 'AICS-0000' && res.data && res.data.token) {
+        // 成功：保存凭证与账号标识后跳对话页；失败分支不清空已输入的租户与账号。
+        localStorage.setItem('aics_token', res.data.token);
+        localStorage.setItem('aics_who', $('#username').val());
+        location.replace('/');
+      } else {
+        $('#loginErr').text((res && res.message) || '登录失败');
+        $btn.prop('disabled', false);
+      }
+    }).fail(function (xhr) {
+      var msg = '登录失败';
+      if (xhr.responseJSON && xhr.responseJSON.message) { msg = xhr.responseJSON.message; }
+      $('#loginErr').text(msg);
+      $btn.prop('disabled', false);
+    });
+  });
+
+  $('#password').on('keydown', function (e) {
+    if (e.key === 'Enter') { $('#loginBtn').trigger('click'); }
+  });
+})(jQuery);
+</script>
+</body>
+</html>

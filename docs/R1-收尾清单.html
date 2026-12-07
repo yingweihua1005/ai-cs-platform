@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>R1 收尾清单 · 8~12 组缺口</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#f7f8fa; color:#1d2129; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; line-height:1.65; }
+  .wrap { max-width:1180px; margin:0 auto; padding:32px 24px 64px; }
+  h1 { font-size:28px; color:#0C447C; margin:0 0 6px; }
+  .sub { color:#4e5969; font-size:14px; margin-bottom:24px; }
+  .cards { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:28px; }
+  .card { flex:1; min-width:210px; background:#ffffff; border:1px solid #e5e6eb; border-radius:10px; padding:18px 20px; }
+  .card .num { font-size:30px; font-weight:700; }
+  .card .lbl { font-size:13px; color:#4e5969; margin-top:4px; }
+  .c-blue .num{color:#185FA5;} .c-green .num{color:#0F6E56;} .c-orange .num{color:#854F0B;}
+  h2 { font-size:20px; color:#0C447C; margin:34px 0 12px; padding-left:12px; border-left:4px solid #185FA5; }
+  .p0 b{color:#B42318;} .p1 b{color:#854F0B;} .p2 b{color:#185FA5;}
+  .note { background:#E6F1FB; border:1px solid #185FA5; border-radius:8px; padding:14px 18px; font-size:14px; color:#0C447C; margin-bottom:24px; }
+  table { width:100%; border-collapse:collapse; background:#ffffff; border-radius:8px; overflow:hidden; font-size:13.5px; margin-bottom:12px; }
+  th { background:#E6F1FB; color:#0C447C; text-align:left; padding:11px 12px; font-weight:700; border-bottom:2px solid #185FA5; }
+  td { padding:11px 12px; border-bottom:1px solid #e5e6eb; vertical-align:top; color:#1d2129; }
+  tr:last-child td { border-bottom:none; }
+  .id { font-weight:700; color:#185FA5; white-space:nowrap; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .t-done, .t-ok { background:#E1F5EE; color:#0F6E56; }
+  .t-part { background:#FAEEDA; color:#854F0B; }
+  .t-gap  { background:#FEF3F2; color:#B42318; }
+  code { background:#f2f3f5; color:#B42318; padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  .foot { margin-top:36px; background:#ffffff; border:1px solid #e5e6eb; border-radius:10px; padding:20px 24px; }
+  .foot h3 { margin:0 0 10px; color:#0C447C; font-size:17px; }
+  .foot ol { margin:0; padding-left:22px; }
+  .foot li { margin-bottom:7px; }
+  .small { font-size:12.5px; color:#4e5969; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>R1 收尾清单 · 第 8~12 组缺口</h1>
+  <div class="sub">依据 <code>openspec/changes/r1-core-agent-loop/tasks.md</code> 逐条核对 · 现状均以 main 分支代码/配置事实为准 · 生成于 2026-12-08</div>
+
+  <div class="cards">
+    <div class="card c-blue"><div class="num">114 / 46 / 68</div><div class="lbl">tasks 总条目 / 已勾选 / 未勾选（勾选滞后于代码，不可只看）</div></div>
+    <div class="card c-orange"><div class="num">3 / 3 未满足</div><div class="lbl">R1 完成定义三条件：0~10 组全完成、总测试报告、archive</div></div>
+    <div class="card c-green"><div class="num">0~7 组</div><div class="lbl">核心闭环已落地且大多真实验证；缺口集中在 8~12 组</div></div>
+  </div>
+
+  <div class="note">
+    <b>怎么读这份清单：</b>「现状」写的是代码/配置里实际有什么（不是 tasks 勾选框）；「需补」是达成该条判据还差什么；「验证方式」是可执行的确认手段。优先级 <b>P0</b>=完成定义的硬门槛（必须做才敢说 R1 交付），<b>P1</b>=能力缺口（需补实现），<b>P2</b>=常设门禁重跑。
+  </div>
+
+  <h2 class="p0">P0 · 完成定义的硬门槛 <b>（必须先清）</b></h2>
+  <table>
+    <tr><th style="width:52px">编号</th><th style="width:190px">任务</th><th style="width:80px">现状</th><th>需补什么</th><th style="width:250px">验证方式</th></tr>
+    <tr><td class="id">12.6</td><td>输出 docs/R1-测试报告.md</td><td><span class="tag t-gap">缺失</span></td><td>新建该报告，覆盖全部 12 组任务，每条标注「已端到端验证 / 仅验证局部 / 未验证」并附证据。docs 现只有 M2/M3/M4/4.2 等分模块报告，无总报告。</td><td>逐组对照 tasks.md 勾选 + 分模块报告 + 本次真实运行记录，汇总成一份。</td></tr>
+    <tr><td class="id">12.7</td><td>openspec validate + archive</td><td><span class="tag t-gap">未做</span></td><td><code>openspec validate r1-core-agent-loop --strict</code> 通过后执行 archive，把增量规格合入主规格。<code>openspec/</code> 下目前只有 <code>changes/</code>，无 <code>specs/</code>。</td><td>archive 后 <code>openspec/specs/</code> 出现 11 个 capability 主规格目录。</td></tr>
+    <tr><td class="id">12.2</td><td>双实例 E2E + 企微选主/主备接管</td><td><span class="tag t-part">局部</span></td><td>单聊/群聊链路已真实跑通（turn 253/254），但「kill 持连接主实例后备实例接管」未实测——渠道是唯一有单点语义的部分，必须实测。</td><td>起 7070/7071 共享同一 bot，确认只有一条连接；kill 持租约实例，观察另一实例在租约 TTL 到期后建连并继续收发消息。</td></tr>
+    <tr><td class="id">9.1</td><td>无状态审查清单</td><td><span class="tag t-gap">缺失</span></td><td>产出审查清单，逐类标注会话凭证/限流/租约/压缩状态/渠道连接持有权/流式映射/反馈映射/序号的存放位置（Redis/MySQL/Kafka）。发现 JVM 内存态即视为未完成。</td><td>产出文档 + 抽查 <code>static</code> 字段；与 11.5 用同一份清单。</td></tr>
+    <tr><td class="id">8.6</td><td>可观测基线验证（五项）</td><td><span class="tag t-part">代码有·未验</span></td><td>补一份验证记录覆盖：失败轮次仍有完整链路、诊断写入失败不阻断、并行耗时区间并集口径、指标可抓取、脱敏后 JSON 合法。</td><td>失败轮次 E2E + 手动注入诊断写失败 + <code>curl /actuator/prometheus</code> + JSON 合法性校验。</td></tr>
+    <tr><td class="id">9.6</td><td>多实例 HA 验证（八项）</td><td><span class="tag t-gap">缺报告</span></td><td>补验证记录覆盖：任意实例处理任意请求、重启不丢状态、扩容不改行为、kill 自愈、优雅停机无悬挂轮次、Redis 不可用明确拒绝、超容量明确拒绝、内存/连接数稳定在上限内。</td><td>双实例起，逐项构造场景并留存日志/截图证据。</td></tr>
+  </table>
+
+  <h2 class="p1">P1 · 能力缺口 <b>（代码层需补/需确认）</b></h2>
+  <table>
+    <tr><th style="width:52px">编号</th><th style="width:190px">任务</th><th style="width:80px">现状</th><th>需补什么</th><th style="width:250px">验证方式</th></tr>
+    <tr><td class="id">8.2</td><td>出向调用作用域 ScopeHandle</td><td><span class="tag t-gap">疑似缺</span></td><td>全仓无 <code>ScopeHandle</code> 命名组件，仅 <code>TraceContext</code> + 若干 <code>close()</code>。需确认是否已用 try-with-resources 实现等价语义；若无，补显式 ScopeHandle，保证线程池复用不串轮、异常路径也恢复上一层。</td><td>并发两轮 + 强制异常，检查出向作用域在下一轮开始时已复位。</td></tr>
+    <tr><td class="id">8.1</td><td>轮次诊断采集器</td><td><span class="tag t-done">代码在</span></td><td><code>TurnDiagnostic</code> entity/mapper/repository + <code>DiagnosticRecorder</code> 均在。缺「墙钟并集口径」的落地确认（并行节点耗时按区间并集，不出现累加值&gt;总耗时）。</td><td>按 turnId 回查诊断；构造并行节点，核对并集耗时 ≤ 总耗时。</td></tr>
+    <tr><td class="id">8.3/8.4/8.5</td><td>落库不阻断 / Prometheus / 脱敏</td><td><span class="tag t-part">代码在·未验</span></td><td>actuator + micrometer-registry-prometheus 依赖在，配置暴露 <code>health,info,prometheus</code>；脱敏相关实现命中多文件。需确认 8.3 诊断失败只告警不中断、8.4 指标可抓到轮次/模型/工具/SSE、8.5 长数字 ID 不被误判破坏 JSON 结构。</td><td>见 8.6 的五项验证；指标名逐个核对。</td></tr>
+    <tr><td class="id">9.2</td><td>优雅停机</td><td><span class="tag t-part">配置在·链路未验</span></td><td><code>application.yml</code> 有 <code>shutdown: graceful</code> + 30s；多个类有 shutdown 逻辑。缺「停接新轮次→在途收口→主动释放会话租约与企微连接租约→关消费者」完整链路及超期强制中断终态的验证。</td><td>SIGTERM 后查无悬挂轮次、无租约残留、无事件丢失（并入 12.5）。</td></tr>
+    <tr><td class="id">9.3</td><td>健康探针分级</td><td><span class="tag t-part">配置在·覆盖待核</span></td><td><code>application.yml</code> 有 liveness/readiness state + probes 分组。需确认 readiness 是否真覆盖 Redis/MySQL/Kafka/模型可达性，且依赖挂时摘流量而非重启进程。</td><td>分别停依赖，观察 readiness 变 DOWN、liveness 仍 UP、Pod 不被重启。</td></tr>
+    <tr><td class="id">9.4/9.5</td><td>容量背压 / 故障降级矩阵</td><td><span class="tag t-part">部分在</span></td><td>有界池 + <code>TurnExecutorConfig</code> + RateLimiter 在。需核对租户级配额隔离、以及 <code>design.md</code> §5.1 降级矩阵逐项实现（Redis/MySQL fail-closed；Kafka/PubSub 降级继续；模型全失效兜底；MCP/企微不可达 fail-fast）。</td><td>逐格对照 §5.1 构造故障，核对实际行为；单租户打满不影响他租户。</td></tr>
+    <tr><td class="id">10.1</td><td>前端静态资源与页面拆分</td><td><span class="tag t-ok">已补齐</span></td><td>已拆为 <code>index.html</code>/<code>login-page.html</code>/<code>changelog.html</code>/<code>css/app.css</code> + <code>js/releases.js</code>；pom 加 <code>org.webjars:jquery:3.7.1</code>；新增 <code>WebConsoleConfig</code> 让 <code>/login</code> 可访问。隔离实例 7099 真实 HTTP 验证：全部入口 200、无外部域名、jQuery webjar 返回真实 3.7.1。详见 <code>docs/R1-10-网页控制台补齐核实报告.html</code>。</td><td>✅ 已验：<code>/</code>/<code>/login</code>/<code>/changelog.html</code> 均 200；三页无外部 URL；jQuery webjar 87533 B。</td></tr>
+    <tr><td class="id">10.8</td><td>版本号与更新记录</td><td><span class="tag t-ok">已补齐</span></td><td>侧栏版本号入口 → <code>/changelog.html</code>；版本数据单一来源 <code>js/releases.js</code>（<code>window.AICS_RELEASES</code>），侧栏读 <code>releases[0].version</code>、记录页用 <code>idx===0</code> 标当前，均无硬编码、按数组动态遍历，首位新增即两处同步。</td><td>✅ 已验静态语义：首位新增一条两处同步；记录页可返回对话页。</td></tr>
+    <tr><td class="id">10.2~10.7<br>10.9~10.11</td><td>登录态/布局/流式/失败保护/会话切换/前端验证</td><td><span class="tag t-part">功能在·判据未逐条验</span></td><td>单页已含登录表单、对话、SSE、长期记忆面板、新会话、退出。需逐条对照判据确认：401 跳转、侧栏可收缩且状态持久化、delta 增量追加与断线续读、四类失败提示来自后端错误码、会话隔离、前端不持业务事实、双实例登录态保持、身份不可篡改。</td><td>浏览器实操 + 全局搜索前端无业务常量表 + 请求体伪造 userId/tenantId 验证无效。</td></tr>
+  </table>
+
+  <h2 class="p2">P2 · 横切门禁重跑 <b>（常设，每次交付前）</b></h2>
+  <table>
+    <tr><th style="width:52px">编号</th><th style="width:190px">任务</th><th style="width:80px">现状</th><th>需补什么</th><th style="width:250px">验证方式</th></tr>
+    <tr><td class="id">11.1</td><td>三层中文注释</td><td><span class="tag t-part">部分</span></td><td>M4 报告记录已覆盖 13 类/29 处；未对全部文件逐行审计（89 文件）。补齐类级/方法级/方法体内关键分支注释，抽查无裸方法。</td><td>抽查新增类（如企微身份、绑定 repository）每个方法都有注释与关键分支说明。</td></tr>
+    <tr><td class="id">11.2~11.8</td><td>阿里规范 / Lombok 安全 / 无替身 / 无内存态 / fail-fast / 幂等 / 隐私</td><td><span class="tag t-part">需重跑确认</span></td><td>逐项核对：线程池不用 Executors、ThreadLocal 回收、敏感字段 <code>@ToString.Exclude</code> + <code>annotationProcessorPaths</code>、无假数据/模拟模型、无 JVM 全局态、fail-fast/closed、三类幂等、日志无密钥/PII。</td><td>静态检查 + <code>javap</code> 确认 Lombok 生效 + 结合 9.1 清单 + 日志抽查。</td></tr>
+    <tr><td class="id">11.9/11.10</td><td>规格追溯 / 文档同步</td><td><span class="tag t-part">曾通过·需重跑</span></td><td>抽查 Scenario 能定位到测试方法；<code>python3 tools/render-docs.py --check</code> 与 <code>openspec validate --all --strict</code> 均通过（M4 时通过，按最近一次重跑结果为准）。</td><td>两条命令重跑；抽 3 条 Scenario 反查测试方法名。</td></tr>
+    <tr><td class="id">12.1/12.3/12.4/12.5</td><td>全场景 E2E / 容量压测 / 故障注入 / 优雅停机验证</td><td><span class="tag t-gap">未做</span></td><td>分模块报告有（M2~M6、4.2），但无总 E2E；容量压测（§9 目标并发、错误率/延迟分位/内存连接曲线）、故障注入（kill 实例、断 Redis/Kafka）、优雅停机验证均缺。</td><td>按 design.md §7/§9/§5.1 执行，阈值若为占位值须在报告标注（并入 12.6）。</td></tr>
+  </table>
+
+  <div class="foot">
+    <h3>建议推进顺序（按依赖，非时间估算）</h3>
+    <ol>
+      <li>先补 <b>9.1 无状态审查清单</b> 与 <b>8.1/8.2</b> 落地确认——它们是 11.5/11.9 的输入。</li>
+      <li>做 <b>12.2 企微主备接管实测</b> 与 <b>9.2/9.3/9.6 高可用验证</b>——单点语义必须实测，且需要稳定的服务运行环境（建议先把 launchd 托管做了，避免验证中实例被对话回收）。</li>
+      <li>补 <b>第 10 组网页控制台</b> 的判据缺口（页面拆分 + jQuery webjar + changelog/版本号），或先拍板修订判据为单文件形态。</li>
+      <li>重跑 <b>第 11 组门禁</b>，再执行 <b>12.1/12.3/12.4/12.5</b> 全场景 E2E。</li>
+      <li>汇总 <b>12.6 R1-测试报告.md</b>，最后 <b>12.7 validate + archive</b>，完成定义即满足。</li>
+    </ol>
+    <p class="small">说明：本清单为分析产物，未改动任何实现代码、配置或运行中的服务。所有「现状」基于 main 分支代码/配置事实与已归档的分模块测试报告，未做推测性判断；标注「疑似缺/需确认」处需以一次针对性核实为准。</p>
+  </div>
+</div>
+</body>
+</html>

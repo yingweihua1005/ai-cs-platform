@@ -4,362 +4,319 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI 智能体平台 · 最小可用体验</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2329; height: 100vh; display: flex; flex-direction: column; }
-  header { background: #fff; border-bottom: 1px solid #e5e6eb; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-  header .brand { font-size: 17px; font-weight: 600; }
-  header .brand .ver { font-size: 11px; font-weight: 400; color: #86909c; margin-left: 8px; padding: 2px 6px; background: #f2f3f5; border-radius: 4px; }
-  header .who { font-size: 13px; color: #86909c; }
-  header .who button { margin-left: 12px; }
-  button { font-size: 13px; padding: 6px 14px; border: 1px solid #c9cdd4; background: #fff; border-radius: 6px; cursor: pointer; color: #1f2329; }
-  button:hover { border-color: #4e83fd; color: #4e83fd; }
-  button.primary { background: #4e83fd; border-color: #4e83fd; color: #fff; }
-  button.primary:hover { background: #3c6fd8; color: #fff; }
-  button:disabled { opacity: .5; cursor: not-allowed; }
-  /* 登录层 */
-  #loginView { flex: 1; display: flex; align-items: center; justify-content: center; }
-  .login-card { background: #fff; padding: 32px; border-radius: 12px; width: 360px; box-shadow: 0 4px 20px rgba(0,0,0,.06); }
-  .login-card h2 { font-size: 18px; margin-bottom: 20px; text-align: center; }
-  .login-card label { display: block; font-size: 13px; color: #4e5969; margin: 12px 0 6px; }
-  .login-card input { width: 100%; padding: 9px 11px; border: 1px solid #c9cdd4; border-radius: 6px; font-size: 14px; }
-  .login-card input:focus { outline: none; border-color: #4e83fd; }
-  .login-card .primary { width: 100%; margin-top: 22px; padding: 10px; font-size: 14px; }
-  .login-card .hint { font-size: 12px; color: #86909c; margin-top: 14px; text-align: center; line-height: 1.6; }
-  .err { color: #f53f3f; font-size: 13px; margin-top: 10px; min-height: 18px; text-align: center; }
-  /* 对话层 */
-  #chatView { flex: 1; display: none; flex-direction: column; overflow: hidden; }
-  #messages { flex: 1; overflow-y: auto; padding: 24px; max-width: 860px; width: 100%; margin: 0 auto; }
-  .msg { margin-bottom: 20px; line-height: 1.7; }
-  .msg .role { font-size: 12px; color: #86909c; margin-bottom: 6px; }
-  .msg .bubble { display: inline-block; padding: 10px 14px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
-  .msg.user { text-align: right; }
-  .msg.user .bubble { background: #4e83fd; color: #fff; border-bottom-right-radius: 2px; }
-  .msg.assistant .bubble { background: #fff; border: 1px solid #e5e6eb; border-bottom-left-radius: 2px; }
-  .msg.assistant .bubble .cursor { display: inline-block; width: 6px; height: 15px; background: #4e83fd; vertical-align: middle; animation: blink 1s infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  .composer { border-top: 1px solid #e5e6eb; background: #fff; padding: 16px 24px; flex-shrink: 0; }
-  .composer .inner { max-width: 860px; margin: 0 auto; display: flex; gap: 10px; }
-  .composer textarea { flex: 1; resize: none; border: 1px solid #c9cdd4; border-radius: 8px; padding: 10px 12px; font-size: 14px; height: 52px; font-family: inherit; }
-  .composer textarea:focus { outline: none; border-color: #4e83fd; }
-  .composer button { padding: 0 22px; }
-  /* 长期记忆面板（M2） */
-  #memoryPanel { position: absolute; top: 56px; right: 24px; width: 400px; max-height: calc(100vh - 90px);
-    background: #fff; border: 1px solid #e5e6eb; border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.12);
-    display: none; flex-direction: column; overflow: hidden; z-index: 10; }
-  #memoryPanel.open { display: flex; }
-  .mp-head { padding: 14px 16px; border-bottom: 1px solid #e5e6eb; display: flex; align-items: center; justify-content: space-between; }
-  .mp-head .title { font-size: 15px; font-weight: 600; }
-  .mp-head .sub { font-size: 12px; color: #86909c; margin-top: 3px; }
-  .mp-close { border: none; padding: 2px 8px; font-size: 18px; color: #86909c; }
-  .mp-list { overflow-y: auto; padding: 12px 16px; }
-  .mp-empty { font-size: 13px; color: #86909c; text-align: center; padding: 30px 0; }
-  .mp-item { border: 1px solid #e5e6eb; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; cursor: pointer; }
-  .mp-item:hover { border-color: #4e83fd; }
-  .mp-item .content { font-size: 13px; line-height: 1.6; word-break: break-word; }
-  .mp-item .meta { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .mp-tag { font-size: 11px; padding: 2px 7px; border-radius: 4px; }
-  .mp-tag.active { background: #e8ffea; color: #00b42a; }
-  .mp-tag.inactive { background: #f2f3f5; color: #86909c; }
-  .mp-tag.hit { background: #e8f3ff; color: #4e83fd; }
-  .mp-tag.meta-txt { background: transparent; color: #86909c; padding: 2px 0; }
-  .mp-detail { display: none; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e5e6eb;
-    font-size: 12px; color: #4e5969; line-height: 1.7; }
-  .mp-detail.show { display: block; }
-  .mp-detail b { color: #1f2329; font-weight: 600; }
-</style>
+<link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
-<header>
-  <div class="brand">AI 智能体平台 <span class="ver">R1 · 最小可用</span></div>
-  <div class="who" id="whoArea" style="display:none;">
-    <span id="sessionHint" style="margin-right:12px;"></span>
-    <span id="whoText"></span>
-    <button id="memoryBtn">长期记忆</button>
-    <button id="newSessionBtn">新会话</button>
-    <button id="logoutBtn">退出</button>
-  </div>
-</header>
 
-<div id="loginView">
-  <div class="login-card">
-    <h2>登录</h2>
-    <label>租户 ID</label>
-    <input id="tenantId" type="number" value="1">
-    <label>账号</label>
-    <input id="username" value="demo">
-    <label>口令</label>
-    <input id="password" type="password" value="demo123456">
-    <button class="primary" id="loginBtn">登录</button>
-    <div class="err" id="loginErr"></div>
-    <div class="hint">演示账号已预填 · 登录后可提问，答案由真实主模型流式生成</div>
-  </div>
-</div>
+<button id="expandBtn" title="展开侧栏" aria-label="展开侧栏">☰</button>
 
-<div id="memoryPanel">
-  <div class="mp-head">
-    <div>
-      <div class="title">长期记忆</div>
-      <div class="sub" id="mpSub">—</div>
+<div class="app">
+  <!-- 侧栏：品牌区（版本号入口 + 收起按钮）、导航、会话列表、退出 -->
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="name">AI 平台 <a href="/changelog.html" class="ver" id="sidebarVer" title="查看更新记录">—</a></div>
+      <button id="collapseBtn" title="收起侧栏" aria-label="收起侧栏">«</button>
     </div>
-    <button class="mp-close" id="mpClose">×</button>
-  </div>
-  <div class="mp-list" id="mpList"><div class="mp-empty">加载中…</div></div>
-</div>
-
-<div id="chatView">
-  <div id="messages"></div>
-  <div class="composer">
-    <div class="inner">
-      <textarea id="question" placeholder="输入你的问题，回车发送…"></textarea>
-      <button class="primary" id="sendBtn">发送</button>
+    <div class="nav">
+      <div class="section">会话</div>
+      <div class="session-item active" id="currentSessionItem">新会话</div>
     </div>
-  </div>
+    <div class="sidebar-foot">
+      <div class="who" id="whoText">—</div>
+      <button id="memoryBtn">长期记忆</button>
+      <button id="newSessionBtn">新会话</button>
+      <button id="logoutBtn">退出登录</button>
+    </div>
+  </aside>
+
+  <!-- 主对话区 -->
+  <main class="main">
+    <div class="main-head">
+      <div class="title" id="sessionHint">新会话</div>
+      <div class="actions"><button id="headMemoryBtn">长期记忆</button></div>
+    </div>
+
+    <div id="memoryPanel">
+      <div class="mp-head">
+        <div>
+          <div class="title">长期记忆</div>
+          <div class="sub" id="mpSub">—</div>
+        </div>
+        <button class="mp-close" id="mpClose" aria-label="关闭">×</button>
+      </div>
+      <div class="mp-list" id="mpList"><div class="mp-empty">加载中…</div></div>
+    </div>
+
+    <div id="messages"></div>
+    <div class="composer">
+      <div class="inner">
+        <textarea id="question" placeholder="输入你的问题，回车发送…"></textarea>
+        <button class="primary" id="sendBtn">发送</button>
+      </div>
+    </div>
+  </main>
 </div>
 
+<!-- jQuery 走本地 webjar（tasks 10.1，不用 CDN） -->
+<script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
+<!-- 版本号单一数据源：侧栏版本号与 changelog 页共用 releases.js（tasks 10.8） -->
+<script src="/js/releases.js"></script>
 <script>
-(function () {
-  var token = sessionStorage.getItem('aics_token') || '';
-  var who = sessionStorage.getItem('aics_who') || '';
-  // 当前会话 ID：null 表示下一轮新建会话。多轮记忆靠它复用同一会话槽，
-  // 点「新会话」清空即可验证上下文隔离。
+(function ($) {
+  // 身份凭证只从 localStorage 读；业务请求体不携带可篡改的 userId/tenantId（tasks 10.11）。
+  var token = localStorage.getItem('aics_token') || '';
+
+  // 未登录访问对话页 → 跳登录页（tasks 10.3）。凭证缺失不做任何受保护请求。
+  if (!token) {
+    location.replace('/login');
+    return;
+  }
+
+  // 当前会话 ID：null 表示下一轮新建会话；多轮记忆靠它复用同一会话槽。
   var sessionId = sessionStorage.getItem('aics_session') || null;
+  var who = localStorage.getItem('aics_who') || '';
 
-  var $ = function (id) { return document.getElementById(id); };
-
-  function refreshSessionHint() {
-    $('sessionHint').textContent = sessionId ? ('会话 #' + sessionId) : '新会话';
-  }
-
-  function showChat() {
-    $('loginView').style.display = 'none';
-    $('chatView').style.display = 'flex';
-    $('whoArea').style.display = 'block';
-    $('whoText').textContent = who;
-    refreshSessionHint();
-  }
-  function showLogin() {
-    $('loginView').style.display = 'flex';
-    $('chatView').style.display = 'none';
-    $('whoArea').style.display = 'none';
-  }
-  if (token) { showChat(); } else { showLogin(); }
-
-  $('loginBtn').onclick = function () {
-    $('loginErr').textContent = '';
-    var btn = this; btn.disabled = true;
-    fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tenantId: Number($('tenantId').value),
-        username: $('username').value,
-        password: $('password').value
-      })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
-        if (res.ok && res.j.code === 'AICS-0000') {
-          token = res.j.data.token;
-          who = $('username').value;
-          sessionStorage.setItem('aics_token', token);
-          sessionStorage.setItem('aics_who', who);
-          showChat();
-        } else {
-          $('loginErr').textContent = res.j.message || '登录失败';
-        }
-      }).catch(function (e) { $('loginErr').textContent = '网络错误：' + e.message; })
-      .finally(function () { btn.disabled = false; });
-  };
-
-  $('logoutBtn').onclick = function () {
-    token = ''; who = ''; sessionId = null;
-    sessionStorage.removeItem('aics_token');
-    sessionStorage.removeItem('aics_who');
-    sessionStorage.removeItem('aics_session');
-    showLogin();
-  };
-
-  function appendMsg(role, text, streaming) {
-    var wrap = document.createElement('div');
-    wrap.className = 'msg ' + role;
-    var roleLbl = document.createElement('div');
-    roleLbl.className = 'role';
-    roleLbl.textContent = role === 'user' ? '我' : '智能体';
-    var bubble = document.createElement('div');
-    bubble.className = 'bubble';
-    var content = document.createElement('span');
-    content.textContent = text || '';
-    bubble.appendChild(content);
-    if (streaming) {
-      var cursor = document.createElement('span');
-      cursor.className = 'cursor';
-      bubble.appendChild(cursor);
-    }
-    wrap.appendChild(roleLbl);
-    wrap.appendChild(bubble);
-    $('messages').appendChild(wrap);
-    $('messages').scrollTop = $('messages').scrollHeight;
-    return { content: content, cursor: cursor, bubble: bubble };
-  }
-
-  function send() {
-    var q = $('question').value.trim();
-    if (!q || !token) { return; }
-    $('question').value = '';
-    $('sendBtn').disabled = true;
-    appendMsg('user', q, false);
-    var answer = appendMsg('assistant', '', true);
-    var idem = 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-
-    // 1) 提交轮次：带上当前 sessionId 才能接续上文；null 则服务端新建会话
-    fetch('/api/turns', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-      body: JSON.stringify({ sessionId: sessionId, message: q, idempotencyKey: idem })
-    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
-        if (!res.ok || res.j.code !== 'AICS-0000') { throw new Error(res.j.message || '提交失败'); }
-        var turnId = res.j.data.turnId;
-        sessionId = String(res.j.data.sessionId);
-        sessionStorage.setItem('aics_session', sessionId);
-        refreshSessionHint();
-        // 2) SSE 订阅（fetch 流式读，带 Authorization header）
-        return subscribe(turnId, answer);
-      }).catch(function (e) {
-        if (answer.cursor) answer.cursor.remove();
-        answer.content.textContent = '出错：' + e.message;
-      }).finally(function () { $('sendBtn').disabled = false; });
-  }
-
-  function subscribe(turnId, answer) {
-    return fetch('/api/turns/' + turnId + '/events?after=0', {
-      headers: { 'Authorization': 'Bearer ' + token }
-    }).then(function (resp) {
-      if (!resp.ok) { throw new Error('订阅失败 HTTP ' + resp.status); }
-      var reader = resp.body.getReader();
-      var decoder = new TextDecoder('utf-8');
-      var buf = '';
-      var text = '';
-      function pump() {
-        return reader.read().then(function (result) {
-          if (result.done) { return; }
-          buf += decoder.decode(result.value, { stream: true });
-          var parts = buf.split('\n\n');
-          buf = parts.pop();
-          for (var i = 0; i < parts.length; i++) {
-            var block = parts[i];
-            var dataLine = null;
-            var lines = block.split('\n');
-            for (var k = 0; k < lines.length; k++) {
-              if (lines[k].indexOf('data:') === 0) { dataLine = lines[k].slice(5).trim(); }
-            }
-            if (!dataLine) { continue; }
-            var ev;
-            try { ev = JSON.parse(dataLine); } catch (e) { continue; }
-            if (ev.type === 'delta') {
-              text += ev.payload || '';
-              answer.content.textContent = text;
-              $('messages').scrollTop = $('messages').scrollHeight;
-            } else if (ev.type === 'terminal') {
-              if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
-              // 面板开着就刷新，让「本轮命中」标记跟着最新一轮更新
-              if ($('memoryPanel').classList.contains('open')) {
-                loadMemory().catch(function () {});
-              }
-              return reader.cancel();
-            }
-          }
-          return pump();
-        });
+  /**
+   * 统一请求封装：附加 Bearer 凭证；任意接口返回 401 时清凭证并跳登录页（tasks 10.3）。
+   * 返回原生 Promise，便于 SSE 流仍用 fetch 处理。
+   */
+  function authFetch(url, options) {
+    options = options || {};
+    options.headers = options.headers || {};
+    options.headers['Authorization'] = 'Bearer ' + token;
+    return fetch(url, options).then(function (resp) {
+      if (resp.status === 401) {
+        localStorage.removeItem('aics_token');
+        localStorage.removeItem('aics_who');
+        location.replace('/login');
+        throw new Error('登录已失效');
       }
-      return pump();
+      return resp;
     });
   }
 
-  // ---- 长期记忆面板（M2-f）----
-  function loadMemory() {
-    var url = '/api/memory' + (sessionId ? ('?sessionId=' + encodeURIComponent(sessionId)) : '');
-    return fetch(url, { headers: { 'Authorization': 'Bearer ' + token } })
-      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (res) {
-        if (!res.ok || res.j.code !== 'AICS-0000') { throw new Error(res.j.message || '加载失败'); }
-        var items = res.j.data || [];
-        var active = items.filter(function (m) { return m.status === 'ACTIVE'; }).length;
-        var hits = items.filter(function (m) { return m.recalled; }).length;
-        $('mpSub').textContent = '共 ' + items.length + ' 条 · 生效 ' + active + ' · 本轮命中 ' + hits;
-        var list = $('mpList');
-        list.innerHTML = '';
-        if (!items.length) {
-          list.innerHTML = '<div class="mp-empty">还没有长期记忆。明确告诉智能体「请记住…」试试。</div>';
-          return;
-        }
-        items.forEach(function (m) {
-          var card = document.createElement('div');
-          card.className = 'mp-item';
-          var content = document.createElement('div');
-          content.className = 'content';
-          content.textContent = m.content;
-          var meta = document.createElement('div');
-          meta.className = 'meta';
-          var statusTag = document.createElement('span');
-          statusTag.className = 'mp-tag ' + (m.status === 'ACTIVE' ? 'active' : 'inactive');
-          statusTag.textContent = m.status === 'ACTIVE' ? '生效' : (m.status || '—');
-          meta.appendChild(statusTag);
-          if (m.recalled) {
-            var hit = document.createElement('span');
-            hit.className = 'mp-tag hit';
-            hit.textContent = '本轮命中';
-            meta.appendChild(hit);
-          }
-          var src = document.createElement('span');
-          src.className = 'mp-tag meta-txt';
-          src.textContent = (m.source || '—') + ' · ' + (m.createdAt || '');
-          meta.appendChild(src);
-          var detail = document.createElement('div');
-          detail.className = 'mp-detail';
-          detail.innerHTML = '<b>向量化状态：</b>' + (m.embeddingStatus || '—')
-            + '　<b>模型：</b>' + (m.embeddingModel || '—')
-            + '<br><b>过期时间：</b>' + (m.expiresAt || '永不过期');
-          card.appendChild(content); card.appendChild(meta); card.appendChild(detail);
-          card.onclick = function () { detail.classList.toggle('show'); };
-          list.appendChild(card);
-        });
-      });
+  /** 读取 releases.js 首条作为当前版本，写入侧栏版本号入口（单一数据源，不在页面硬编码）。 */
+  function renderVersion() {
+    var releases = window.AICS_RELEASES || [];
+    $('#sidebarVer').text(releases.length ? ('v' + releases[0].version) : '版本');
   }
 
-  $('memoryBtn').onclick = function () {
-    var panel = $('memoryPanel');
-    panel.classList.toggle('open');
-    if (panel.classList.contains('open')) {
-      $('mpList').innerHTML = '<div class="mp-empty">加载中…</div>';
-      loadMemory().catch(function (e) {
-        $('mpList').innerHTML = '<div class="mp-empty">出错：' + e.message + '</div>';
+  /** 刷新侧栏与主区的会话标识文案。 */
+  function refreshSessionHint() {
+    var label = sessionId ? ('会话 #' + sessionId) : '新会话';
+    $('#sessionHint').text(label);
+    $('#currentSessionItem').text(label);
+  }
+
+  /** 侧栏收起/展开：状态存 sessionStorage，刷新后保持；按钮始终可键盘操作（tasks 10.4）。 */
+  function applySidebar(collapsed) {
+    $('#sidebar').toggleClass('collapsed', collapsed);
+    $('#expandBtn').toggleClass('show', collapsed);
+    sessionStorage.setItem('aics_sidebar_collapsed', collapsed ? '1' : '0');
+  }
+
+  /** 追加一条消息气泡；streaming=true 时末尾显示闪烁光标，返回节点句柄供流式更新。 */
+  function appendMsg(role, text, streaming) {
+    var $wrap = $('<div class="msg ' + role + '"></div>');
+    $wrap.append($('<div class="role"></div>').text(role === 'user' ? '我' : '智能体'));
+    var $bubble = $('<div class="bubble"></div>');
+    var $content = $('<span></span>').text(text || '');
+    $bubble.append($content);
+    var $cursor = null;
+    if (streaming) {
+      $cursor = $('<span class="cursor"></span>');
+      $bubble.append($cursor);
+    }
+    $wrap.append($bubble);
+    $('#messages').append($wrap);
+    var box = $('#messages')[0];
+    box.scrollTop = box.scrollHeight;
+    return { content: $content, cursor: $cursor };
+  }
+
+  /**
+   * 订阅轮次事件流（SSE 风格 fetch 流式读）：delta 增量追加，terminal 收口并取消订阅。
+   * 断线后续读从已收最大 seq 发起（after=maxSeq），避免重复追加（tasks 10.5）。
+   */
+  function subscribe(turnId, answer) {
+    var maxSeq = 0;
+    function openStream(after) {
+      return authFetch('/api/turns/' + turnId + '/events?after=' + after).then(function (resp) {
+        if (!resp.ok) { throw new Error('订阅失败 HTTP ' + resp.status); }
+        var reader = resp.body.getReader();
+        var decoder = new TextDecoder('utf-8');
+        var buf = '';
+
+        /** 逐块解析 SSE data 帧；每帧更新文本与 maxSeq，terminal 时停止读取。 */
+        function pump() {
+          return reader.read().then(function (result) {
+            if (result.done) { return; }
+            buf += decoder.decode(result.value, { stream: true });
+            var parts = buf.split('\n\n');
+            buf = parts.pop();
+            var text = answer.content.text();
+            for (var i = 0; i < parts.length; i++) {
+              var dataLine = null;
+              var lines = parts[i].split('\n');
+              for (var k = 0; k < lines.length; k++) {
+                if (lines[k].indexOf('data:') === 0) { dataLine = lines[k].slice(5).trim(); }
+              }
+              if (!dataLine) { continue; }
+              var ev;
+              try { ev = JSON.parse(dataLine); } catch (e) { continue; }
+              if (typeof ev.seq === 'number' && ev.seq > maxSeq) { maxSeq = ev.seq; }
+              if (ev.type === 'delta') {
+                text += (ev.payload || '');
+                answer.content.text(text);
+                var box = $('#messages')[0];
+                box.scrollTop = box.scrollHeight;
+              } else if (ev.type === 'terminal') {
+                if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
+                // 面板开着就刷新，让「本轮命中」标记跟着最新一轮更新。
+                if ($('#memoryPanel').hasClass('open')) { loadMemory().catch(function () {}); }
+                return reader.cancel();
+              }
+            }
+            return pump();
+          });
+        }
+        return pump().catch(function () {
+          // 连接中断：以已收最大 seq 续读，不重复追加（幂等由后端 seq 保证）。
+          return openStream(maxSeq);
+        });
       });
     }
-  };
-  $('mpClose').onclick = function () { $('memoryPanel').classList.remove('open'); };
+    return openStream(0);
+  }
 
-  $('newSessionBtn').onclick = function () {
-    // M3：关闭旧会话（只置 CLOSED，异步蒸馏由服务端任务消费），再清空前端状态。
-    // 关闭失败不阻断前端开新会话——蒸馏是旁路，主对话链路不受影响。
+  /** 提交提问：拿 turnId → 订阅事件流；失败文案取后端 message，保留用户输入可重试。 */
+  function send() {
+    var q = $.trim($('#question').val());
+    // 上一轮未终态时按钮保持禁用，禁止并发提交（tasks 10.6）。
+    if (!q || $('#sendBtn').prop('disabled')) { return; }
+    var text = $('#question').val();
+    $('#sendBtn').prop('disabled', true);
+    $('#question').val('');
+    appendMsg('user', q, false);
+    var answer = appendMsg('assistant', '', true);
+    var idem = 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+
+    authFetch('/api/turns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      // 只传业务字段；身份由 Bearer 凭证确定，伪造 userId/tenantId 无效（tasks 10.11）。
+      body: JSON.stringify({ sessionId: sessionId, message: q, idempotencyKey: idem })
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (res) {
+      if (!res.ok || !res.j || res.j.code !== 'AICS-0000') {
+        throw new Error((res.j && res.j.message) || '提交失败');
+      }
+      sessionId = String(res.j.data.sessionId);
+      sessionStorage.setItem('aics_session', sessionId);
+      refreshSessionHint();
+      return subscribe(res.j.data.turnId, answer);
+    }).catch(function (e) {
+      if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
+      answer.content.text('出错：' + e.message + '\n（你的输入已保留，可重试）');
+      $('#question').val(text);
+    }).finally(function () {
+      $('#sendBtn').prop('disabled', false);
+    });
+  }
+
+  /** 加载长期记忆面板数据；条目字段全部来自后端响应。 */
+  function loadMemory() {
+    var url = '/api/memory' + (sessionId ? ('?sessionId=' + encodeURIComponent(sessionId)) : '');
+    return authFetch(url).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (res) {
+      if (!res.ok || !res.j || res.j.code !== 'AICS-0000') {
+        throw new Error((res.j && res.j.message) || '加载失败');
+      }
+      var items = res.j.data || [];
+      var active = items.filter(function (m) { return m.status === 'ACTIVE'; }).length;
+      var hits = items.filter(function (m) { return m.recalled; }).length;
+      $('#mpSub').text('共 ' + items.length + ' 条 · 生效 ' + active + ' · 本轮命中 ' + hits);
+      var $list = $('#mpList').empty();
+      if (!items.length) {
+        $list.html('<div class="mp-empty">还没有长期记忆。明确告诉智能体「请记住…」试试。</div>');
+        return;
+      }
+      items.forEach(function (m) {
+        var $card = $('<div class="mp-item"></div>');
+        $card.append($('<div class="content"></div>').text(m.content));
+        var $meta = $('<div class="meta"></div>');
+        var $tag = $('<span class="mp-tag ' + (m.status === 'ACTIVE' ? 'active' : 'inactive') + '"></span>')
+          .text(m.status === 'ACTIVE' ? '生效' : (m.status || '—'));
+        $meta.append($tag);
+        if (m.recalled) { $meta.append($('<span class="mp-tag hit"></span>').text('本轮命中')); }
+        $meta.append($('<span class="mp-tag meta-txt"></span>').text((m.source || '—') + ' · ' + (m.createdAt || '')));
+        $card.append($meta);
+        var $detail = $('<div class="mp-detail"></div>')
+          .html('<b>向量化状态：</b>' + (m.embeddingStatus || '—')
+            + '　<b>模型：</b>' + (m.embeddingModel || '—')
+            + '<br><b>过期时间：</b>' + (m.expiresAt || '永不过期'));
+        $card.append($detail);
+        $card.on('click', function () { $detail.toggleClass('show'); });
+        $list.append($card);
+      });
+    });
+  }
+
+  /** 切换长期记忆面板显隐。 */
+  function toggleMemory() {
+    var $panel = $('#memoryPanel');
+    $panel.toggleClass('open');
+    if ($panel.hasClass('open')) {
+      $('#mpList').html('<div class="mp-empty">加载中…</div>');
+      loadMemory().catch(function (e) {
+        $('#mpList').html('<div class="mp-empty">出错：' + e.message + '</div>');
+      });
+    }
+  }
+
+  // ---- 事件绑定 ----
+  $('#collapseBtn').on('click', function () { applySidebar(true); $('#expandBtn').trigger('focus'); });
+  $('#expandBtn').on('click', function () { applySidebar(false); $('#collapseBtn').trigger('focus'); });
+  $('#memoryBtn').on('click', toggleMemory);
+  $('#headMemoryBtn').on('click', toggleMemory);
+  $('#mpClose').on('click', function () { $('#memoryPanel').removeClass('open'); });
+
+  $('#newSessionBtn').on('click', function () {
+    // 关闭旧会话（只置 CLOSED，异步蒸馏由服务端旁路消费），失败不阻断开新会话。
     var oldId = sessionId;
     if (oldId) {
-      fetch('/api/session/' + encodeURIComponent(oldId) + '/close', {
-        method: 'POST', headers: { 'Authorization': 'Bearer ' + token }
-      }).catch(function () { /* 旁路失败忽略：不阻断新会话 */ });
+      authFetch('/api/session/' + encodeURIComponent(oldId) + '/close', { method: 'POST' })
+        .catch(function () { /* 旁路失败忽略：蒸馏不阻断主对话链路 */ });
     }
     sessionId = null;
     sessionStorage.removeItem('aics_session');
-    $('messages').innerHTML = '';
+    $('#messages').empty();
     refreshSessionHint();
-    $('question').focus();
-  };
+    $('#question').trigger('focus');
+  });
 
-  $('sendBtn').onclick = send;
-  $('question').onkeydown = function (e) {
+  $('#logoutBtn').on('click', function () {
+    // 注销：清本地凭证后跳登录页。
+    // 后端凭证在 Redis 带 8h TTL 自动过期；服务端主动失效端点属 10.3，本阶段未开放。
+    localStorage.removeItem('aics_token');
+    localStorage.removeItem('aics_who');
+    sessionStorage.removeItem('aics_session');
+    location.replace('/login');
+  });
+
+  $('#sendBtn').on('click', send);
+  $('#question').on('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-  };
-})();
+  });
+
+  // ---- 初始化 ----
+  renderVersion();
+  $('#whoText').text(who || '—');
+  refreshSessionHint();
+  applySidebar(sessionStorage.getItem('aics_sidebar_collapsed') === '1');
+})(jQuery);
 </script>
 </body>
 </html>
