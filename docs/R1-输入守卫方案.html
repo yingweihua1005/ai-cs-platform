@@ -184,7 +184,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <div class="part-head"><div class="part-name">§5 输入守卫（概念与机制边界 / 三级判定 / 语义复核 / 结构隔离 / 输出打码 / 多实例 / 决策点 D-G-1~6）</div><div class="part-src">design-input-guard.md</div></div>
 <h1 id="p1-a1">§5 输入守卫技术实现方案（input-guard）</h1>
 <blockquote>
-<p>状态：<strong>待用户确认，未写实现代码</strong>。对应 tasks.md §5（5.1~5.6）与 <code>specs/input-guard/spec.md</code></p>
+<p>状态：<strong>方案已确认（D-G-1/2/6 已拍板），进入实现</strong>。对应 tasks.md §5（5.1~5.6）与 <code>specs/input-guard/spec.md</code></p>
 <p>（3 Requirement / 7 Scenario，本方案不改 spec 契约，只落实实现）。分支 <code>feat/r1-input-guard</code>。</p>
 <p>决策点编号 D-G-x；其中 D-G-1~D-G-3 为产品/语义级，需拍板；D-G-4~D-G-6 为工程内部决策，已给推荐与理由。</p>
 </blockquote>
@@ -455,9 +455,9 @@ public final class GuardVerdict {
 <tr><th>编号</th><th>决策</th><th>推荐</th><th>备选</th><th>状态</th></tr>
 </thead>
 <tbody>
-<tr><td>D-G-1</td><td>拦截轮次终态语义</td><td><strong>SUCCEEDED</strong> + terminal <code>finishReason=GUARD_BLOCKED</code> + 诊断/指标区分。理由：轮次职责（安全处置）已完成；记 FAILED 会把攻击流量混进系统故障告警，且 FAILED 语义联动 fallbackText/兜底逻辑，语义污染</td><td>FAILED + errorReason=GUARD_BLOCKED</td><td><strong>待拍板</strong></td></tr>
-<tr><td>D-G-2</td><td><code>turn.user_message</code> 存原文还是净化文本</td><td><strong>存原文</strong>（模型只见净化文本）。理由：审计、排障、M3 蒸馏 transcript 都依赖原文；用户输入自己负责，打码只约束"模型输出的再分发"</td><td>存净化文本</td><td><strong>待拍板</strong></td></tr>
-<tr><td>D-G-6</td><td><code>turn_event.delta</code> 是否纳入打码</td><td><strong>暂不纳入</strong>，作为已知边界移交 §8（逐片打码结构性不可靠，滑窗缓冲成本高收益低）</td><td>立即做滑窗缓冲打码</td><td><strong>待拍板</strong></td></tr>
+<tr><td>D-G-1</td><td>拦截轮次终态语义</td><td><strong>SUCCEEDED</strong> + terminal <code>finishReason=GUARD_BLOCKED</code> + 诊断/指标区分。理由：轮次职责（安全处置）已完成；记 FAILED 会把攻击流量混进系统故障告警，且 FAILED 语义联动 fallbackText/兜底逻辑，语义污染</td><td>FAILED + errorReason=GUARD_BLOCKED</td><td><strong>已拍板（2026-12-07，SUCCEEDED）</strong></td></tr>
+<tr><td>D-G-2</td><td><code>turn.user_message</code> 存原文还是净化文本</td><td><strong>存原文</strong>（模型只见净化文本）。理由：审计、排障、M3 蒸馏 transcript 都依赖原文；用户输入自己负责，打码只约束"模型输出的再分发"</td><td>存净化文本</td><td><strong>已拍板（2026-12-07，存原文）</strong></td></tr>
+<tr><td>D-G-6</td><td><code>turn_event.delta</code> 是否纳入打码</td><td><strong>暂不纳入</strong>，作为已知边界移交 §8（逐片打码结构性不可靠，滑窗缓冲成本高收益低）</td><td>立即做滑窗缓冲打码</td><td><strong>已拍板（2026-12-07，暂不纳入）</strong></td></tr>
 <tr><td>D-G-3</td><td><code>&lt;user_input&gt;</code> 包裹位置</td><td><strong><code>streamPrimary</code> 单一收口</strong>（两链路共用，改一处全覆盖，顺带修正假注释）</td><td>各链路自行包裹（两处维护，必漂移）</td><td>推荐，随实现</td></tr>
 <tr><td>D-G-4</td><td>包结构与诊断写入</td><td><strong><code>com.ai.guard</code>（纯逻辑：引擎/复核/剥离/打码）+ <code>com.ai.service.DiagnosticRecorder</code>（唯一 repository 写入方）</strong>，满足 ArchUnit 规则 3</td><td>guard 包直连 repository（ArchUnit 变红）</td><td>推荐，随实现</td></tr>
 <tr><td>D-G-5</td><td>PII 正则归属</td><td><strong>提取 <code>com.ai.common.PiiPatterns</code>，两个语义集合分开命名</strong>，LongTermMemoryService 平移引用（M2 行为零变化）</td><td>各自维护两套正则（漂移风险）</td><td>推荐，随实现</td></tr>
@@ -500,7 +500,7 @@ public final class GuardVerdict {
 </section>
 
 <div class="footer">
-生成时间：2026-12-07 12:15:46 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-07 12:17:46 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

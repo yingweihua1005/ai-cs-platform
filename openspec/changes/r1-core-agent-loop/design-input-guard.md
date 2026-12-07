@@ -1,6 +1,6 @@
 # §5 输入守卫技术实现方案（input-guard）
 
-> 状态：**待用户确认，未写实现代码**。对应 tasks.md §5（5.1~5.6）与 `specs/input-guard/spec.md`
+> 状态：**方案已确认（D-G-1/2/6 已拍板），进入实现**。对应 tasks.md §5（5.1~5.6）与 `specs/input-guard/spec.md`
 >（3 Requirement / 7 Scenario，本方案不改 spec 契约，只落实实现）。分支 `feat/r1-input-guard`。
 > 决策点编号 D-G-x；其中 D-G-1~D-G-3 为产品/语义级，需拍板；D-G-4~D-G-6 为工程内部决策，已给推荐与理由。
 
@@ -373,9 +373,9 @@ review.timeout-ms ≤ model.small.timeout-ms，违例即启动失败。
 
 | 编号 | 决策 | 推荐 | 备选 | 状态 |
 |---|---|---|---|---|
-| D-G-1 | 拦截轮次终态语义 | **SUCCEEDED** + terminal `finishReason=GUARD_BLOCKED` + 诊断/指标区分。理由：轮次职责（安全处置）已完成；记 FAILED 会把攻击流量混进系统故障告警，且 FAILED 语义联动 fallbackText/兜底逻辑，语义污染 | FAILED + errorReason=GUARD_BLOCKED | **待拍板** |
-| D-G-2 | `turn.user_message` 存原文还是净化文本 | **存原文**（模型只见净化文本）。理由：审计、排障、M3 蒸馏 transcript 都依赖原文；用户输入自己负责，打码只约束"模型输出的再分发" | 存净化文本 | **待拍板** |
-| D-G-6 | `turn_event.delta` 是否纳入打码 | **暂不纳入**，作为已知边界移交 §8（逐片打码结构性不可靠，滑窗缓冲成本高收益低） | 立即做滑窗缓冲打码 | **待拍板** |
+| D-G-1 | 拦截轮次终态语义 | **SUCCEEDED** + terminal `finishReason=GUARD_BLOCKED` + 诊断/指标区分。理由：轮次职责（安全处置）已完成；记 FAILED 会把攻击流量混进系统故障告警，且 FAILED 语义联动 fallbackText/兜底逻辑，语义污染 | FAILED + errorReason=GUARD_BLOCKED | **已拍板（2026-12-07，SUCCEEDED）** |
+| D-G-2 | `turn.user_message` 存原文还是净化文本 | **存原文**（模型只见净化文本）。理由：审计、排障、M3 蒸馏 transcript 都依赖原文；用户输入自己负责，打码只约束"模型输出的再分发" | 存净化文本 | **已拍板（2026-12-07，存原文）** |
+| D-G-6 | `turn_event.delta` 是否纳入打码 | **暂不纳入**，作为已知边界移交 §8（逐片打码结构性不可靠，滑窗缓冲成本高收益低） | 立即做滑窗缓冲打码 | **已拍板（2026-12-07，暂不纳入）** |
 | D-G-3 | `<user_input>` 包裹位置 | **`streamPrimary` 单一收口**（两链路共用，改一处全覆盖，顺带修正假注释） | 各链路自行包裹（两处维护，必漂移） | 推荐，随实现 |
 | D-G-4 | 包结构与诊断写入 | **`com.ai.guard`（纯逻辑：引擎/复核/剥离/打码）+ `com.ai.service.DiagnosticRecorder`（唯一 repository 写入方）**，满足 ArchUnit 规则 3 | guard 包直连 repository（ArchUnit 变红） | 推荐，随实现 |
 | D-G-5 | PII 正则归属 | **提取 `com.ai.common.PiiPatterns`，两个语义集合分开命名**，LongTermMemoryService 平移引用（M2 行为零变化） | 各自维护两套正则（漂移风险） | 推荐，随实现 |
