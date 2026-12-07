@@ -38,6 +38,7 @@
 1. **跨线程 TenantContext 丢失导致 UPDATE 静默失败**：memory_save 在 AgentScope 的 `boundedElastic` 线程执行，ThreadLocal 身份不传播，MyBatis-Plus 租户拦截器拿不到 tenantId，导致 `embedding_status` 更新 0 行（MySQL 停在 PENDING，ES 却已有文档）。修复：`LongTermMemoryService.save/compensate/getByIds` 显式 `TenantContext.set(tenantId,userId)` + finally clear。修复后补偿任务成功把 PENDING→DONE。
 2. **召回命中标记链路断裂**：SDK `buildMergedRuntimeContext` 会复制 RuntimeContext，中间件 `ctx.put` 写在副本上，调用方读不到；且写入用纯 userId、读取用复合 `tenantId:userId` 导致 key 不一致。修复：命中 id 改走 Redis（`aics:memory:recalled:{user}:{session}`，5 分钟 TTL，读后即删），两端统一用纯 userId。修复后 turn 正确落 `[1]`、API 正确标 `recalled=true`。
 3. **架构门禁违规**：`MemoryCompensationJob`（com.ai.memory 包）直接依赖 repository，违反"只有 service 可依赖 repository"。修复：扫描方法上移到 `LongTermMemoryService`，Job 只依赖 service。修复后 12/12 测试通过。
+4. **查看面板 500（用户真实体验发现，2026-12-07 09:04）**：用户点击「长期记忆」面板显示"出错：系统内部错误 / 共 0 条"。服务端日志为 `TooManyResultsException: Expected one result ... but found: 2`，堆栈定位 `MemoryQueryService.recalledIdsOfLatestTurn:62` 的 `turnRepository.getOne(...)`。根因：`getOne()` 语义是「至多一条，多条抛异常」，本查询按 id 倒序取最近一轮、SQL 带 `.last("LIMIT 1")`，但 MyBatis-Plus 3.5.18 的 `TenantLineInnerInterceptor` 用 JSqlParser 改写 SQL 时 `last()` 段失效——会话 36 有 4 条 turn，`selectOne` 拿到多条直接抛异常，整个 `/api/memory` 返回 500，前端显示默认空值。修复：改用 `turnRepository.list(...) + get(0)`，即使 LIMIT 丢失也只在 Java 层取最新一轮、不再抛异常。修复后真实 E2E：`POST /api/auth/login`(demo/demo123456)→`GET /api/memory?sessionId=36` 返回 `HTTP 200` + 2 条记忆（id=7/6）均 `recalled=true`（会话 36 最近一轮 `[7,6]`），修复后日志 0 异常。新增 `MemoryQueryServiceTest` 2 项回归单测（多条 turn 取最新一条不抛异常 / 无 turn 返回无命中），全量测试 14/14 通过。全局排查 `getOne`/`selectOne`/`.last(` 仅此一处，无同类隐患。
 
 ## 4. 数据清理
 
@@ -52,7 +53,7 @@ E2E 结束后已清理：MySQL 删除 5 条测试记忆 + 7 个测试会话及�
 
 ## 6. 遗留（不阻塞 M2）
 
-1. 查看界面未做真实浏览器点击验证（API 已验证）；
+1. ~~查看界面未做真实浏览器点击验证（API 已验证）~~ → 2026-12-07 09:04 用户真实点击面板，暴露并已修复缺陷 4（getOne/LIMIT 失效致 500）；修复后 API 已验证返回 200+正确数据，面板渲染由用户确认；
 2. 语义排序、换模型 alias 重建未做完整 E2E；
 3. `embedding_model` 版本变化时走 alias 全量重建的调度逻辑尚未实现（字段已预留）；
 4. M3（蒸馏 + 摘要 + 幂等）尚未开始。

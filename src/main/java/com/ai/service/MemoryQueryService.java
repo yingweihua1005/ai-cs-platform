@@ -57,14 +57,28 @@ public class MemoryQueryService {
                 .toList();
     }
 
-    /** 取会话最近一轮的召回命中 id（限定当前用户+租户，防跨会话越权读取）。 */
+    /**
+     * 取会话最近一轮的召回命中 id（限定当前用户+租户，防跨会话越权读取）。
+     *
+     * <p><b>为什么用 list().get(0) 而不是 getOne()</b>：getOne() 语义是「至多一条，
+     * 多条抛 TooManyResultsException」；本查询按 id 倒序取最新一轮，同一会话本就
+     * 可能有多条 turn。虽然带了 {@code LIMIT 1}，但 MyBatis-Plus 的
+     * TenantLineInnerInterceptor 用 JSqlParser 改写 SQL 时 {@code last()} 段可能失效
+     * （实测：会话 36 有 4 条 turn，LIMIT 未生效，getOne 抛异常导致查看面板 500）。
+     * 改用 list() + 取第一条：即使 LIMIT 丢失也只是多查几条、在 Java 层取最新一轮，
+     * 不会再抛异常；orderByDesc(id) 保证第一条就是最近一轮。
+     */
     private Set<Long> recalledIdsOfLatestTurn(long sessionId, TenantContext.Identity identity) {
-        Turn latest = turnRepository.getOne(new LambdaQueryWrapper<Turn>()
+        List<Turn> turns = turnRepository.list(new LambdaQueryWrapper<Turn>()
                 .eq(Turn::getSessionId, sessionId)
                 .eq(Turn::getUserId, identity.getUserId())
                 .orderByDesc(Turn::getId)
                 .last("LIMIT 1"));
-        if (latest == null || latest.getRecalledMemoryIds() == null) {
+        if (turns.isEmpty()) {
+            return Set.of();
+        }
+        Turn latest = turns.get(0);
+        if (latest.getRecalledMemoryIds() == null) {
             return Set.of();
         }
         return new HashSet<>(codec.decode(latest.getRecalledMemoryIds()));
