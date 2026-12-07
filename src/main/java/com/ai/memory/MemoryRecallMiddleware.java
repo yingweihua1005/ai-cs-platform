@@ -73,6 +73,12 @@ public class MemoryRecallMiddleware implements HarnessRuntimeMiddleware {
         if (userText == null || userText.isBlank()) {
             return next.apply(input);
         }
+        // 结构隔离适配（tasks §5.3）：streamPrimary 现在把用户原文包进 <user_input> 标签，
+        // 召回 query 必须取标签内原文，否则标签符号会污染 embedding 向量
+        userText = com.ai.common.UserInputTag.unwrap(userText);
+        if (userText == null || userText.isBlank()) {
+            return next.apply(input);
+        }
         ToolIdentity identity = null;
         try {
             identity = ToolIdentity.from(ctx);

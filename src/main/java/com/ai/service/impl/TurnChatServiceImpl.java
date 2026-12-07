@@ -3,6 +3,7 @@ package com.ai.service.impl;
 import com.ai.agent.HarnessAgentRuntime;
 import com.ai.common.BizException;
 import com.ai.common.ErrorCode;
+import com.ai.common.PiiPatterns;
 import com.ai.common.TenantContext;
 import com.ai.common.TraceContext;
 import com.ai.config.AiCsProperties;
@@ -11,9 +12,15 @@ import com.ai.dto.ModelMessage;
 import com.ai.dto.TurnSubmitRequest;
 import com.ai.entity.Session;
 import com.ai.entity.Turn;
+import com.ai.guard.GuardAction;
+import com.ai.guard.GuardDecision;
+import com.ai.guard.InputGuardService;
 import com.ai.memory.RecalledIdsCodec;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.TurnRepository;
+import com.ai.service.DiagnosticRecorder;
+import com.ai.service.GuardContextAssembler;
+import com.ai.service.GuardWordLibraryService;
 import com.ai.service.SessionLease;
 import com.ai.service.TurnChatService;
 import com.ai.service.TurnRateLimiter;
@@ -66,6 +73,12 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final HarnessAgentRuntime agentRuntime;
     private final RecalledIdsCodec recalledIdsCodec;
     private final AiCsProperties properties;
+    private final InputGuardService inputGuardService;
+    private final DiagnosticRecorder diagnosticRecorder;
+    /** 复核多轮上下文组装器（守卫增强 D-GM-4）：SUSPICIOUS 复核附带最近 N 轮摘要。 */
+    private final GuardContextAssembler guardContextAssembler;
+    /** 词库缓存服务（守卫增强 D-GM-5）：词条命中共表落库与指标（service 层职责）。 */
+    private final GuardWordLibraryService guardWordLibraryService;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
     @Qualifier("turnExecutor")
@@ -206,22 +219,63 @@ public class TurnChatServiceImpl implements TurnChatService {
             running.setUpdatedAt(LocalDateTime.now());
             turnRepository.updateById(running);
 
+            // 2.5) 输入守卫（tasks §5 + 守卫增强）：与分离式同一语义（D-G-1：拦截落 SUCCEEDED + 安全话术）。
+            //      执行线程内做——TenantContext 已恢复，诊断落库的租户身份可用。
+            //      多轮窗口（D-GM-4）与词条命中落库（D-GM-5）同分离式口径。
+            List<String> reviewContext = guardContextAssembler.assemble(sessionId, turnId);
+            GuardDecision guard = inputGuardService.decide(message, reviewContext);
+            diagnosticRecorder.recordGuardNode(turnId, tenantId, sessionId,
+                    identity.getUserId(), message, guard);
+            guardWordLibraryService.recordHits(turnId, "INPUT", guard.getHits());
+            if (guard.getAction() == GuardAction.BLOCK) {
+                // 拦截终态：不调主模型；SSE 推安全话术 + GUARD_BLOCKED 终态后关流
+                Turn blocked = turnRepository.getById(turnId);
+                blocked.setStatus(ST_SUCCEEDED);
+                blocked.setAnswer(properties.getGuard().getBlockText());
+                blocked.setFinishedAt(LocalDateTime.now());
+                blocked.setUpdatedAt(LocalDateTime.now());
+                turnRepository.updateById(blocked);
+                sendDelta(emitter, turnId, new AtomicLong(), properties.getGuard().getBlockText(), clientGone);
+                sendTerminal(emitter, turnId, ST_SUCCEEDED, "GUARD_BLOCKED", clientGone);
+                emitter.complete();
+                log.info("守卫拦截终态（合并式）：turnId={} tenantId={}", turnId, tenantId);
+                return;
+            }
+
             // 模型流式：delta 直接写 SSE 响应体（无落库、无频道），断线只影响展示不影响执行
             AtomicLong seq = new AtomicLong();
             List<ModelMessage> messages = new ArrayList<>();
-            // 添加用户消息，系统提示词在harnessagent（agentRuntime）的init方法中
-            messages.add(ModelMessage.user(message));
+            // 添加用户消息，系统提示词在harnessagent（agentRuntime）的init方法中；
+            // SANITIZE 时传净化文本（D-G-2：turn.user_message 已存原文）
+            String modelInput = guard.getAction() == GuardAction.SANITIZE
+                    ? guard.getSanitizedText() : message;
+            messages.add(ModelMessage.user(modelInput));
             // 调模型,流式调用 Agent，把 delta 直写 SSE 响应体，是流式的，一直流给前端
             ModelCallResult result = agentRuntime.streamPrimary(
-                    identity.getTenantId(), identity.getUserId(), sessionId, messages,
+                    identity.getTenantId(), identity.getUserId(), sessionId, turnId, messages,
                     delta -> sendDelta(emitter, turnId, seq, delta, clientGone));// ← 内容从这里出去
 
 
 //① 流走完了但 content 为空（思考型模型 token 预算太小会这样）；② 调用过程抛异常
             boolean success = !"FALLBACK".equals(result.getFinishReason());
+            // 输出复检（守卫增强 D-GM-3 拍板 A 案）：完整 answer 落库前过守卫——
+            // 命中替换安全话术；复检失败放行（观测语义）。delta 已上屏不可撤回（已知边界），
+            // 复检管落库/诊断/replay；差异由诊断 output_recheck 如实记录。
+            String rawAnswer = success ? result.getText() : properties.getModel().getFallbackText();
+            GuardDecision outputDecision = inputGuardService.decideOutput(rawAnswer);
+            String finalAnswer;
+            if (outputDecision.getAction() == GuardAction.BLOCK) {
+                finalAnswer = properties.getGuard().getBlockText();
+            } else {
+                finalAnswer = PiiPatterns.mask(rawAnswer);
+            }
+            diagnosticRecorder.recordOutputNode(turnId, tenantId, sessionId,
+                    identity.getUserId(), outputDecision, rawAnswer);
+            guardWordLibraryService.recordHits(turnId, "OUTPUT", outputDecision.getHits());
             Turn done = turnRepository.getById(turnId);
             done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
-            done.setAnswer(result.getText());
+            // 输出侧落库：守卫增强后口径 = 复检 → 打码 → 落库（design §7）
+            done.setAnswer(finalAnswer);
             done.setRecalledMemoryIds(recalledIdsCodec.encode(result.getRecalledMemoryIds()));
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");

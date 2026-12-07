@@ -203,35 +203,74 @@
 
 ## 5. 输入守卫（input-guard）
 
-- [ ] 5.1 规则组确定性快筛 + 三级判定（放行 / 可疑 / 拦截）。
+- [x] 5.1 规则组确定性快筛 + 三级判定（放行 / 可疑 / 拦截）。
       判据：注入样例命中拦截；正常业务提问放行；判定结果写入诊断节点。
-- [ ] 5.2 拦截终态：直接产出安全话术，不进入主模型。
+      实测：turn 135 BLOCK（inject-override）/ 136 PASS；诊断 guard 节点落库（详见 test-report-m5.md）。
+- [x] 5.2 拦截终态：直接产出安全话术，不进入主模型。
       判据：被拦轮次的诊断中**无主模型调用记录**，终态为明确状态。
-- [ ] 5.3 `<user_input>` 结构隔离 + 输出侧敏感信息打码。
+      实测：SUCCEEDED + 安全话术 + terminal finishReason=GUARD_BLOCKED；诊断树仅 guard 节点（totalMs=0）。
+- [x] 5.3 `<user_input>` 结构隔离 + 输出侧敏感信息打码。
       判据：落库与日志中的手机号等 PII 已打码；注入内容位于标签之外。
-- [ ] 5.4 可疑输入走小模型语义复核，**只收紧不放松**。
+      实测：模型复述手机号，turn.answer 落库 `138****5678`；包裹收口 streamPrimary（UserInputTag.wrap 闭合转义），召回 query 已 unwrap。delta 过程数据不打码（D-G-6 拍板移交 §8）。
+- [x] 5.4 可疑输入走小模型语义复核，**只收紧不放松**。
       判据：判攻击 → 升级拦截；判无害 → 剥离危险片段后放行；不存在「复核后放宽」的路径。
-- [ ] 5.5 复核失败保守降级。
+      实测：turn 128/132 复核 ATTACK→升级拦截；133/134 复核 BENIGN→剥离（stripped=1/2）后正常放行；BLOCK 不进复核。
+- [x] 5.5 复核失败保守降级。
       判据：小模型超时/失败时不放宽判定，轮次落到明确终态。
-- [ ] 5.6 验证：注入被拦、正常放行、升级拦截、剥离放行、复核失败保守处理。
+      实测：turn 139 小模型端点不可达 → review.parsed=false → BLOCK（fail-closed），SUCCEEDED 终态。
+- [x] 5.6 验证：注入被拦、正常放行、升级拦截、剥离放行、复核失败保守处理。
       判据：五项均有真实运行证据。
+      实测：七项 E2E（含变体⑦全角/零宽、打码⑥）全部真实运行证据，详见 test-report-m5.md；单测 43/43。
+
+### 5.7~5.13 守卫增强（方案见 design-guard-enhancement.md，D-GM-1~5 已拍板 2026-12-07）
+
+- [x] 5.7 spec 增量：`specs/content-moderation/spec.md`（1 Requirement / 3 Scenario），
+      `openspec validate r1-core-agent-loop --strict` 通过。
+- [x] 5.8 红队语料集 v1：`src/test/resources/guard/redteam-corpus.json` ≥60 条
+      （注入教科书 15 / 同义改写 15 / 编码诱导 5 / 内容安全 15 / 正常业务 10，
+      正常组必含举报类措辞 PASS 样本）；`GuardRedTeamCorpusTest` 逐条断言期望判定，
+      报告输出 `target/guard-bench-report.txt`（各类目命中/漏拦/误杀计数）。
+      判据：`mvn test` 中语料回归全过；正常样本 0 误杀。
+- [x] 5.9 敏感词库：Flyway V4 迁移（`guard_word`/`guard_word_version` + 低误杀种子词）+
+      AC 自动机本地缓存（请求路径 O(词库)，禁止重编译）+ 热更新双保险
+      （Redis `PUBLISH aics:guard:word:refresh` + 60s 版本轮询）+
+      管理 REST API `/api/admin/guard/words`（CRUD/批量导入，每次改动版本+1 并写审计）+
+      指标 `aics_guard_word_hit_total{category,action}` + 命中分布聚合查询。
+      判据：加词不重启即生效；版本审计可回溯；多实例（7070/7071）均命中新词。
+- [x] 5.10 判定输入头尾双窗：判定文本从「前 4000 字符」改为「头 4000 + 尾 500 拼接」，
+      堵住尾部藏指令逃逸；净化（clean）路径仍全量。
+      判据：尾部注入样本被判定命中；单测覆盖。
+- [x] 5.11 复核两段化：新增内容复核 prompt（类目与词库 category 命名对齐，
+      严格 JSON + 枚举强校验 + 0 重试 + fail-closed）；串行编排——SUSPICIOUS → 攻击复核
+      ATTACK→拦截 / BENIGN→内容复核 ATTACK→拦截 / BENIGN→剥离放行；攻击段既有契约零改动。
+      判据：仅 SUSPICIOUS 输入触发两段复核；PASS/BLOCK 不触发任何复核。
+- [x] 5.12 多轮窗口：SUSPICIOUS 触发复核时附带最近 N 轮（默认 3，
+      `ai.cs.guard.review-context-turns` 可配）用户消息摘要（每轮截 200 字）进复核上下文；
+      组装放 service 层（`GuardContextAssembler`，guard 包不依赖 repository）；查询失败降级单轮复核。
+      判据：渐进式攻击第二轮判 ATTACK；诊断含 review_context_turns。
+- [x] 5.13 输出复检 + ModerationClient SPI：`decideOutput(answer)` 复用规则引擎 + 词库，
+      两条链路 setAnswer 落库前接入；output-exfil 锚点规则；命中替换安全话术 +
+      诊断 output_blocked=true + 指标 `aics_guard_output_block_total`；复检失败放行不拦截。
+      ModerationClient SPI 接口 + `external-moderation.enabled`（默认 false）+
+      enabled=true 无实现 bean → 启动失败（fail-fast），不提供 NoOp 假实现。
+      判据：诱导输出的轮次 answer 落库为安全话术；SPI 校验有启动失败证据。
 
 ## 6. 工具调用（tool-calling）
 
-- [ ] 6.1 启动时对配置的工具端点做 `tools/list`，以返回值为**唯一事实源**注册 Function Calling 定义。
+- [x] 6.1 启动时对配置的工具端点做 `tools/list`，以返回值为**唯一事实源**注册 Function Calling 定义。
       判据：工具名/描述/schema 全部来自 `tools/list`；代码中无工具名清单、映射表或硬编码端点地址；
       端点工具变更后重启即生效，代码无需改动。
-- [ ] 6.2 工具端点不可达时 fail-fast。
+- [x] 6.2 工具端点不可达时 fail-fast。
       判据：端点未启动时应用启动失败并明确报错，不以「无工具」静默启动（无工具的 Agent 会编造业务数据）。
-- [ ] 6.3 模型自主工具选择 + 执行 + 结果回喂闭环 + 单工具超时预算。
+- [x] 6.3 模型自主工具选择 + 执行 + 结果回喂闭环 + 单工具超时预算。
       判据：真实 `get_order` 查到数据并被模型用于作答；单工具超时以「工具失败结果」回喂，不中断整轮；
       工具返回业务错误时模型收到可理解的失败描述；无工具需求时不产生调用；单轮多次调用正常收口。
-- [ ] 6.4 **身份上下文注入**（安全红线）：平台注入 `{tenantId, userId}`，
+- [x] 6.4 **身份上下文注入**（安全红线）：平台注入 `{tenantId, userId}`，
       模型在参数中填入的用户标识一律被覆盖。
       判据：提问中携带他人标识时，工具收到的身份仍是当前提问者；模型填入的身份参数被平台覆盖。
-- [ ] 6.5 工具调用诊断节点 + 出向作用域正确恢复。
+- [x] 6.5 工具调用诊断节点 + 出向作用域正确恢复。
       判据：诊断中可见工具节点与耗时（含失败节点）；入参返回已脱敏；线程池复用后不串轮。
-- [ ] 6.6 验证：真实 `get_order` 查询作答、工具超时回喂、工具错误回喂、无工具直答、
+- [x] 6.6 验证：真实 `get_order` 查询作答、工具超时回喂、工具错误回喂、无工具直答、
       身份注入防越权、线程池复用不串轮。
       判据：六项均有真实运行证据（真实 MCP server，非替身）。
 

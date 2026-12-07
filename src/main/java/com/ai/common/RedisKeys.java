@@ -43,6 +43,9 @@ public final class RedisKeys {
     /** 长期记忆向量化补偿任务的分布式锁（M2）：多 Pod 单执行。 */
     public static final String MEMORY_COMPENSATION_LOCK = PREFIX + "memory:compensation:lock";
 
+    /** 敏感词库热更新广播频道（守卫增强 D-GM-5）：词库改动后 PUBLISH，各实例重建本地 AC 自动机。 */
+    public static final String GUARD_WORD_REFRESH_CHANNEL = PREFIX + "guard:word:refresh";
+
     /** 会话蒸馏定时扫描的分布式锁（M3）：多 Pod 单执行，TTL 兜底自愈。 */
     public static final String SESSION_DISTILLATION_LOCK = PREFIX + "session:distillation:lock";
 

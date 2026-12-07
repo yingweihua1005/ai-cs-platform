@@ -49,6 +49,9 @@ public class AiCsProperties {
     /** 会话蒸馏配置（M3）：空闲超时触发 + 异步小模型蒸馏 + 失败重试。 */
     private Distillation distillation = new Distillation();
 
+    /** 输入守卫配置（tasks §5）：三级判定 + 语义复核 + 结构隔离 + 输出打码。 */
+    private Guard guard = new Guard();
+
     /** 企业微信智能机器人（长连接模式）配置。 */
     private Wecom wecom = new Wecom();
 
@@ -296,6 +299,117 @@ public class AiCsProperties {
 
         /** 单次工具调用超时（毫秒）。超时以「工具失败结果」回喂模型，不中断整轮。 */
         private Integer timeoutMs;
+
+        /**
+         * 调用方身份令牌签名密钥（安全红线，tasks 6.4）：HMAC-SHA256(userId, secret)，
+         * 由平台在「模型 → MCP」调用边界注入 callerToken 并覆盖模型填写的任何值；
+         * MCP server 端校验签名并把数据归属过滤放进 SQL，形成双端防御。
+         * 必须显式配置（StartupConfigValidator fail-fast），生产走密钥管理系统。
+         */
+        private String callerSecret;
+
+        /**
+         * MCP 协议端点路径（可空）：base-url 通常已含 /mcp 路径；仅当 base-url 只给根地址
+         * （如 http://127.0.0.1:8081）时用它补全。McpToolkitConfig 负责去重斜杠拼接。
+         */
+        private String endpoint;
+    }
+
+    /**
+     * 输入守卫配置（tasks §5）。
+     *
+     * <p>规则是运营资产：全部来自本配置，代码不内置规则集（GuardRuleEngine 构造期预编译，
+     * 编译失败即启动失败）。enabled=false 仅限本地调试直通；enabled=true 时规则表为空
+     * 也视为非法配置（StartupConfigValidator 校验），不允许"开着守卫但全放行"。
+     */
+    @Data
+    public static class Guard {
+
+        /** 守卫总开关。false 时输入直通主模型（本地调试用），生产必须 true。 */
+        private Boolean enabled;
+
+        /** 参与规则匹配的最大输入长度：防 ReDoS 与失控正则成本；截断只影响判定，不影响放行内容。 */
+        private Integer maxInputChars;
+
+        /**
+         * 头尾双窗的尾部窗口长度（守卫增强，design §6.2）：判定文本 = 头 max-input-chars
+         * + 省略标记 + 尾 tail-chars。堵「前面正常内容 + 尾部藏指令」逃逸——只看头部时
+         * 尾部注入永远判定不到。净化（clean）路径不受影响仍全量。
+         */
+        private Integer judgeTailChars;
+
+        /**
+         * 多轮复核窗口轮数（D-GM-4 拍板，默认 3）：仅 SUSPICIOUS 触发复核时，
+         * 取当前会话最近 N 轮用户消息摘要（每轮截 200 字）拼进复核上下文，
+         * 让「第一轮立人设、第二轮兑现」的渐进攻击在第二轮就被判 ATTACK。
+         * 只读无状态：复核请求组装是纯函数，多实例语义不变。
+         */
+        private Integer reviewContextTurns;
+
+        /** 词库版本轮询兜底间隔（毫秒，默认 60s）：Redis 广播丢失场景的收敛路径（design §8）。 */
+        private Long wordRefreshPollMs;
+
+        /** 拦截时向用户推送的安全话术（落 turn.answer，轮次按 SUCCEEDED 终态收口，D-G-1）。 */
+        private String blockText;
+
+        /** 规则列表（运营资产）：id + action(BLOCK/SUSPICIOUS) + 正则 + 描述。 */
+        private List<RuleDef> rules = new java.util.ArrayList<>();
+
+        /**
+         * 输出侧规则列表（守卫增强 D-GM-3）：只在输出复检（decideOutput）时评估，
+         * 与输入规则分离——输入侧不该因「答复含系统提示词锚点」被拦。
+         * 典型规则：output-exfil（answer 含系统提示词自查锚点 → 替换安全话术）。
+         */
+        private List<RuleDef> outputRules = new java.util.ArrayList<>();
+
+        /**
+         * 外部商用审核 API 的 SPI 配置（守卫增强，design §6.5）。
+         *
+         * <p>默认 false：不实现不启用（凭证未到位前接口不进链路，也不提供 NoOp 假实现）。
+         * enabled=true 而容器无实现 bean → 启动失败（StartupConfigValidator fail-fast），
+         * 与「不静默降级」商规一致。
+         */
+        private ExternalModeration externalModeration = new ExternalModeration();
+
+        /**
+         * 外部审核 API 配置段。
+         *
+         * <p>enabled=false 时 provider/endpoint 可为空（不校验）；true 时二者必填，
+         * 且容器必须存在 {@code ModerationClient} 实现 bean，缺一启动失败。
+         */
+        @Data
+        public static class ExternalModeration {
+
+            /** 外部审核开关：默认 false（未接入）；true 时必须有实现 bean + 完整凭证配置。 */
+            private Boolean enabled = false;
+
+            /** 供应商标识（如 aliyun-content-safety），启用时必填（SPI 路由依据）。 */
+            private String provider;
+
+            /** 审核 API 端点地址，启用时必填（缺失即启动失败，不留占位地址上线）。 */
+            private String endpoint;
+        }
+
+        /**
+         * 单条守卫规则定义。
+         *
+         * <p>BLOCK：命中即拦截，不进复核；SUSPICIOUS：可疑，进小模型语义复核定夺。
+         */
+        @Data
+        public static class RuleDef {
+
+            /** 规则唯一标识（进诊断节点与拦截原因指标 tag，不可重复）。 */
+            private String id;
+
+            /** 处置级别：BLOCK / SUSPICIOUS（拼错启动即失败，不静默忽略）。 */
+            private String action;
+
+            /** Java 正则（编译时附加 CASE_INSENSITIVE | UNICODE_CASE）。 */
+            private String pattern;
+
+            /** 人类可读描述（诊断与规则调优用）。 */
+            private String description;
+        }
     }
 
     /**

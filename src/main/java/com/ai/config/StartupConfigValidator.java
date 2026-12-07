@@ -49,6 +49,14 @@ public class StartupConfigValidator implements InitializingBean {
     private final EsLtmStore esLtmStore;
 
     /**
+     * 外部审核 SPI 的延迟查找（守卫增强 §6.5）：enabled=true 时容器必须存在实现 bean。
+     * 用 ObjectProvider 而非直接注入——默认无实现 bean，直接注入会启动失败，本字段使命
+     * 恰恰是「判定实现是否存在」。
+     */
+    private final org.springframework.beans.factory.ObjectProvider<com.ai.guard.ModerationClient>
+            moderationClientProvider;
+
+    /**
      * 容器初始化完成后执行校验；收集全部缺失项一次性报出，而不是遇到第一个就退出。
      *
      * <p>一次性报出的原因：运维排障时希望一次看到所有缺什么，而不是改一个启动一次、
@@ -66,6 +74,9 @@ public class StartupConfigValidator implements InitializingBean {
 
         // ---- MCP：工具能力的事实源，缺失即不可用 ----
         requireText(properties.getMcp().getBaseUrl(), "ai.cs.mcp.base-url", missing);
+        // 身份令牌签名密钥是安全红线（tasks 6.4）：不配密钥则「身份注入」退化为摆设，
+        // MCP server 端一律验签失败——表现为「所有订单都查不到」的静默失效，必须 fail-fast。
+        requireText(properties.getMcp().getCallerSecret(), "ai.cs.mcp.caller-secret", missing);
 
         // ---- 长期记忆（M2）：启用时 ES/embedding 配置必须齐全 ----
         // 关键：不允许「配了 enabled=true 但缺地址/密钥」却静默以无记忆模式启动；
@@ -95,6 +106,10 @@ public class StartupConfigValidator implements InitializingBean {
 
         // ---- 容量：必须为正数，否则线程池/队列会退化成无界或非法值 ----
         validateCapacity(missing);
+
+        // ---- 输入守卫（tasks §5）：enabled=true 时规则表必须非空、每条可编译、字段合法 ----
+        // 不允许「开着守卫但零规则」的假就绪——那等于全部放行，是注入裸奔
+        validateGuard(missing);
 
         if (!missing.isEmpty()) {
             // 只打键名不打值：值里可能有密钥
@@ -144,6 +159,78 @@ public class StartupConfigValidator implements InitializingBean {
         requirePositive(endpoint.getTimeoutMs(), prefix + ".timeout-ms", missing);
         if (endpoint.getMaxRetries() == null || endpoint.getMaxRetries() < 0) {
             missing.add(prefix + ".max-retries（需为 >= 0 的整数）");
+        }
+    }
+
+    /**
+     * 校验输入守卫配置（tasks §5）。
+     *
+     * <p>enabled=true 时：block-text / max-input-chars 必须有效；规则表非空；
+     * 每条规则 id 非空、action 必须是 BLOCK/SUSPICIOUS、pattern 可编译。
+     * enabled=false 为显式关闭（本地调试），不校验规则。
+     *
+     * @param missing 缺失项收集器
+     */
+    private void validateGuard(List<String> missing) {
+        AiCsProperties.Guard guard = properties.getGuard();
+        if (!Boolean.TRUE.equals(guard.getEnabled())) {
+            // 显式关闭：打 WARN 留痕（生产关闭守卫是重大配置决策，不应无声通过）
+            log.warn("输入守卫已关闭（ai.cs.guard.enabled=false），用户输入将不经判定直通主模型");
+            return;
+        }
+        requireText(guard.getBlockText(), "ai.cs.guard.block-text", missing);
+        requirePositive(guard.getMaxInputChars(), "ai.cs.guard.max-input-chars", missing);
+        if (guard.getRules() == null || guard.getRules().isEmpty()) {
+            missing.add("ai.cs.guard.rules（enabled=true 时至少一条规则）");
+            return;
+        }
+        for (int i = 0; i < guard.getRules().size(); i++) {
+            AiCsProperties.Guard.RuleDef def = guard.getRules().get(i);
+            String prefix = "ai.cs.guard.rules[" + i + "]";
+            requireText(def.getId(), prefix + ".id", missing);
+            requireText(def.getPattern(), prefix + ".pattern", missing);
+            // action 合法性 + 正则可编译性：在这里先试一遍，把错误信息定位到具体规则
+            if (def.getAction() == null || (!"BLOCK".equals(def.getAction())
+                    && !"SUSPICIOUS".equals(def.getAction()))) {
+                missing.add(prefix + ".action（须为 BLOCK 或 SUSPICIOUS）");
+            }
+            if (!isBlank(def.getPattern())) {
+                try {
+                    java.util.regex.Pattern.compile(def.getPattern());
+                } catch (Exception e) {
+                    // 只报规则位置与键名，不打印 pattern 内容本身（可能含业务敏感片段）
+                    missing.add(prefix + ".pattern（正则编译失败：" + e.getClass().getSimpleName() + "）");
+                }
+            }
+        }
+        // 输出侧规则（守卫增强 D-GM-3）：与输入规则同款校验，fail-fast 语义一致
+        for (int i = 0; i < guard.getOutputRules().size(); i++) {
+            AiCsProperties.Guard.RuleDef def = guard.getOutputRules().get(i);
+            String prefix = "ai.cs.guard.output-rules[" + i + "]";
+            requireText(def.getId(), prefix + ".id", missing);
+            requireText(def.getPattern(), prefix + ".pattern", missing);
+            if (def.getAction() == null || (!"BLOCK".equals(def.getAction())
+                    && !"SUSPICIOUS".equals(def.getAction()))) {
+                missing.add(prefix + ".action（须为 BLOCK 或 SUSPICIOUS）");
+            }
+            if (!isBlank(def.getPattern())) {
+                try {
+                    java.util.regex.Pattern.compile(def.getPattern());
+                } catch (Exception e) {
+                    missing.add(prefix + ".pattern（正则编译失败：" + e.getClass().getSimpleName() + "）");
+                }
+            }
+        }
+        // 外部审核 SPI（守卫增强 §6.5）：enabled=true 时必须同时具备实现 bean 与完整配置——
+        // 缺一启动失败。这是「不静默降级」商规的落点：绝不允许「开关开了却没接通」的假就绪。
+        AiCsProperties.Guard.ExternalModeration ext = guard.getExternalModeration();
+        if (Boolean.TRUE.equals(ext.getEnabled())) {
+            if (moderationClientProvider.getIfAvailable() == null) {
+                missing.add("ai.cs.guard.external-moderation.enabled=true 但容器无 ModerationClient "
+                        + "实现 bean（凭证到位后按 provider 写真实实现类，不允许 NoOp 假实现）");
+            }
+            requireText(ext.getProvider(), "ai.cs.guard.external-moderation.provider", missing);
+            requireText(ext.getEndpoint(), "ai.cs.guard.external-moderation.endpoint", missing);
         }
     }
 

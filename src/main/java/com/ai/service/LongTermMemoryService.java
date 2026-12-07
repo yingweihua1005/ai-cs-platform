@@ -1,5 +1,6 @@
 package com.ai.service;
 
+import com.ai.common.PiiPatterns;
 import com.ai.common.TenantContext;
 import com.ai.config.AiCsProperties;
 import com.ai.entity.LongTermMemory;
@@ -11,7 +12,6 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -42,14 +42,10 @@ public class LongTermMemoryService {
     private final AiCsProperties properties;
     private final MeterRegistry meterRegistry;
 
-    /** 明显 PII 正则：手机号 / 身份证 / 订单号 / 单笔金额（带货币符号）。 */
-    private static final Pattern[] PII_PATTERNS = {
-            Pattern.compile("1[3-9]\\d{9}"),                              // 中国大陆手机号
-            Pattern.compile("\\d{17}[\\dXx]"),                            // 身份证号
-            Pattern.compile("(ORD|ORDER)-?\\d{6,}"),                      // 订单号
-            Pattern.compile("[¥￥$]\\s?\\d{3,}(?:\\.\\d{1,2})?")          // 单笔金额
-    };
-
+    /**
+     * 记忆拒写集已提取到 {@link PiiPatterns}（tasks §5 D-G-5：输出打码集与记忆拒写集分离，
+     * 单一事实源）。本类只保留"任一命中即拒写"的政策语义，正则维护收口到公共类。
+     */
     private Counter rejectedCounter;
     private Counter writtenCounter;
 
@@ -193,17 +189,9 @@ public class LongTermMemoryService {
         return memoryRepository.listPendingForCompensation(limit);
     }
 
-    /** PII 检测：任一正则命中即拒写。公开给单测直接验证。 */
+    /** PII 检测：任一「记忆拒写集」正则命中即拒写。公开给单测直接验证；正则事实源在 PiiPatterns。 */
     public boolean containsPii(String content) {
-        if (content == null) {
-            return false;
-        }
-        for (Pattern p : PII_PATTERNS) {
-            if (p.matcher(content).find()) {
-                return true;
-            }
-        }
-        return false;
+        return PiiPatterns.containsMemoryReject(content);
     }
 
     /** 写入结果枚举：不吞语义，调用方据此决定是否提示用户。 */
