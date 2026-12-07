@@ -162,6 +162,54 @@ ai:
       base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
       timeout-ms: 5000
 
+    memory:
+      # 长期记忆（M2）：MySQL 事实源 + ES 派生向量索引 + OpenAI 兼容 embedding。
+      # 关键地址与密钥必须显式提供，缺失即启动失败（fail-fast）；运行期故障才降级。
+      enabled: ${AICS_MEMORY_ENABLED:true}
+      es-base-url: ${AICS_ES_BASE_URL:http://127.0.0.1:9200}
+      es-index: ${AICS_ES_INDEX:aics-ltm-v1}
+      # embedding 走主网关同源（实测 text-embedding-3-small/1536 维可用，境内走同一代理）
+      embedding-base-url: ${AICS_EMBEDDING_BASE_URL:${AICS_PRIMARY_BASE_URL}}
+      embedding-model: ${AICS_EMBEDDING_MODEL:text-embedding-3-small}
+      embedding-api-key: ${AICS_EMBEDDING_API_KEY:${AICS_PRIMARY_API_KEY}}
+      embedding-dims: ${AICS_EMBEDDING_DIMS:1536}
+      embedding-timeout-ms: ${AICS_EMBEDDING_TIMEOUT_MS:5000}
+      embedding-proxy-host: ${AICS_EMBEDDING_PROXY_HOST:${AICS_PRIMARY_PROXY_HOST:}}
+      embedding-proxy-port: ${AICS_EMBEDDING_PROXY_PORT:${AICS_PRIMARY_PROXY_PORT:7890}}
+      top-k: ${AICS_MEMORY_TOP_K:5}
+      # 补偿任务：30s 扫描 PENDING/FAILED，批量 100，单条最多 3 次重试
+      compensation-interval-ms: ${AICS_MEMORY_COMPENSATION_INTERVAL_MS:30000}
+      compensation-batch-size: ${AICS_MEMORY_COMPENSATION_BATCH_SIZE:100}
+      compensation-max-retries: ${AICS_MEMORY_COMPENSATION_MAX_RETRIES:3}
+
+    distillation:
+      # 会话蒸馏（M3）：空闲超时 → 关闭会话 → 异步小模型蒸馏成摘要 + 0~3 条长期记忆。
+      # 全部有默认值、非 fail-fast；复用 M2 的 ES/embedding 与小模型端点，不新增外部依赖。
+      enabled: ${AICS_DISTILLATION_ENABLED:true}
+      # 空闲阈值：用该会话最新 turn.created_at 判断，不用 session.updated_at（D-M3-10）
+      idle-timeout-ms: ${AICS_DISTILLATION_IDLE_TIMEOUT_MS:600000}
+      scan-interval-ms: ${AICS_DISTILLATION_SCAN_INTERVAL_MS:60000}
+      batch-size: ${AICS_DISTILLATION_BATCH_SIZE:20}
+      max-input-tokens: ${AICS_DISTILLATION_MAX_INPUT_TOKENS:8000}
+      max-memories: ${AICS_DISTILLATION_MAX_MEMORIES:3}
+      max-retries: ${AICS_DISTILLATION_MAX_RETRIES:3}
+      # 重试间隔（毫秒，递增）：第 1/2/3 次失败分别等 1s/5s/15s
+      retry-delays-ms: 1000,5000,15000
+
+    compaction:
+      # 上下文压缩（tasks 4.2）：显式 token 预算替代 SDK 默认的「接近爆窗才压」。
+      # trigger-tokens=32k：客服会话远小于此即触发；keep-tokens=8k：压缩后保留最近原文带宽。
+      # trigger-messages 留空=只按 token 触发；E2E 验证时临时传 --ai.cs.compaction.trigger-messages=2。
+      trigger-tokens: 32000
+      keep-tokens: 8000
+      # 收益守卫（tasks 4.2）：压缩失败/无收益不提交，保留原文并熔断。
+      # min-shrink-ratio=0.30：压缩后 token 必须小于原来的 70%（对应原判据「≥原 70% 则还原」）。
+      # max-consecutive-failures=3：连续失败 3 次后本会话暂停自动压缩，Redis 跨实例共享计数。
+      # failure-ttl-hours=24：失败计数 TTL 兜底，超时自动清零避免永久熔断。
+      min-shrink-ratio: 0.30
+      max-consecutive-failures: 3
+      failure-ttl-hours: 24
+
     wecom:
       # 默认关闭：未接入渠道时只跑 HTTP + SSE 链路。
       # 启用前必须填入真实 BotID / Secret（企微后台创建智能机器人后获取），

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 M4 全量回归自测报告</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">M4 全量回归自测报告（4.6 五项判据真实 E2E / 双实例上下文一致 / 注释规范落地 / 未通过项如实标注 / 实现类清单）</a></li>
+<li class="lv2"><a href="#p1-a2">1. 范围与验收标准</a></li>
+<li class="lv2"><a href="#p1-a3">2. 校验结果</a></li>
+<li class="lv2"><a href="#p1-a4">3. 五项判据真实 E2E 证据</a></li>
+<li class="lv3"><a href="#p1-a5">⑤ 专项：双实例同一会话上下文一致（此前未验证的一条）</a></li>
+<li class="lv2"><a href="#p1-a6">4. 注释规范落地（本次唯一的实现代码改动）</a></li>
+<li class="lv2"><a href="#p1-a7">5. 实现代码/类清单（按类，方便查看学习）</a></li>
+<li class="lv3"><a href="#p1-a8">5.1 M3 会话蒸馏实现（提交 `6136005`，补上次交付未列出的清单）</a></li>
+<li class="lv3"><a href="#p1-a9">5.2 M4 本次改动</a></li>
+<li class="lv2"><a href="#p1-a10">6. 未通过 / 未验证边界（如实标注，不掩盖）</a></li>
+<li class="lv2"><a href="#p1-a11">7. 多实例语义与故障降级</a></li>
+<li class="lv2"><a href="#p1-a12">8. 数据清理与生产恢复</a></li>
+<li class="lv2"><a href="#p1-a13">9. 结论</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R1 M4 全量回归自测报告</h1>
+<p class="doc-meta">4.6 五项判据真实证据 · 双实例同一会话上下文一致 · 压缩守卫回归 · 注释规范落地 · 实现代码清单</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">M4 全量回归自测报告（4.6 五项判据真实 E2E / 双实例上下文一致 / 注释规范落地 / 未通过项如实标注 / 实现类清单）</div><div class="part-src">test-report-m4.md</div></div>
+<h1 id="p1-a1">M4 全量回归 自测报告（tasks 4.6）</h1>
+<blockquote>
+<p>执行时间：2026-12-07 11:01~11:20（本机真实运行，非 mock）。</p>
+<p>环境：JDK 21 + MySQL 8.4 + Redis + ES 8.17.4 + 真实模型网关；双实例 7070 / 7071 共享同一套 MySQL/ES/Redis。</p>
+<p>分支：<code>feat/r1-context-memory</code>。对应 <code>tasks.md</code> 4.6，方案见 <code>design.md §4.6</code> 与各阶段报告。</p>
+</blockquote>
+<h2 id="p1-a2">1. 范围与验收标准</h2>
+<p>4.6 原判据：<strong>多轮指代接续、压缩无收益还原、跨会话召回、重复关闭幂等、双实例上下文共享</strong>， 要求「五项均有真实运行证据；双实例下同一会话上下文一致」。</p>
+<ul><li>其中「跨会话召回 / 重复关闭幂等 / 双实例共享」在 M2/M3 已各自验证过，M4 作为<strong>回归复跑</strong>；</li><li>「多轮指代接续」属 M1 4.1、「压缩无收益还原」属 4.2，此前留在 M4；</li><li>「双实例下<strong>同一会话</strong>上下文一致」此前从未专门验证（M3 验的是蒸馏扫描互斥，不是会话上下文），本次重点补上；</li><li>本次额外落地用户 2026-12-07 新要求：<strong>每个方法必须有方法级注释、方法体内重要逻辑要有注释</strong>。</li></ul>
+<p>本报告同时补上 M3 实现的<strong>代码/类清单</strong>（§5），方便按图索骥查看与学习。</p>
+<h2 id="p1-a3">2. 校验结果</h2>
+<table>
+<thead>
+<tr><th>项</th><th>结果</th></tr>
+</thead>
+<tbody>
+<tr><td><code>mvn -o test</code>（最终，含注释改动）</td><td><strong>18/18 通过</strong>（ArchUnit 分层门禁 3 项在内），<code>BUILD SUCCESS</code></td></tr>
+<tr><td>Flyway</td><td>V1/V2/V3 在双实例下均为 <code>success=1</code>，无重复迁移</td></tr>
+<tr><td>双实例启动</td><td>7070 / 7071 均 <code>Started AiCsPlatformApplication</code>，同一 token 两边都可用</td></tr>
+<tr><td><code>render-docs.py --check</code></td><td>HTML 同步</td></tr>
+<tr><td><code>openspec validate --all --strict</code></td><td>1 passed, 0 failed</td></tr>
+<tr><td>生产服务恢复</td><td>7070 默认配置，<code>/api/memory</code> 未带 token=401 / 带 token=200，蒸馏扫描异常 0</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a4">3. 五项判据真实 E2E 证据</h2>
+<table>
+<thead>
+<tr><th>#</th><th>判据</th><th>真实证据</th><th>结论</th></tr>
+</thead>
+<tbody>
+<tr><td>①</td><td>多轮指代接续（M1 4.1 回归）</td><td>会话 44：轮1「我叫张三，在杭州做木工，家里养了一只叫旺财的金毛犬」；轮2「我叫什么名字？在哪个城市工作？我的狗叫什么？」→ <strong>「你叫张三，在杭州工作，你的狗叫旺财。」</strong> 两轮均 <code>SUCCEEDED</code></td><td>✅ 端到端</td></tr>
+<tr><td>②</td><td>压缩无收益还原（4.2 回归）</td><td>临时阈值 <code>trigger-tokens=600 / keep-tokens=150 / trigger-messages=4</code>。会话 52 四轮短消息：<code>160→330</code>（压后反而变长）→ G2 <code>reason=no_shrink</code> 拒绝、原文保留、4 轮全 <code>SUCCEEDED</code>；会话 53 三次拒绝 <code>246→367 / 338→417 / 384→458</code>；会话 54 先拒绝 <code>606→516</code>（收缩 14.9%）、再<strong>放行</strong> <code>654→455</code>（收缩 30.4%，<code>msgs=6→4</code>）。全量放行 1 次 / 拒绝 5 次 / 熔断 0 次</td><td>✅ 判据本身通过；⚠️ 放行后的指代接续未通过，见 §6</td></tr>
+<tr><td>③</td><td>跨会话召回（M2 回归）</td><td>新会话 49 问「我闲暇时爱做什么？别人给我发消息，什么时段回复我比较方便？」（<strong>不含</strong>「运动/羽毛球/游泳/晚间」字面）→ <strong>「你闲暇时喜欢打羽毛球，也喜欢游泳；晚间回复你比较方便。」</strong>；turn 110 <code>recalled_memory_ids=[8,52,6,7]</code>；<code>GET /api/memory?sessionId=49</code> 返回 4 条全部 <code>recalled=true</code></td><td>✅ 端到端</td></tr>
+<tr><td>④</td><td>重复关闭幂等（M3 回归）</td><td>会话 50 顺序关闭：<code>data:true</code> → <code>data:false</code>（均 HTTP 200）。会话 51 <strong>双实例并发</strong>关闭（7070/7071 同时 POST）两边都返回 <code>true</code>，但 <code>uk(session_id)</code> 保证最终各只有 1 条摘要；8s 扫描下 12s 内 50/51 均 <code>DISTILL_DONE</code>、<code>retry_count=0</code>，再等一个完整扫描周期仍各 1 条，日志各完成 1 次；摘要内容真实、<code>memories=[]</code></td><td>✅ 判据通过；⚠️ 并发返回值语义见 §6</td></tr>
+<tr><td>⑤</td><td>双实例同一会话上下文一致</td><td>见下方专项</td><td>✅ 端到端</td></tr>
+</tbody>
+</table>
+<h3 id="p1-a5">⑤ 专项：双实例同一会话上下文一致（此前未验证的一条）</h3>
+<p><strong>方法论要点</strong>：答案正确并不足以证明上下文共享——M2 长期记忆每轮都会注入，必须排除「靠记忆答对」的可能。</p>
+<ol><li><strong>首次尝试发现干扰</strong>：判据① 轮1 时模型主动调 <code>memory_save</code> 写入 id=57「张三/杭州/木工/旺财」，导致 45/46 四轮 <code>recalled_memory_ids</code> 非空。核对召回内容不含判据⑤ 的独占答案信息（苏州/B-17/展位/两天/姓林/打磨/三点）后，清理 id=57（MySQL 行 + ES 文档），<strong>重跑</strong>使证据干净。</li><li><strong>重跑组1</strong>：轮1 打 <strong>7070</strong>「临时设定：这周我在成都调试一台编号 T-9 的带锯机」→ 轮2 打 <strong>7071</strong>「我在哪个城市？设备编号是什么？」→ <strong>「成都，设备编号 T-9。」</strong></li><li><strong>重跑组2（反向）</strong>：轮1 打 <strong>7071</strong>「临时设定：我今天的临时同事姓周，负责上漆工序，午饭约在十二点」→ 轮2 打 <strong>7070</strong>「我同事姓什么？负责哪道工序？午饭约几点？」→ <strong>「姓周，负责上漆工序，午饭约十二点。」</strong></li><li><strong>排除干扰证据</strong>：47/48 四轮 <code>recalled_memory_ids=[6,8,52,7]</code> 全是你原有的真实记忆（应惟华/游泳教练/羽毛球晚间回复/喜欢游泳），<strong>不含</strong>成都/T-9/周/上漆/十二点；长期记忆表始终 4 条、无新增 → 答案只能来自会话上下文。</li><li><strong>请求确实分发到两个实例</strong>：7070 处理 turnId 106/109，7071 处理 107/108（同一个 7070 签发的 token 分别打到两个端口，顺带验证凭证跨实例可用）。</li><li><strong>共享状态证据</strong>：Redis key <code>aics:agent:session:1:1/47:agent_state</code>、<code>.../48:agent_state</code> 按 <code>sessionId</code> 维度组织、<strong>不含实例标识</strong>，带 <code>:ver</code> 乐观版本键 → 两实例读写同一份状态，无 JVM 进程内内存。</li></ol>
+<h2 id="p1-a6">4. 注释规范落地（本次唯一的实现代码改动）</h2>
+<p>用户要求：每个方法都要有注释讲清「做什么」，方法体内重要逻辑也要注释，否则看不懂、无法学习。</p>
+<ul><li><strong>扫描口径</strong>：<code>src/main/java</code> 共 89 个 Java 文件、识别 164 个方法；精确回溯检测出 23 个缺方法级注释（其中 <code>MemoryTools.save/search</code> 是脚本被多行 <code>@Tool</code> 注解误导的误判，实际已有 Javadoc）。</li><li><strong>落地</strong>：13 个文件插入 <strong>29 个注释块 / 61 行</strong>，覆盖构造器、<code>@PostConstruct init()</code>、getter/<code>equals</code>/<code>hashCode</code>、SDK 钩子方法、领域异常类，均为「讲清做什么 + 为什么」而非复述代码。</li><li><strong>重点补用户截图指出的</strong> <code>GuardedCompactionMiddleware.onReasoning</code>：新增方法级 Javadoc（链路位置、流程、失败降级语义），并在方法开头补两处逻辑注释——<code>ReActAgent</code> 分支为何放行、<code>ctx</code> 可能为 null 与 <code>default/anonymous</code> 兜底的用意。</li><li><strong>自查</strong>：重新扫描仅剩 2 个已知误判；全量单测 18/18 通过（注释不改变行为）。</li><li><strong>边界</strong>：Lombok 生成的方法无源码、无需注释；历史类的行内注释未对全部 89 个文件逐行审计，重点覆盖 M3 新增类与 4.2 守卫（用户查看学习的主要目标）。</li></ul>
+<h2 id="p1-a7">5. 实现代码/类清单（按类，方便查看学习）</h2>
+<h3 id="p1-a8">5.1 M3 会话蒸馏实现（提交 <code>6136005</code>，补上次交付未列出的清单）</h3>
+<table>
+<thead>
+<tr><th>文件</th><th>新增/修改</th><th>职责与关键方法</th><th>链路位置</th></tr>
+</thead>
+<tbody>
+<tr><td><code>com/ai/service/SessionDistillationService.java</code></td><td>新增</td><td><strong>蒸馏核心</strong>。<code>closeIdleSessions</code>（空闲置 CLOSED）、<code>listDistillCandidates</code>（退避扫描）、<code>closeSession</code>（显式关闭 API 委托）、<code>distill</code>（取 turn → 真实小模型 → JSON 强校验 → PII 双保险 → 写记忆 → 摘要 DONE）、<code>markFailed</code>、<code>createPlaceholder</code>（幂等占位）、<code>buildTranscript</code>、<code>callSmallForJson</code>、<code>parseStrict</code></td><td>触发 → 计算 → 落库的唯一编排点</td></tr>
+<tr><td><code>com/ai/memory/SessionDistillationJob.java</code></td><td>新增</td><td><strong>定时任务</strong>。<code>run()</code> 取 Redis <code>SET NX PX</code> 锁 + Lua token 释放；<code>distillCandidates</code> 逐条蒸馏、单条失败不阻断</td><td>多 Pod 单执行的调度入口（不依赖 repository，遵守 ArchUnit）</td></tr>
+<tr><td><code>com/ai/controller/SessionController.java</code></td><td>新增</td><td><code>POST /api/session/{id}/close</code> 显式关闭 API，做归属校验后委托 service</td><td>前端「新会话」按钮调用</td></tr>
+<tr><td><code>com/ai/dto/DistillationResult.java</code></td><td>新增</td><td>小模型结构化 JSON 的 Jackson 绑定 DTO（<code>summary</code> + <code>memories[]{content,kind}</code>）</td><td>强校验的输入契约</td></tr>
+<tr><td><code>com/ai/config/AiCsProperties.java</code></td><td>修改</td><td>新增 <code>Distillation</code> 配置内部类（enabled / scan-interval / idle-timeout / batch-size / max-retries / retry-delays / failed-recheck-interval / max-input-tokens / max-memories）</td><td>全部有默认值，非 fail-fast</td></tr>
+<tr><td><code>com/ai/common/RedisKeys.java</code></td><td>修改</td><td>新增 <code>SESSION_DISTILLATION_LOCK</code></td><td>分布式锁 key 单一事实源</td></tr>
+<tr><td><code>com/ai/entity/SessionSummary.java</code></td><td>修改</td><td>新增 <code>user_id / status / retry_count / last_error</code> 字段</td><td>幂等状态机载体</td></tr>
+<tr><td><code>com/ai/mapper/SessionMapper.java</code></td><td>修改</td><td>平台级扫描 <code>selectIdleActiveSessions</code> / <code>selectDistillCandidates</code>，<code>@InterceptorIgnore(tenantLine="true")</code>；空闲基准用 <code>MAX(turn.created_at)</code>（D-M3-10）</td><td>跨租户后台扫描，走 <code>idx_ss_status</code></td></tr>
+<tr><td><code>com/ai/repository/SessionRepository.java</code></td><td>修改</td><td>转发上述两个扫描方法</td><td>repository 层</td></tr>
+<tr><td><code>db/migration/V3__session_distillation.sql</code></td><td>新增</td><td>Flyway V3：<code>session_summary</code> 加列 + <code>idx_ss_status</code>，保留 <code>uk(session_id)</code></td><td>数据模型</td></tr>
+<tr><td><code>application.yml</code></td><td>修改</td><td><code>ai.cs.distillation.*</code> 配置项</td><td>运行配置</td></tr>
+<tr><td><code>static/index.html</code></td><td>修改</td><td>「新会话」按钮调用关闭 API（旁路失败不阻断）</td><td>前端联动</td></tr>
+<tr><td><code>test/java/com/ai/service/M3DistillationUnitTest.java</code></td><td>新增</td><td>4 项单测：transcript 截断、JSON 强校验、配置默认值、退避</td><td>单元测试</td></tr>
+</tbody>
+</table>
+<h3 id="p1-a9">5.2 M4 本次改动</h3>
+<table>
+<thead>
+<tr><th>文件</th><th>改动</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td><code>com/ai/agent/memory/GuardedCompactionMiddleware.java</code></td><td>注释</td><td>构造器 + <code>onReasoning</code> 方法级 Javadoc + 方法开头 2 处逻辑注释（用户截图指出）</td></tr>
+<tr><td><code>com/ai/agent/memory/CompactionFailureCounter.java</code></td><td>注释</td><td><code>key()</code> 方法级注释（Redis 计数 key 拼装规则）</td></tr>
+<tr><td><code>com/ai/common/TenantContext.java</code></td><td>注释</td><td><code>Identity</code> 构造器 + 2 个 getter + <code>equals</code>/<code>hashCode</code> 共 5 处</td></tr>
+<tr><td><code>com/ai/memory/EmbeddingClient.java</code></td><td>注释</td><td><code>init</code> + <code>trimTrailingSlash</code> / <code>truncate</code> / 2 个异常构造器 / <code>getReason</code> 共 6 处</td></tr>
+<tr><td><code>com/ai/memory/EsLtmStore.java</code>、<code>MemoryCompensationJob.java</code>、<code>MemoryRecallMiddleware.java</code>、<code>SessionDistillationJob.java</code></td><td>注释</td><td>各补 <code>init()</code> / <code>onReasoning()</code> 方法级注释</td></tr>
+<tr><td><code>com/ai/service/LongTermMemoryService.java</code>、<code>ModelGateway.java</code>、<code>SessionDistillationService.java</code></td><td>注释</td><td><code>init()</code> / <code>isRetryable</code> / <code>createPlaceholder</code> / <code>nullToEmpty</code> 等共 7 处</td></tr>
+<tr><td><code>com/ai/service/impl/TurnChatServiceImpl.java</code>、<code>TurnStreamServiceImpl.java</code></td><td>注释</td><td><code>chat()</code> / Pub/Sub <code>onMessage()</code> 方法级注释</td></tr>
+<tr><td><code>openspec/changes/r1-core-agent-loop/test-report-m4.md</code></td><td>新增</td><td>本报告</td></tr>
+<tr><td><code>openspec/changes/r1-core-agent-loop/tasks.md</code></td><td>修改</td><td>4.6 勾选</td></tr>
+<tr><td><code>tools/render-docs.py</code></td><td>修改</td><td>渲染链纳入 <code>R1-M4全量回归报告.html</code></td></tr>
+<tr><td><code>docs/R1-M4全量回归报告.html</code> 及既有 HTML</td><td>修改</td><td>重新渲染（时间戳同步）</td></tr>
+</tbody>
+</table>
+<blockquote>
+<p>说明：M4 除注释外<strong>未改动任何实现逻辑</strong>；<code>HarnessAgentRuntime.java</code> 是你自己的未提交注释改动，未纳入本次提交。</p>
+</blockquote>
+<h2 id="p1-a10">6. 未通过 / 未验证边界（如实标注，不掩盖）</h2>
+<table>
+<thead>
+<tr><th>项</th><th>状态</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>压缩放行后的指代接续</strong></td><td>❌ <strong>本次回归未通过</strong></td><td>会话 54 放行（<code>654→455</code>）后，第 3 轮问「商用旗舰/家用主打型号与价格」→ 答「当前对话摘要里未保留产品型号和价格明细，无法准确确认」。根因是 SDK <code>ConversationCompactor</code> 生成的摘要丢失明细，<strong>不是守卫逻辑缺陷</strong>（守卫按 G2 阈值正确放行）；且仅在人为把阈值压到 600/150 时触发，生产 32k/8k 下常规客服会话不触发。4.2 报告判据 2 当时验证通过，M4 未复现。是否调整摘要能力/keep-tokens 留待用户决定，本次<strong>未改实现</strong></td></tr>
+<tr><td><strong>并发关闭 API 返回值语义</strong></td><td>⚠️ 语义边界</td><td>两个实例同时 close 同一会话都返回 <code>data:true</code>——<code>closeSession</code> 是 <code>getById</code> 校验 + <code>updateById</code>，非原子。但判据「不产生第二条摘要」由 <code>uk(session_id)</code> 保证、完全成立。若要严格返回值语义可改条件 UPDATE（<code>WHERE status='ACTIVE'</code>），属实现改动，未经确认不做</td></tr>
+<tr><td>前端「新会话」按钮浏览器点击</td><td>⚠️ 未验证</td><td>无浏览器自动化环境，沿用 M2/M3 标注；API 侧已真实验证</td></tr>
+<tr><td>G1 真实 E2E 触发（摘要模型返回占位串/空串）</td><td>⚠️ 未做</td><td>正常端点不可控；4.2 已用 6 项单测覆盖判定分支，M4 未构造</td></tr>
+<tr><td>应急兜底 <code>forceCompactAndRetry</code> 真实触发</td><td>⚠️ 未做</td><td>需超长上下文自然爆窗，本次未构造</td></tr>
+<tr><td>独立 metrics 后端暴露</td><td>⚠️ 部分</td><td>以结构化日志语义等价，未接 Prometheus（沿用 4.2 标注）</td></tr>
+<tr><td>方法体内注释全量审计</td><td>⚠️ 部分</td><td>重点覆盖 M3 新增类与 4.2 守卫，未对 89 个文件逐行审计</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a11">7. 多实例语义与故障降级</h2>
+<table>
+<thead>
+<tr><th>状态</th><th>存放位置</th><th>语义</th></tr>
+</thead>
+<tbody>
+<tr><td>会话上下文</td><td>Redis <code>aics:agent:session:{tenant}:{uid}/{sid}</code> + <code>:ver</code></td><td>按 sessionId 维度、无实例标识；双实例读写同一份，⑤ 已验证</td></tr>
+<tr><td>压缩失败计数/熔断</td><td>Redis <code>aics:agent:compaction:fail:*</code></td><td>按会话隔离、跨 Pod 共享（4.2 判据 5 已验证）</td></tr>
+<tr><td>蒸馏扫描</td><td>Redis <code>SET NX PX</code> + Lua token 释放</td><td>多 Pod 单执行（M3 已验证占锁期间两实例都让行）</td></tr>
+<tr><td>蒸馏状态机</td><td>MySQL <code>session_summary</code> + <code>uk(session_id)</code></td><td>PENDING→DONE / FAILED 长冷却可续，无进程内状态</td></tr>
+<tr><td>长期记忆</td><td>MySQL 事实源 + ES 派生向量索引</td><td>可全量重建，无进程内状态</td></tr>
+</tbody>
+</table>
+<p><strong>降级</strong>：记忆召回、压缩、蒸馏任一子系统故障都只记 WARN 并原样放行，主对话链路 <code>SUCCEEDED</code>（②/③/④ 全部轮次均成功）。</p>
+<h2 id="p1-a12">8. 数据清理与生产恢复</h2>
+<ul><li>清理：会话 44~54、<code>turn</code>、<code>session_summary</code> 全部删除（最终 <code>sessions=0 / turns=0 / summaries=0</code>）；Redis 删除 33 个测试会话 key + 2 个压缩失败计数 key + 蒸馏锁/召回键；ES 只保留 4 条真实记忆文档。</li><li><strong>保留</strong>：你原有的 4 条 MANUAL 记忆（id 6/7/8/52，含应惟华/游泳教练/羽毛球晚间回复等），ES 文档数 = 4，与 MySQL 一致。</li><li>恢复：7070 用<strong>默认配置</strong>启动（压缩 32k/8k/0.3、蒸馏 60s 扫描 / 10min 空闲），7071 已停；探活 401/200 正常，蒸馏扫描异常 0。日志中唯一 <code>ERROR</code> 是已知的 macOS Netty DNS 原生库警告，与业务无关。</li></ul>
+<h2 id="p1-a13">9. 结论</h2>
+<p>4.6 五项判据中 <strong>①③④⑤ 端到端通过</strong>，② 的「无收益还原 + 守卫放行」通过、但「压缩放行后指代接续」本次未通过并已如实标注。 双实例同一会话上下文一致性首次得到真实证据（含排除长期记忆干扰的对照）。注释规范已落地到 13 个类、29 处，单测与规格校验全绿，测试数据清理完毕、生产服务恢复。</p>
+</section>
+
+<div class="footer">
+生成时间：2026-12-07 11:45:16 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

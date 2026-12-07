@@ -2,6 +2,7 @@ package com.ai.repository;
 
 import com.ai.entity.LongTermMemory;
 import com.ai.mapper.LongTermMemoryMapper;
+import java.util.List;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -25,5 +26,14 @@ public class LongTermMemoryRepository extends BaseRepository<LongTermMemory> {
      */
     public LongTermMemoryRepository(LongTermMemoryMapper mapper) {
         super(mapper);
+    }
+
+    /**
+     * 补偿任务专用：跨租户扫描待向量化条目（mapper 层已标注忽略租户拦截器，理由见该处）。
+     */
+    public List<LongTermMemory> listPendingForCompensation(int limit) {
+        return getBaseMapper() instanceof LongTermMemoryMapper ltmMapper
+                ? ltmMapper.selectPendingForCompensation(limit)
+                : List.of();
     }
 }

@@ -1,6 +1,15 @@
 package com.ai.agent;
 
+import com.ai.agent.memory.CompactionFailureCounter;
+import com.ai.agent.memory.GuardedCompactionMiddleware;
+import com.ai.common.RedisKeys;
 import com.ai.config.AiCsProperties;
+import com.ai.memory.EmbeddingClient;
+import com.ai.memory.EsLtmStore;
+import com.ai.memory.MemoryRecallMiddleware;
+import com.ai.memory.MemoryTools;
+import com.ai.memory.RecalledIdsCodec;
+import com.ai.service.LongTermMemoryService;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.ModelUsage;
@@ -12,17 +21,26 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.transport.ProxyConfig;
+import io.agentscope.core.tool.Toolkit;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.redis.RedisDistributedStore;
+import io.agentscope.extensions.redis.state.RedisAgentStateStore;
 import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.IsolationScope;
+import io.agentscope.harness.agent.filesystem.spec.RemoteFilesystemSpec;
+import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
+import io.agentscope.harness.agent.workspace.WorkspaceManager;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
@@ -58,15 +76,48 @@ public class HarnessAgentRuntime {
     /** Spring Boot 的 Redis 连接属性（spring.data.redis），避免重复造配置。 */
     private final RedisProperties redisProperties;
 
+    /** 压缩失败计数/熔断（Redis 共享，多实例一致）。 */
+    private final CompactionFailureCounter compactionFailureCounter;
+
+    /** 长期记忆服务（M2）。 */
+    private final LongTermMemoryService longTermMemoryService;
+
+    /** Embedding 客户端（M2）。 */
+    private final EmbeddingClient embeddingClient;
+
+    /** ES 长期记忆索引（M2）。 */
+    private final EsLtmStore esLtmStore;
+
+    /** 平台自研记忆工具（M2）。 */
+    private final MemoryTools memoryTools;
+
+    /** Redis：取中间件跨线程传来的本轮召回命中 id（M2）。 */
+    private final StringRedisTemplate redisTemplate;
+
+    /** 召回 id 编解码（M2）。 */
+    private final RecalledIdsCodec recalledIdsCodec;
+
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
 
     /** Redis 分布式存储：多个 Pod 共享会话状态。 */
     private redis.clients.jedis.JedisPooled jedis;
 
-    /** 系统提示词：R1 最小版；后续输入守卫 / 上下文记忆组在此扩展。 */
+    /**
+     * 系统提示词：客服基础人设 + 长期记忆工具使用约定（M2-c 落地）。
+     *
+     * <p>记忆约定单独成段，是因为真实客服交互中用户几乎不会说「你要记住」；稳定事实要靠
+     * Agent 从对话里自主提炼。此处与 MemoryTools 的 @Tool description、M3 蒸馏 prompt
+     * 三者口径一致，避免模型收到互相矛盾的指令。
+     */
     private static final String SYSTEM_PROMPT = "你是一个专业的智能客服助手。"
-            + "回答要准确、简洁、礼貌。不知道的信息不要编造，如实说明。";
+            + "回答要准确、简洁、礼貌。不知道的信息不要编造，如实说明。"
+            + "\n\n【长期记忆使用约定】"
+            + "当对话中出现可跨会话复用的稳定偏好、约束或画像事实（如称呼、职业、长期习惯、常用规格）时，"
+            + "主动调用 memory_save 把它提炼成一句话保存，无需用户明确说「记住」。"
+            + "一次性问答、寒暄、带时间限定的临时安排（今天/这周/本次）、订单号/金额/手机号等"
+            + "临时或敏感信息不要保存。需要回忆用户过去的稳定偏好且自动注入的记忆不够时，"
+            + "可调用 memory_search 补查。";
 
     /**
      * 装配 HarnessAgent：OpenAIChatModel（主）+ fallbackModel（小）+ RedisDistributedStore。
@@ -84,6 +135,62 @@ public class HarnessAgentRuntime {
                 "redis://" + redisProperties.getHost() + ":" + redisProperties.getPort());
         RedisDistributedStore store = RedisDistributedStore.fromJedis(jedis, "aics:agent:");
 
+        // 会话状态（短期记忆）store 显式化：此前靠 distributedStore 内部隐式 auto-wire
+        // RedisAgentStateStore（Builder Javadoc：显式方法优先于 distributedStore）。
+        // 行为零差异（keyPrefix 与 auto-wire 值一致），但关键存储路径自解释。
+        // key 结构：{prefix}{sessionId}:agent_state + :ver（乐观版本并发保护）+ _keys（索引 Set）。
+        RedisAgentStateStore stateStore = RedisAgentStateStore.builder()
+                .jedisClient(jedis)
+                .keyPrefix("aics:agent:session:")
+                .build();
+
+        // 远程文件系统（多实例红线）：内置记忆工具 memory_save/memory_search 写的 MEMORY.md、
+        // 每日台账 memory/YYYY-MM-DD.md、会话 transcript 等 workspace 文件全部落 Redis 共享存储，
+        // 而不是默认的本地磁盘（.agentscope/workspace）。不配这条，多 Pod 下 Pod A 存的记忆
+        // Pod B 读不到，内置记忆直接失效。
+        // 隔离粒度 USER：workspace 按 RuntimeContext.userId 命名空间隔离——我们的 userId 是
+        // "tenantId:userId"（见 streamPrimary），天然带租户隔离；同一用户跨会话共享记忆。
+        RemoteFilesystemSpec filesystem = new RemoteFilesystemSpec(store.baseStore())
+                .isolationScope(IsolationScope.USER);
+
+        // 上下文压缩（tasks 4.2 + 收益守卫，阈值进 AiCsProperties 不硬编码）：
+        //   triggerTokens=32k：客服单轮会话通常远小于此，触发即压缩，token 成本可控；
+        //   keepTokens=8k：压缩后原样保留最近 8k token 原文，近期指代连贯性依赖它；
+        //   摘要模型不指定（null=主模型）：压缩要吃下 32k 历史，agnes 窗口未验证不敢用。
+        // 方案 B（design-4.2-guard.md §3.1）：常规压缩交给守卫中间件独占；
+        // 传给 SDK 的 config 用「常规永不触发」阈值，只为保留 compactionHook 供应急兜底
+        // （forceCompactAndRetry 用其硬编码 triggerMessages=1，不受此 config 影响）。
+        AiCsProperties.Compaction cc = properties.getCompaction();
+        CompactionConfig neverTrigger = CompactionConfig.builder()
+                .triggerTokens(Integer.MAX_VALUE)
+                .triggerMessages(Integer.MAX_VALUE)
+                .keepTokens(cc.getKeepTokens())
+                .build();
+        CompactionConfig.Builder guardCcb = CompactionConfig.builder()
+                .triggerTokens(cc.getTriggerTokens())
+                .keepTokens(cc.getKeepTokens());
+        if (cc.getTriggerMessages() != null) {
+            guardCcb.triggerMessages(cc.getTriggerMessages());
+        }
+        CompactionConfig realCompaction = guardCcb.build();
+
+        // 守卫中间件需要 WorkspaceManager 做 memory flush，但它在 build() 之后才能从 agent 取到；
+        // 用 Supplier 延迟解析（中间件在推理期才真正调用，那时 agent 已装配完成）。
+        Supplier<WorkspaceManager> wsManagerRef = () -> agent.getWorkspaceManager();
+        GuardedCompactionMiddleware guardedCompaction = new GuardedCompactionMiddleware(
+                wsManagerRef, primary, realCompaction, compactionFailureCounter, jedis,
+                cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(),
+                Duration.ofHours(cc.getFailureTtlHours()));
+
+        // M2 长期记忆：平台自研工具注册进 Toolkit；禁 SDK 文件式记忆（D2 方案 C 替换）。
+        // filesystem 仍保留：它承载 AGENTS.md / skills / 压缩归档，与长期记忆是两条通道。
+        Toolkit toolkit = new Toolkit();
+        // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
+        toolkit.registerTool(memoryTools);
+        MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
+                embeddingClient, esLtmStore, longTermMemoryService, properties,
+                redisTemplate, recalledIdsCodec);
+
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         agent = HarnessAgent.builder()
                 .name("ai-cs-agent")
@@ -91,12 +198,25 @@ public class HarnessAgentRuntime {
                 .sysPrompt(SYSTEM_PROMPT)
                 .model(primary)
                 .fallbackModel(fallback)
-                .distributedStore(store)
+                .distributedStore(store)//底座门面
+                .stateStore(stateStore)//短期记忆
+                .filesystem(filesystem)//workspace 通道：AGENTS.md / skills / 压缩归档（非长期记忆）
+                .toolkit(toolkit)//平台自研记忆工具（memory_save/search）
+                .disableMemoryTools()//禁 SDK 文件式记忆工具（D2）：长期记忆唯一走平台表
+                .disableMemoryHooks()//禁 MEMORY.md 自动注入
+                .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
+                .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
+                .middleware(memoryRecall)//长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
                 .maxIters(10)
                 .build();
 
-        log.info("HarnessAgent 装配完成：primary={} fallback={} distributedStore=Redis",
-                model.getPrimary().getModelId(), model.getSmall().getModelId());
+        log.info("HarnessAgent 装配完成：primary={} fallback={} stateStore=RedisAgentStateStore "
+                        + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={} "
+                        + "guard=minShrink{}/maxFail{}/ttl{}h",
+                model.getPrimary().getModelId(), model.getSmall().getModelId(),
+                cc.getTriggerTokens(), cc.getKeepTokens(),
+                cc.getTriggerMessages() == null ? "null" : cc.getTriggerMessages(),
+                cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(), cc.getFailureTtlHours());
     }
 
     /**
@@ -171,12 +291,12 @@ public class HarnessAgentRuntime {
 
         StringBuilder full = new StringBuilder();
         String finishReason = "stop";
+        RuntimeContext ctx = RuntimeContext.builder()
+                .userId(userKey)
+                .sessionId(sessionKey)
+                .build();
         try {
             Msg userMsg = new UserMessage(userText == null ? "" : userText);
-            RuntimeContext ctx = RuntimeContext.builder()
-                    .userId(userKey)
-                    .sessionId(sessionKey)
-                    .build();
             Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
 
             for (AgentEvent event : events.toIterable()) {
@@ -204,12 +324,38 @@ public class HarnessAgentRuntime {
                 deltaSink.accept(fallback);
                 return new ModelCallResult(fallback, null, "FALLBACK");
             }
-            return new ModelCallResult(full.toString(), new ModelUsage(), finishReason);
+            // M2：中间件把命中 id 写 Redis（SDK 会复制 RuntimeContext，ctx.put 无法回传），
+            // 这里读取并删除，供 turn 落库（查看界面标注）
+            // 注意：中间件按纯 userId 写 key（identity.userId()），这里必须用同一格式，
+            // 不能用复合 userKey（tenantId:userId），否则读不到。
+            List<Long> recalled = takeRecalledIds(userId, sessionKey);
+            return new ModelCallResult(full.toString(), new ModelUsage(), finishReason, recalled);
         } catch (Exception e) {
             log.error("HarnessAgent 调用异常：{}", e.getClass().getSimpleName(), e);
             String fallback = properties.getModel().getFallbackText();
             deltaSink.accept(fallback);
             return new ModelCallResult(fallback, null, "FALLBACK");
+        }
+    }
+
+    /**
+     * 取走中间件写入 Redis 的本轮召回命中 id（读完即删，避免串到下一轮）。
+     *
+     * <p>之所以不用 ctx.put：SDK 的 buildMergedRuntimeContext 会复制 RuntimeContext，
+     * 中间件写在副本上的属性无法回传给调用方。Redis 是共享存储，天然跨线程/跨实例。
+     */
+    private List<Long> takeRecalledIds(String userKey, String sessionKey) {
+        try {
+            String key = RedisKeys.recalledIds(userKey, sessionKey);
+            String raw = redisTemplate.opsForValue().get(key);
+            if (raw == null) {
+                return null;
+            }
+            redisTemplate.delete(key);
+            return recalledIdsCodec.decode(raw);
+        } catch (Exception e) {
+            log.warn("读回召回 id 失败（不影响答复）：{}", e.getMessage());
+            return null;
         }
     }
 }

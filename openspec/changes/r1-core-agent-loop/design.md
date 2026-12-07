@@ -187,10 +187,27 @@ R1 只做 traceId + 结构化日志 + 本地诊断落库，**不引入 Langfuse*
 
 ### 4.6 上下文/记忆
 
-短期：按会话读最近 N 轮，token 预算超限触发真实模型压缩；三明治中间件（压缩前快照 → 框架压缩
-→ 收益守卫校验：摘要失败占位串或压缩后 ≥ 压缩前 70% 则还原），状态存 Redis 多 Pod 共享。
-长期：会话关闭后异步蒸馏 → 0~3 条稳定偏好，排除订单号/单笔金额/PII → 落 `long_term_memory`；
-新轮次按 `tenant+user` 召回注入。摘要落 `session_summary`，`uk(session_id)` 幂等。
+详细方案见同目录 `design-context-memory.md`（D1~D4 已拍板，M1 已实现并 E2E 通过；下文为摘要）。
+
+短期记忆（M1 已完成）：显式 `.stateStore(RedisAgentStateStore)` 承载会话消息上下文，key
+`aics:agent:session:{tenant}:{uid}/{sid}`，带 `:ver` 乐观版本键，多 Pod 共享；`.filesystem(RemoteFilesystemSpec)`
+把 workspace（AGENTS.md / MEMORY.md / skills / 压缩归档 sessions/*.jsonl）落 Redis，避免本地盘导致多实例分裂。
+压缩走 SDK 原生 `CompactionConfig`（32k 触发 / 8k 保留，配置进 `ai.cs.compaction`）：每轮推理前检查，超阈值
+cutoff → memory flush → offload 归档 → 摘要进 context[0]；无收益显式报错不静默；实测 39 条压至 1 摘要 + 8 尾部，
+指代接续正确，7070/7071 双实例接管与跨实例召回通过。原「三明治中间件」由 SDK 等价机制替代（D1）。
+
+长期记忆（M2~M4 待实现，D4 定稿）：**MySQL `long_term_memory` = 唯一事实源**（结构化条目 + status /
+expires_at / source / 审计，PII 与订单号正则硬过滤在写入前）；**ES index `aics-ltm-v1` = 派生向量索引**
+（dense_vector 1536 维，kNN topK=5，filter 内含 tenant/user/status=ACTIVE/未过期，可随时全量重建）；
+Redis 仅作工作记忆，不做长期记忆归宿。SDK 内置文件型记忆工具禁用（D2 方案 C），平台自研 memory_save /
+memory_search 工具读写平台表；每轮用户消息 embed 后 ES kNN 召回，命中拼入系统提示词装配区（不进
+`<user_input>`），过期/停用双层过滤。语义召回解决「字面不同、意思相同」（D4）；按主流 Mem0/Zep 做法
+每轮 embed+search，**不做注入缓存**。本工程直连自建 ES 8.17.4 + text-embedding-3-small（1536 维实测），
+不经过 8083。写路径 embed/ES 失败时 MySQL 事实源保留、行留 PENDING，后台补偿任务（分布式锁，多 Pod
+单执行）重推；读路径 embed/ES 失败时本轮不注入记忆但主链路照常回答。
+
+会话关闭后异步蒸馏（M3）：真实小模型结构化产出 summary + 0~3 条记忆，`session_summary` 用
+`uk(session_id)` 保证重复关闭幂等；蒸馏产物经 M2 写路径入库并同步 ES。
 
 ### 4.7 渠道接入（企微智能机器人 · 长连接）
 

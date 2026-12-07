@@ -2,6 +2,8 @@ package com.ai.repository;
 
 import com.ai.entity.Session;
 import com.ai.mapper.SessionMapper;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -25,5 +27,24 @@ public class SessionRepository extends BaseRepository<Session> {
      */
     public SessionRepository(SessionMapper mapper) {
         super(mapper);
+    }
+
+    /**
+     * 平台级扫描：空闲超时且仍 ACTIVE 的会话（mapper 层已标注忽略租户拦截器）。
+     */
+    public List<Session> listIdleActiveSessions(LocalDateTime cutoff, int limit) {
+        return getBaseMapper() instanceof SessionMapper sm
+                ? sm.selectIdleActiveSessions(cutoff, limit)
+                : List.of();
+    }
+
+    /**
+     * 平台级扫描：待蒸馏的已关闭会话（mapper 层已标注忽略租户拦截器）。
+     */
+    public List<Session> listDistillCandidates(int maxRetries, LocalDateTime now,
+                                               long d1, long d2, long d3, long recheckMs, int limit) {
+        return getBaseMapper() instanceof SessionMapper sm
+                ? sm.selectDistillCandidates(maxRetries, now, d1, d2, d3, recheckMs, limit)
+                : List.of();
     }
 }

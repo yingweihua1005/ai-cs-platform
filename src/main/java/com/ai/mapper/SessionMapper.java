@@ -1,8 +1,13 @@
 package com.ai.mapper;
 
 import com.ai.entity.Session;
+import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 /**
  * Session 的 MyBatis mapper：只承载单表 CRUD 与 SQL 映射，不含业务语义。
@@ -14,4 +19,56 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface SessionMapper extends BaseMapper<Session> {
+
+    /**
+     * 扫描空闲超时且仍 ACTIVE 的会话（M3 触发，平台级后台任务专用）。
+     *
+     * <p><b>刻意绕过租户拦截器</b>：空闲扫描是平台级维护动作，必须跨所有租户；
+     * 调度线程没有请求身份，带租户条件会一条也扫不到。这是平台级扫描方法之一。
+     *
+     * <p><b>空闲基准（D-M3-10）</b>：用该会话最新一轮 turn 的 created_at；
+     * 无 turn 的空会话回退 session.created_at。<b>不用 session.updated_at</b>——
+     * 实测它只在建会话时写入，不随每轮更新。
+     */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("SELECT s.* FROM session s "
+            + "LEFT JOIN (SELECT session_id, MAX(created_at) AS last_active FROM turn GROUP BY session_id) t "
+            + "ON t.session_id = s.id "
+            + "WHERE s.status = 'ACTIVE' AND COALESCE(t.last_active, s.created_at) < #{cutoff} "
+            + "ORDER BY s.id ASC LIMIT #{limit}")
+    List<Session> selectIdleActiveSessions(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
+
+    /**
+     * 扫描待蒸馏的已关闭会话（M3，平台级后台任务专用）。
+     *
+     * <p>候选：CLOSED 且无摘要 / 摘要 PENDING（崩溃续跑）/ 摘要 FAILED 且已过退避时间。
+     * 退避间隔按 retry_count 分档（1s/5s/15s），用 TIMESTAMPDIFF 在 SQL 层判定，
+     * 避免把还在退避窗口内的失败会话反复捞起空转。
+     *
+     * <p><b>FAILED 非永久终态</b>：retry_count 未超限走短退避；已达上限则走长冷却
+     * （failedRecheckIntervalMs，默认 1h），让依赖恢复后能在下个窗口续跑
+     * （design-m3 §7"恢复端点后下个窗口可续"）。两种 FAILED 条件合并进扫描，
+     * 超时限者命中长冷却分支而非被永久排除。
+     */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("SELECT s.* FROM session s "
+            + "LEFT JOIN session_summary ss ON ss.session_id = s.id "
+            + "WHERE s.status = 'CLOSED' AND ("
+            + "  ss.id IS NULL OR ss.status = 'DISTILL_PENDING' OR "
+            // MySQL TIMESTAMPDIFF 无 MILLISECOND 单位（实测 SQL 语法错），改用 MICROSECOND × 1000
+            + "  (ss.status = 'DISTILL_FAILED' AND ("
+            + "     (ss.retry_count < #{maxRetries} AND "
+            + "      TIMESTAMPDIFF(MICROSECOND, ss.updated_at, #{now}) >= "
+            + "        (CASE ss.retry_count WHEN 1 THEN #{d1} WHEN 2 THEN #{d2} ELSE #{d3} END) * 1000) "
+            + "     OR (ss.retry_count >= #{maxRetries} AND "
+            + "      TIMESTAMPDIFF(MICROSECOND, ss.updated_at, #{now}) >= #{recheckMs} * 1000)"
+            + "  ))"
+            + ") ORDER BY s.id ASC LIMIT #{limit}")
+    List<Session> selectDistillCandidates(@Param("maxRetries") int maxRetries,
+                                          @Param("now") LocalDateTime now,
+                                          @Param("d1") long delay1Ms,
+                                          @Param("d2") long delay2Ms,
+                                          @Param("d3") long delay3Ms,
+                                          @Param("recheckMs") long recheckMs,
+                                          @Param("limit") int limit);
 }

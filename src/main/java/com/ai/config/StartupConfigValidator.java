@@ -1,5 +1,7 @@
 package com.ai.config;
 
+import com.ai.memory.EmbeddingClient;
+import com.ai.memory.EsLtmStore;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +42,12 @@ public class StartupConfigValidator implements InitializingBean {
     /** Spring 环境，用于校验 spring.* 下的基础设施配置。 */
     private final Environment environment;
 
+    /** Embedding 客户端（M2）：启用时做真实探活，不可达即启动失败。 */
+    private final EmbeddingClient embeddingClient;
+
+    /** ES 派生索引（M2）：启用时做 ping + 幂等 bootstrap。 */
+    private final EsLtmStore esLtmStore;
+
     /**
      * 容器初始化完成后执行校验；收集全部缺失项一次性报出，而不是遇到第一个就退出。
      *
@@ -58,6 +66,21 @@ public class StartupConfigValidator implements InitializingBean {
 
         // ---- MCP：工具能力的事实源，缺失即不可用 ----
         requireText(properties.getMcp().getBaseUrl(), "ai.cs.mcp.base-url", missing);
+
+        // ---- 长期记忆（M2）：启用时 ES/embedding 配置必须齐全 ----
+        // 关键：不允许「配了 enabled=true 但缺地址/密钥」却静默以无记忆模式启动；
+        // 关掉 enabled 则是显式选择，用于压测隔离记忆子系统。
+        if (Boolean.TRUE.equals(properties.getMemory().getEnabled())) {
+            AiCsProperties.Memory memory = properties.getMemory();
+            requireText(memory.getEsBaseUrl(), "ai.cs.memory.es-base-url", missing);
+            requireText(memory.getEsIndex(), "ai.cs.memory.es-index", missing);
+            requireText(memory.getEmbeddingBaseUrl(), "ai.cs.memory.embedding-base-url", missing);
+            requireText(memory.getEmbeddingModel(), "ai.cs.memory.embedding-model", missing);
+            requireText(memory.getEmbeddingApiKey(), "ai.cs.memory.embedding-api-key", missing);
+            requirePositive(memory.getEmbeddingDims(), "ai.cs.memory.embedding-dims", missing);
+            requirePositive(memory.getTopK(), "ai.cs.memory.top-k", missing);
+            requirePositive(memory.getEmbeddingTimeoutMs(), "ai.cs.memory.embedding-timeout-ms", missing);
+        }
 
         // ---- 企微渠道：仅在启用时要求凭证，避免未接入渠道的环境无法启动 ----
         if (Boolean.TRUE.equals(properties.getWecom().getEnabled())) {
@@ -88,8 +111,19 @@ public class StartupConfigValidator implements InitializingBean {
                     + "若部署网络无法直连 {}，调用会失败。", primary.getBaseUrl());
         }
 
+        // ---- 长期记忆（M2）真实探活：ES ping + 索引 bootstrap + embedding 端点调用 ----
+        // 配置齐全但服务不可达也必须在启动期暴露，不能等到用户提问时才静默降级。
+        if (Boolean.TRUE.equals(properties.getMemory().getEnabled())) {
+            esLtmStore.probeAndBootstrap();
+            embeddingClient.probe();
+            log.info("长期记忆依赖探活通过：ES 索引 {} + embedding {}",
+                    properties.getMemory().getEsIndex(), properties.getMemory().getEmbeddingModel());
+        }
+
         log.info("启动配置校验通过：模型主/小档、MCP、基础设施、容量参数均已就绪；"
-                + "企微渠道 enabled={}", properties.getWecom().getEnabled());
+                        + "长期记忆 enabled={}（embDims={}/topK={}），企微渠道 enabled={}",
+                properties.getMemory().getEnabled(), properties.getMemory().getEmbeddingDims(),
+                properties.getMemory().getTopK(), properties.getWecom().getEnabled());
     }
 
     /**

@@ -40,6 +40,19 @@ public final class RedisKeys {
     /** turnId → 渠道 req_id/stream.id 映射前缀。 */
     public static final String TURN_CHANNEL_MAP = PREFIX + "turn:channel:";
 
+    /** 长期记忆向量化补偿任务的分布式锁（M2）：多 Pod 单执行。 */
+    public static final String MEMORY_COMPENSATION_LOCK = PREFIX + "memory:compensation:lock";
+
+    /** 会话蒸馏定时扫描的分布式锁（M3）：多 Pod 单执行，TTL 兜底自愈。 */
+    public static final String SESSION_DISTILLATION_LOCK = PREFIX + "session:distillation:lock";
+
+    /** 本轮召回命中 id 的跨线程传递（M2）：后接 userKey:sessionId，短 TTL 自动清理。
+     *  SDK 内部会复制 RuntimeContext（buildMergedRuntimeContext），ctx.put 无法回传给调用方，
+     *  故走 Redis 共享存储——天然跨线程/跨实例，符合多实例铁律。 */
+    public static String recalledIds(String userKey, String sessionId) {
+        return PREFIX + "memory:recalled:" + userKey + ":" + sessionId;
+    }
+
     private RedisKeys() {
         // 工具类禁止实例化
     }

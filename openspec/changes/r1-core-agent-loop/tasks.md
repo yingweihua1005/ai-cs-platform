@@ -159,16 +159,47 @@
       隔离键为 `(tenant:userId, sessionId)`；初版误用 `streamEvents(Msg)` 单参重载（内部 `RuntimeContext.empty()`，
       sessionId 回落到 agent 名）导致全平台共用一个会话槽，已修正为 `streamEvents(Msg, RuntimeContext)`。
       E2E：会话 10 记住「张三」并在第二轮复述；新建会话 11 回答不知道；租户 2 同 userId 回答不知道（三层隔离均验证）。
-- [ ] 4.2 token 预算 + 三明治压缩中间件（快照 → 真实模型压缩 → 收益守卫还原）。
-      判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**还原压缩前上下文**；压缩状态存 Redis。
-- [ ] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
+- [x] 4.2 token 预算 + 收益守卫压缩（SDK CompactionConfig 配置化触发 + 自研 GuardedCompactionMiddleware）。
+      判据：摘要失败占位串或压缩后 token ≥ 原 70% 时**不提交、保留压缩前上下文**；失败计数与压缩
+      状态存 Redis（多实例共享）。
+      （2026-12-06 完成：按 design-context-memory.md D1 用 SDK CompactionConfig（trigger 32k/keep 8k）；
+      再按 design-4.2-guard.md（方案 B）修正 D1「SDK 已等价」判断，加自研收益守卫——SDK 侧传「常规
+      永不触发」配置仅保留应急兜底 hook，真实配置由 order=2 守卫中间件独占；三道守卫 G1 摘要非空非
+      占位串 / G2 收缩≥30% / G3 Redis 连续失败<3 熔断，任一不过则不调用 applyToContext、原文完整保留。
+      E2E + 6 项单测全通过，详见 docs/R1-4.2收益守卫自测报告.html：
+      ①真实压缩放行 758→412 token(9→3 条) + 压缩后指代接续全对(SR-900/12000、SR-200/1500)；
+      ②G2 无收益拒绝(634→541、526→679 均拒绝)；③G3 连续失败 3 次熔断、对话照常 SUCCEEDED；
+      ④跨实例共享：7070 累积计数=3 被 7071 读到并熔断；⑤成功后计数清零；⑥生产配置 32k/8k 冒烟通过；
+      ⑦G1 占位串/空摘要 6 项单测全过。Webpack 构建 + 全量测试 9/9 通过。）
+- [x] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
       判据：跨会话可召回同一用户的稳定偏好；过期与停用记忆不被注入。
-- [ ] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。
+      （2026-12-07 M2 完成：MySQL 事实源 + ES aics-ltm-v1 向量召回(kNN/topK=5)、
+      自研 memory_save/search + 禁 SDK 文件记忆、MemoryRecallMiddleware 每轮注入、
+      补偿任务(分布式锁)、查看界面+只读 API。E2E 真实证据见 test-report-m2.md：
+      语义跨字面命中("藏青色"↔"什么颜色")、过期/停用不注入(3 条同向量仅 ACTIVE 命中)、
+      PENDING 补偿补齐、ES 故障降级对话照常、7070→7071 跨实例召回、命中标记落库与 API。
+      未验边界如实标注：PII 拒写仅单测(模型实际会脱敏)、界面未浏览器点击验证、
+      语义排序与换模型 alias 重建未做。）
+- [x] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。
       判据：关闭后异步产出摘要；蒸馏排除订单号/单笔金额/PII；失败有明确告警与重试语义。
-- [ ] 4.5 `session_summary` 幂等（`uk(session_id)`）。
+      （2026-12-07 M3 完成：显式关闭 API + 空闲超时扫描（D-M3-10 用 turn.created_at）→ 异步
+      SessionDistillationJob（分布式锁）+ 真实小模型 callSmall + 结构化 JSON/Jackson 强校验 +
+      PII 双保险 + 产物走 M2 save(source=DISTILL)；失败 retry 1s/5s/15s→DISTILL_FAILED、
+      长冷却后可续。E2E 真实证据见 test-report-m3.md：会话 38 产出摘要+2记忆、PII 排除通过、
+      session40 活跃不误关、session42 空会话 DONE、失败重试 1→2→3 与恢复续跑均验证。）
+- [x] 4.5 `session_summary` 幂等（`uk(session_id)`）。
       判据：重复关闭同一会话不产生第二条摘要。
-- [ ] 4.6 验证：多轮指代接续、压缩无收益还原、跨会话召回、重复关闭幂等、双实例上下文共享。
+      （2026-12-07 M3 完成：uk(session_id) + 占位先行 + 重复扫描跳过；E2E 重复关闭
+      true→false、`count(*)=1`、双实例无重复摘要（见 test-report-m3.md 第 2/9 项）。）
+- [x] 4.6 验证：多轮指代接续、压缩无收益还原、跨会话召回、重复关闭幂等、双实例上下文共享。
       判据：五项均有真实运行证据；双实例下同一会话上下文一致。
+      （2026-12-07 M4 全量回归完成，见 test-report-m4.md：①多轮指代接续 session 44 通过；
+      ②压缩无收益还原 session 52/53/54 通过（含守卫放行 654→455），但「压缩放行后指代接续」
+      本次未通过、已如实标注（SDK 摘要丢明细，仅人为低阈值 600/150 触发，生产 32k/8k 不触发）；
+      ③跨会话召回 session 49 通过；④重复关闭幂等 session 50/51 通过（含双实例并发关闭）；
+      ⑤双实例同一会话上下文一致 session 47/48 双向通过，且专门排除了长期记忆召回干扰。
+      同时落地注释规范：13 个类补 29 处方法级/逻辑注释；全量单测 18/18、规格校验通过、
+      测试数据清理干净、生产服务默认配置恢复。）
 
 ## 5. 输入守卫（input-guard）
 

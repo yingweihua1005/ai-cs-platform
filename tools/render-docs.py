@@ -25,6 +25,11 @@ HTML 永远由本脚本从 Markdown 生成，**禁止手工编辑 HTML**。
     docs/R1-导读.html            <- overview.md + proposal.md（讲解入口）
     docs/R1-需求文档.html        <- proposal.md + specs/*/spec.md
     docs/R1-技术实现方案.html    <- design.md + tasks.md
+    docs/R1-上下文与记忆方案.html <- design-context-memory.md（§4 详细方案）
+    docs/R1-压缩收益守卫方案.html <- design-4.2-guard.md + test-report-4.2.md
+    docs/R1-M2长期记忆方案.html   <- design-m2-long-term-memory.md + test-report-m2.md
+    docs/R1-M3会话蒸馏方案.html   <- design-m3-session-distillation.md + test-report-m3.md
+    docs/R1-M4全量回归报告.html   <- test-report-m4.md
     docs/工程宪法.html           <- CONSTITUTION.md
 
 支持的 Markdown 语法（覆盖本仓库工件实际用到的全部语法）
@@ -76,6 +81,35 @@ REQUIREMENT_PARTS = [("proposal.md", "提案（Why / What Changes / Impact / 非
 DESIGN_PARTS = [
     ("design.md", "技术设计（架构 / 数据模型 / 关键链路 / 多实例语义 / 测试策略 / 风险）"),
     ("tasks.md", "任务清单（可执行、可追溯到验收场景）"),
+]
+
+# §4 上下文与记忆详细方案：独立成篇（D1~D4 决策 + M1~M4 分解 + E2E 矩阵太长，
+# 塞进 R1-技术实现方案.html 会冲淡总体设计的可读性），但仍是同一份 Markdown 事实源。
+CONTEXT_MEMORY_PARTS = [
+    ("design-context-memory.md", "§4 上下文与记忆（详细方案：决策记录 / 分阶段实现 / E2E 矩阵）"),
+]
+
+# 4.2 压缩收益守卫：独立方案（对 D1「SDK 已等价」判断的修正，待用户确认）
+COMPACTION_GUARD_PARTS = [
+    ("design-4.2-guard.md", "4.2 压缩收益守卫（接入点 / 三道守卫 / 多实例计数 / E2E 矩阵）"),
+    ("test-report-4.2.md", "4.2 自测报告（真实 E2E 证据 / 单测 / 未验证边界）"),
+]
+
+# M2 长期记忆：技术方案（待用户确认）
+M2_MEMORY_PARTS = [
+    ("design-m2-long-term-memory.md", "M2 长期记忆（事实源 / ES 向量召回 / 补偿 / 查看界面 / 待拍板项）"),
+    ("test-report-m2.md", "M2 自测报告（真实 E2E 证据 / 缺陷修复 / 未验证边界）"),
+]
+
+# M3 会话蒸馏与摘要：技术方案 + 自测报告
+M3_DISTILLATION_PARTS = [
+    ("design-m3-session-distillation.md", "M3 会话蒸馏与摘要（核心概念与机制边界 / 触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 决策点含 D-M3-10）"),
+    ("test-report-m3.md", "M3 自测报告（真实 E2E 9 项判据 / 实现期 5 个真实缺陷 / 未验证边界 / 数据清理）"),
+]
+
+# M4 全量回归（tasks 4.6）：五项判据 + 双实例同一会话上下文一致 + 注释规范落地
+M4_REGRESSION_PARTS = [
+    ("test-report-m4.md", "M4 全量回归自测报告（4.6 五项判据真实 E2E / 双实例上下文一致 / 注释规范落地 / 未通过项如实标注 / 实现类清单）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
@@ -649,6 +683,26 @@ def main():
          "R1 技术实现方案（第一章 · 商用级 Agent 最小闭环）",
          "技术设计 + 可执行任务清单",
          DESIGN_PARTS),
+        ("R1-上下文与记忆方案.html",
+         "R1 §4 上下文与记忆技术方案",
+         "决策 D1~D4 · M1~M4 分阶段实施 · 多实例 E2E 矩阵",
+         CONTEXT_MEMORY_PARTS),
+        ("R1-压缩收益守卫方案.html",
+         "R1 §4.2 压缩收益守卫技术方案",
+         "对 D1 的修正 · SDK 接入点 · 三道守卫 · 多实例熔断 · E2E 矩阵",
+         COMPACTION_GUARD_PARTS),
+        ("R1-M2长期记忆方案.html",
+         "R1 M2 长期记忆技术方案",
+         "MySQL 事实源 · ES 语义向量召回 · 写入补偿 · 查看界面 · 待拍板项",
+         M2_MEMORY_PARTS),
+        ("R1-M3会话蒸馏方案.html",
+         "R1 M3 会话蒸馏与摘要技术方案",
+         "空闲超时触发 · 小模型结构化蒸馏 · PII 双保险 · 幂等 · 多实例单执行 · 待拍板项",
+         M3_DISTILLATION_PARTS),
+        ("R1-M4全量回归报告.html",
+         "R1 M4 全量回归自测报告",
+         "4.6 五项判据真实证据 · 双实例同一会话上下文一致 · 压缩守卫回归 · 注释规范落地 · 实现代码清单",
+         M4_REGRESSION_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",

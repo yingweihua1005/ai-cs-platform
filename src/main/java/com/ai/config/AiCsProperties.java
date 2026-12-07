@@ -1,5 +1,6 @@
 package com.ai.config;
 
+import java.util.List;
 import lombok.Data;
 import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -38,6 +39,15 @@ public class AiCsProperties {
 
     /** MCP 工具服务配置：工具名与 schema 以其 tools/list 为唯一事实源。 */
     private Mcp mcp = new Mcp();
+
+    /** 上下文压缩配置（tasks 4.2）：SDK ConversationCompactor 的触发阈值显式化，不硬编码。 */
+    private Compaction compaction = new Compaction();
+
+    /** 长期记忆配置（M2）：MySQL 事实源 + ES 向量召回 + embedding。 */
+    private Memory memory = new Memory();
+
+    /** 会话蒸馏配置（M3）：空闲超时触发 + 异步小模型蒸馏 + 失败重试。 */
+    private Distillation distillation = new Distillation();
 
     /** 企业微信智能机器人（长连接模式）配置。 */
     private Wecom wecom = new Wecom();
@@ -135,6 +145,141 @@ public class AiCsProperties {
          * 本配置即后者的入口；留空表示不发送该参数（小模型等无需设置）。
          */
         private String reasoningEffort;
+    }
+
+    /**
+     * 上下文压缩配置（tasks 4.2，design-context-memory.md §3.1）。
+     *
+     * <p>SDK 默认是「动态触发」：模型上报上下文窗口则按 window-20k，否则 fallback 到
+     * 160k token / 50 条消息才压——对客服场景等于接近爆窗才管，token 成本先涨上去。
+     * 这里显式给预算（主流做法：token 预算 + 摘要替换旧历史 + 保留带）。
+     */
+    @Data
+    public static class Compaction {
+
+        /** 触发压缩的上下文 token 预算。生产默认 32k（客服会话远小于此即触发，成本可控）。 */
+        private Integer triggerTokens = 32_000;
+
+        /**
+         * 压缩后原样保留的最近消息 token 带宽（keep band）。
+         * 答复连贯性依赖保留带内的原文，太小会丢近期指代；默认 8k。
+         */
+        private Integer keepTokens = 8_000;
+
+        /** 按消息条数触发压缩（可空=只用 token 阈值）。E2E 验证时临时设 2，生产留空。 */
+        private Integer triggerMessages;
+
+        /**
+         * 收益守卫最小收缩率（tasks 4.2）：压缩后 token 必须小于原来的 {@code (1 - ratio)}。
+         * 默认 0.30 对应原判据「压缩后 ≥ 原 70% 则还原」。0=不检查收缩（仅 E2E 对照用）。
+         */
+        private Double minShrinkRatio = 0.30;
+
+        /** 收益守卫连续失败熔断阈值：达到后本会话暂停自动压缩，默认 3（Claude Code 生产值）。 */
+        private Integer maxConsecutiveFailures = 3;
+
+        /** 失败计数 Redis TTL（小时）：兜底自动清零，避免永久熔断。默认 24。 */
+        private Integer failureTtlHours = 24;
+    }
+
+    /**
+     * 长期记忆配置（M2，design-m2-long-term-memory.md）。
+     *
+     * <p>ES 与 embedding 地址/密钥缺失即启动失败（fail-fast），不允许静默降级成"无记忆模式"；
+     * 运行期的调用失败才走降级（本轮不注入但对话照常）。两种语义严格区分。
+     */
+    @Data
+    public static class Memory {
+
+        /** ES 地址（如 http://127.0.0.1:9200）。 */
+        private String esBaseUrl;
+
+        /** ES 索引名（派生索引，可全量重建）。 */
+        private String esIndex = "aics-ltm-v1";
+
+        /** Embedding 端点（OpenAI 兼容，需含 /v1），与模型共用代理。 */
+        private String embeddingBaseUrl;
+
+        /** Embedding 模型名（如 text-embedding-3-small）。 */
+        private String embeddingModel;
+
+        /**
+         * Embedding 密钥。
+         *
+         * <p>与模型密钥同源（同一网关），从 AICS_EMBEDDING_API_KEY 注入；必须排除出 toString。
+         */
+        @ToString.Exclude
+        private String embeddingApiKey;
+
+        /** 向量维度（须与 ES dense_vector dims 一致，默认 1536）。 */
+        private Integer embeddingDims = 1536;
+
+        /** 每轮 kNN 召回条数（默认 5）。 */
+        private Integer topK = 5;
+
+        /** 写入后异步 embed 的超时（毫秒）。 */
+        private Integer embeddingTimeoutMs = 5000;
+
+        /** 补偿任务扫描间隔（毫秒，默认 30s）。 */
+        private Integer compensationIntervalMs = 30_000;
+
+        /** 补偿单次批量上限（默认 100）。 */
+        private Integer compensationBatchSize = 100;
+
+        /** 单个条目补偿最大重试次数，超限保持 FAILED 并告警（默认 3）。 */
+        private Integer compensationMaxRetries = 3;
+
+        /** Embedding 端点出网代理主机（与主模型一致，境内必需；留空直连）。 */
+        private String embeddingProxyHost;
+
+        /** Embedding 端点出网代理端口。 */
+        private Integer embeddingProxyPort;
+
+        /** 是否启用长期记忆（默认 true；关闭只影响记忆子系统，不阻断对话）。 */
+        private Boolean enabled = Boolean.TRUE;
+    }
+
+    /**
+     * 会话蒸馏配置（M3，design-m3-session-distillation.md）。
+     *
+     * <p>全部有默认值、非 fail-fast 项：蒸馏是异步旁路，关闭开关只跳过旁路任务，
+     * 不影响主对话链路。复用 M2 的 ES/embedding 与小模型端点，不新增外部依赖。
+     */
+    @Data
+    public static class Distillation {
+
+        /** 是否启用蒸馏旁路（默认 true）。 */
+        private Boolean enabled = Boolean.TRUE;
+
+        /** 会话空闲超时（毫秒）：最后活动时间超过此值视为可关闭，默认 10 分钟。 */
+        private Long idleTimeoutMs = 600_000L;
+
+        /** 扫描间隔（毫秒），默认 60 秒。 */
+        private Integer scanIntervalMs = 60_000;
+
+        /** 单次扫描批处理上限（有界，防一次拉爆内存），默认 20。 */
+        private Integer batchSize = 20;
+
+        /** 蒸馏输入 token 预算（超长截最近 N 轮），默认 8000。 */
+        private Integer maxInputTokens = 8_000;
+
+        /** 蒸馏产出的记忆条数上限，默认 3。 */
+        private Integer maxMemories = 3;
+
+        /** 蒸馏最大重试次数，超限置 DISTILL_FAILED，默认 3。 */
+        private Integer maxRetries = 3;
+
+        /** 重试间隔（毫秒，递增）：第 1/2/3 次失败分别等 1s/5s/15s。 */
+        private List<Long> retryDelaysMs = List.of(1_000L, 5_000L, 15_000L);
+
+        /**
+         * 终态 FAILED 后的长冷却复查间隔（毫秒，默认 1 小时）。
+         *
+         * <p>快速重试 3 次仍失败后置 DISTILL_FAILED，但依赖恢复后必须能在下个窗口续跑
+         * （design-m3 §7 E2E 矩阵"恢复端点后下个窗口可续"）。因此 FAILED 不是永久终态：
+         * 超过本冷却时间会重新进入扫描，并把 retry_count 清零开启新一轮快速重试。
+         */
+        private Long failedRecheckIntervalMs = 3_600_000L;
     }
 
     /**

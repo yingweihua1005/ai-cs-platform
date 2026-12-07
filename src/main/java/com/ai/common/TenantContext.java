@@ -28,19 +28,23 @@ public final class TenantContext {
 
         private final String userId;
 
+        /** 由入口身份快照构造，创建后不可变，可安全跨线程传给轮次执行线程。 */
         public Identity(Long tenantId, String userId) {
             this.tenantId = tenantId;
             this.userId = userId;
         }
 
+        /** 租户 ID：业务代码只经此读取身份，不直接读请求头（ArchUnit 门禁约束）。 */
         public Long getTenantId() {
             return tenantId;
         }
 
+        /** 用户 ID；复合键 "tenantId:userId" 中的用户段，拆分逻辑见 ToolIdentity。 */
         public String getUserId() {
             return userId;
         }
 
+        /** 按 tenantId + userId 判等，用于身份快照比较与回归测试断言。 */
         @Override
         public boolean equals(Object o) {
             if (this == o) {
@@ -53,6 +57,7 @@ public final class TenantContext {
             return Objects.equals(tenantId, other.tenantId) && Objects.equals(userId, other.userId);
         }
 
+        /** 与 equals 使用同一组字段，保证 Identity 可安全放入 HashSet / HashMap。 */
         @Override
         public int hashCode() {
             return Objects.hash(tenantId, userId);

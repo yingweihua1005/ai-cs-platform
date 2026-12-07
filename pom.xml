@@ -136,6 +136,14 @@
             <artifactId>flyway-mysql</artifactId>
         </dependency>
 
+        <!-- 长期记忆（M2）：官方 ES Java 客户端，原生 kNN 查询，不经 Spring Data ES 封装层。
+             版本 8.18.1 与服务端 8.17.4 同为 8.x，官方兼容；本地已有该版本，离线可用。 -->
+        <dependency>
+            <groupId>co.elastic.clients</groupId>
+            <artifactId>elasticsearch-java</artifactId>
+            <version>8.18.1</version>
+        </dependency>
+
         <!-- 消息：只用 Kafka（不引入 RocketMQ，本地无镜像且无事务消息需求） -->
         <dependency>
             <groupId>org.springframework.kafka</groupId>
@@ -214,6 +222,24 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <!-- 钉住 ES 客户端的传递依赖版本：本地 ~/.m2 中 8.18.8 / 2.1.3 是从 central 缓存的，
+         当前构建只配了 wanshifu 私服且不可达，Maven 拒绝复用异源缓存；8.18.1 / 2.0.2
+         是本地安装来源（来源标记为空），可离线解析。版本同属 8.x / 2.x，API 兼容。 -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.elasticsearch.client</groupId>
+                <artifactId>elasticsearch-rest-client</artifactId>
+                <version>8.18.1</version>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.json</groupId>
+                <artifactId>jakarta.json-api</artifactId>
+                <version>2.0.2</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <build>
         <plugins>

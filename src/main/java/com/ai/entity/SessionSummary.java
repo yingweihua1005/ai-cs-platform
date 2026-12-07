@@ -30,8 +30,20 @@ public class SessionSummary {
     /** 租户 ID。 */
     private Long tenantId;
 
-    /** 摘要 JSON。 */
+    /** 摘要归属用户 ID（M3 补齐，与 session 一致，便于按租户+用户隔离查询）。 */
+    private String userId;
+
+    /** 摘要 JSON（蒸馏完成后写入）。 */
     private String summaryJson;
+
+    /** 蒸馏状态：DISTILL_PENDING / DISTILL_DONE / DISTILL_FAILED（M3）。 */
+    private String status;
+
+    /** 蒸馏重试次数（M3）。 */
+    private Integer retryCount;
+
+    /** 最近一次失败原因（M3，已脱敏，不存原始 PII）。 */
+    private String lastError;
 
     /** 创建时间。 */
     private LocalDateTime createdAt;

@@ -11,6 +11,7 @@ import com.ai.dto.ModelMessage;
 import com.ai.dto.TurnSubmitRequest;
 import com.ai.entity.Session;
 import com.ai.entity.Turn;
+import com.ai.memory.RecalledIdsCodec;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.TurnRepository;
 import com.ai.service.SessionLease;
@@ -63,6 +64,7 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final SessionLease sessionLease;
     private final TurnRateLimiter rateLimiter;
     private final HarnessAgentRuntime agentRuntime;
+    private final RecalledIdsCodec recalledIdsCodec;
     private final AiCsProperties properties;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
@@ -77,6 +79,10 @@ public class TurnChatServiceImpl implements TurnChatService {
     private static final String ST_SUCCEEDED = "SUCCEEDED";
     private static final String ST_FAILED = "FAILED";
 
+    /**
+     * 分离式对话入口：校验身份 → 用户限流 → 幂等判断 → 提交轮次并返回 SseEmitter。
+     * 与 TurnStreamServiceImpl 共享轮次状态与 Redis 事件通道，保证两种链路语义一致。
+     */
     @Override
     public SseEmitter chat(TurnSubmitRequest request) {
         TenantContext.Identity identity = TenantContext.current();
@@ -216,6 +222,7 @@ public class TurnChatServiceImpl implements TurnChatService {
             Turn done = turnRepository.getById(turnId);
             done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
             done.setAnswer(result.getText());
+            done.setRecalledMemoryIds(recalledIdsCodec.encode(result.getRecalledMemoryIds()));
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");
             }
