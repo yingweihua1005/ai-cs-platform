@@ -58,6 +58,119 @@ public class AiCsProperties {
     /** 容量与背压配置：全部有界，超限明确拒绝，不静默堆积。 */
     private Capacity capacity = new Capacity();
 
+    /** 多智能体编排配置（R3）：意图路由 + 领域 Agent + 混合并行编排，总开关默认关闭。 */
+    private Agent agent = new Agent();
+
+    /**
+     * 多智能体编排配置（R3，design.md §11）。
+     *
+     * <p>总开关 multi-agent.enabled=false 时轮次完全跳过意图识别与编排，
+     * 行为与 R1 单 Agent 逐字节一致（灰度回退语义）；true 时启用意图路由与领域 Agent。
+     * 混合并行编排有独立子开关，允许「有路由无编排」的中间形态灰度。
+     */
+    @Data
+    public static class Agent {
+
+        /** 编排总开关。false = R1 单 Agent 行为（默认，灰度安全）；true = 意图路由 + 领域 Agent。 */
+        private MultiAgent multiAgent = new MultiAgent();
+
+        /** 意图识别与槽位配置。 */
+        private Intent intent = new Intent();
+
+        /** 领域路由映射（运营资产）：意图标签 → 领域 → 所绑 MCP server；不含工具名（D-R3-1 红线）。 */
+        private List<Domain> domains = new java.util.ArrayList<>();
+
+        /**
+         * 多智能体总开关与混合编排参数。
+         */
+        @Data
+        public static class MultiAgent {
+
+            /** 总开关：false=R1 单 Agent 逐字节回退（默认）；true=启用意图路由与领域 Agent。 */
+            private Boolean enabled = false;
+
+            /** 混合并行编排开关：false=多标签轮由主 Agent 单循环串行处理；true=并行编排。 */
+            private Boolean mixedIntentEnabled = false;
+
+            /** 单轮并行子任务上限，超出截断并记诊断（防一句话无限放大 token/QPS）。 */
+            private Integer maxSubtasks = 3;
+
+            /** 单个子任务独立超时（秒）：超时分支以降级话术参与汇总，不拖累其他分支。 */
+            private Integer subtaskTimeoutSeconds = 15;
+        }
+
+        /**
+         * 意图识别与槽位配置。
+         */
+        @Data
+        public static class Intent {
+
+            /** 意图关键词规则表（运营资产）：标签 + 关键词有序列表；代码不内置关键词。 */
+            private List<KeywordRule> rules = new java.util.ArrayList<>();
+
+            /** 小模型上下文补判超时（毫秒）：超时退让规则结果，不阻断主链路。 */
+            private Integer contextResolveTimeoutMs = 2_500;
+
+            /** 弱格式槽位 LLM 抽取开关：false=只用正则/关键词路径。 */
+            private Boolean slotLlmEnabled = true;
+
+            /** 槽位 LLM 抽取超时（毫秒）：超时回退正则/关键词结果。 */
+            private Integer slotLlmTimeoutMs = 2_500;
+
+            /** 会话上文订单号兜底读取的最近用户消息轮数（多实例：每轮查 turn 表，不驻 JVM）。 */
+            private Integer contextOrderWindow = 5;
+
+            /** 订单号正则（强格式槽位唯一权威，覆盖默认 ORD/纯数字混合等常见形态）。 */
+            private String orderNoPattern = "ORD-[0-9]{4}-[0-9]{3,}";
+
+            /** 寒暄短路话术：安全线（仅 GENERAL 且无任何关键槽位）满足时的模板答复。 */
+            private String chitchatText = "您好，很高兴为您服务～请问有什么可以帮您？";
+
+            /** 寒暄短路判定的最大句长（字符）：超过视为有实质诉求，不走短路。 */
+            private Integer chitchatMaxChars = 10;
+
+            /** 缺订单号时订单/物流分支的澄清话术模板，{tag} 占位会被意图标签替换。 */
+            private String orderClarifyText = "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。";
+        }
+
+        /**
+         * 意图关键词规则（intent.rules 列表元素）。
+         *
+         * <p>有序表：按列表顺序匹配，一句可命中多条（多标签）；零命中归 GENERAL。
+         */
+        @Data
+        public static class KeywordRule {
+
+            /** 意图标签，如 ORDER / TICKET / GEO / WEATHER / CHITCHAT。 */
+            private String tag;
+
+            /** 关键词列表：句中任一命中即打该标签。 */
+            private List<String> keywords = new java.util.ArrayList<>();
+        }
+
+        /**
+         * 领域定义（domains 列表元素，D-R3-1：绑定 server 连接，不绑定工具名）。
+         */
+        @Data
+        public static class Domain {
+
+            /** 领域 id（诊断与日志定位用），如 order / ticket / geo。 */
+            private String id;
+
+            /** 该领域承接的意图标签：路由层按标签 → 领域映射，未匹配标签走主 Agent。 */
+            private List<String> tags = new java.util.ArrayList<>();
+
+            /** 绑定的 MCP client id 列表（ai.cs.mcp.clients[].id）：工具集 = 这些 server 的 tools/list 动态全量。 */
+            private List<String> mcpClients = new java.util.ArrayList<>();
+
+            /** 可选排除工具名清单：仅禁用语义（server 删了自动失效无害）；默认空。 */
+            private List<String> excludeTools = new java.util.ArrayList<>();
+
+            /** 领域 Agent 的工具循环上限（查询类场景 2~3 轮足够，默认 6 收紧止损）。 */
+            private Integer maxIters = 6;
+        }
+    }
+
     /**
      * 模型网关配置。
      *
@@ -286,33 +399,94 @@ public class AiCsProperties {
     }
 
     /**
-     * MCP 工具服务配置。
+     * MCP 工具服务配置（R3 升级为多 server 列表，design.md §11）。
      *
-     * <p>启动时会对该地址做 {@code tools/list}，用返回的 name / description / inputSchema
-     * 注册 Function Calling 定义；代码里不维护任何工具名清单或映射（CONSTITUTION §2）。
+     * <p>启动时对每个 client 做握手 + {@code tools/list}，用返回的 name / description /
+     * inputSchema 注册 Function Calling 定义；代码里不维护任何工具名清单或映射（CONSTITUTION §2）。
+     *
+     * <p>兼容读取：R1 的单数形态（ai.cs.mcp.base-url/timeout-ms/caller-secret/endpoint）
+     * 继续有效——clients 列表为空时由 {@link #effectiveClients()} 归一化为单元素列表，
+     * 既有部署零配置迁移。fail-fast 语义不变：任一 client 不可达即启动失败。
      */
     @Data
     public static class Mcp {
 
-        /** MCP server 地址，例如 {@code http://127.0.0.1:8081/mcp}。不可达则启动失败。 */
+        /**
+         * 多 server 列表（R3，D-R3-1）：每个元素是一个独立 MCP server 连接。
+         * 领域 Agent（Agent.domains[].mcp-clients）按 client id 绑定 server，
+         * 工具集从所绑 server 的 tools/list 动态全量注册——工具名不出现在任何配置里。
+         */
+        private List<Client> clients = new java.util.ArrayList<>();
+
+        /**
+         * 兼容字段：R1 单 server 形态。clients 非空时忽略；两者都为空视为配置缺失
+         * （StartupConfigValidator fail-fast）。保留原字段而非删除，避免 R1 部署升级即破坏。
+         */
         private String baseUrl;
 
-        /** 单次工具调用超时（毫秒）。超时以「工具失败结果」回喂模型，不中断整轮。 */
+        /** 单次工具调用超时（毫秒），兼容字段，clients 形态下用各 client 自己的 timeout-ms。 */
         private Integer timeoutMs;
 
         /**
          * 调用方身份令牌签名密钥（安全红线，tasks 6.4）：HMAC-SHA256(userId, secret)，
          * 由平台在「模型 → MCP」调用边界注入 callerToken 并覆盖模型填写的任何值；
          * MCP server 端校验签名并把数据归属过滤放进 SQL，形成双端防御。
-         * 必须显式配置（StartupConfigValidator fail-fast），生产走密钥管理系统。
+         * 兼容字段；clients 形态下用各 client 自己的 caller-secret。
          */
         private String callerSecret;
 
         /**
-         * MCP 协议端点路径（可空）：base-url 通常已含 /mcp 路径；仅当 base-url 只给根地址
-         * （如 http://127.0.0.1:8081）时用它补全。McpToolkitConfig 负责去重斜杠拼接。
+         * MCP 协议端点路径（可空，兼容字段）：base-url 通常已含 /mcp 路径；仅当 base-url
+         * 只给根地址时用它补全。McpToolkitConfig 负责去重斜杠拼接。
          */
         private String endpoint;
+
+        /**
+         * 归一化出生效的 client 列表：clients 非空优先；否则由 R1 单数字段合成一个
+         * id=main-mcp 的元素。两种配置形态最终收敛到同一数据结构，消费方不感知兼容逻辑。
+         *
+         * @return 生效的 MCP client 列表（不小于 1 个，空列表由启动校验拦截）
+         */
+        public List<Client> effectiveClients() {
+            if (clients != null && !clients.isEmpty()) {
+                return clients;
+            }
+            Client legacy = new Client();
+            legacy.setId("main-mcp");
+            legacy.setBaseUrl(baseUrl);
+            legacy.setTimeoutMs(timeoutMs);
+            legacy.setCallerSecret(callerSecret);
+            legacy.setEndpoint(endpoint);
+            List<Client> single = new java.util.ArrayList<>(1);
+            single.add(legacy);
+            return single;
+        }
+
+        /**
+         * 单个 MCP server 连接配置（R3 多 server 形态）。
+         *
+         * <p>id 是领域绑定与日志定位的锚点，必须全局唯一；工具清单不属于本配置——
+         * server 的工具增减由 tools/list 动态反映，与平台配置解耦（D-R3-1 红线）。
+         */
+        @Data
+        public static class Client {
+
+            /** client 标识（领域 Agent 绑定用），如 main-mcp；须全局唯一。 */
+            private String id;
+
+            /** MCP server 地址，例如 {@code http://127.0.0.1:8081/mcp}。不可达则启动失败。 */
+            private String baseUrl;
+
+            /** 单次工具调用超时（毫秒）。超时以「工具失败结果」回喂模型，不中断整轮。 */
+            private Integer timeoutMs = 15_000;
+
+            /** 调用方身份令牌签名密钥（与该 server 的 CALLER_SECRET 严格一致）。 */
+            @ToString.Exclude
+            private String callerSecret;
+
+            /** MCP 协议端点路径（可空）：base-url 只给根地址时补全 /mcp。 */
+            private String endpoint;
+        }
     }
 
     /**
