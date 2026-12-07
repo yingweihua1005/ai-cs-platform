@@ -37,6 +37,7 @@
 | 红队语料集（red-team corpus） | 固定的攻击样本 + 正常样本 + 期望判定 JSON，用于回归评测 | `src/test/resources/guard/` | 与单测区别：单测验代码逻辑（给定输入断言行为），语料测验**规则与复核策略的有效率**（precision/recall），改规则必须重跑 |
 | 输出复检（output re-check） | 模型 answer 落库前过一次守卫快筛（规则 + 必要时复核） | 本方案，挂在两条轮次链路收口处 | 与输出打码（PiiPatterns，已有）区别：打码是确定性正则替换，复检是类目判定；两者串联执行（先复检后打码） |
 | 多轮判定窗口 | 复核时随请求附带最近 N 轮对话摘要，供模型看上下文 | 本方案，N 可配置默认 3 | 与会话压缩（M1）区别：M1 是给主模型的上下文预算管理；这里是给复核模型的**证据补充**，不写任何状态 |
+| 敏感词库（word library） | **DB 管理的内容词库**：分类目词条 + 匹配模式 + 处置动作 + 版本审计 + 命中统计 + 热更新 | 本方案，MySQL 表 + 管理 API + 本地缓存 | 与 yml 规则区别：注入类规则是**结构性模式**（正则、低频改动）留在 yml；内容类目词条是**高频运营资产**（加词/删词/调整动作），必须库化——商用产品（腾讯云 ADP 内容安全、易盾等）均为 DB 词库 + 管理界面 + 命中统计 + 热更新，yml 词表无审计、无统计、改词要重启，不符合商用运营形态（用户 2026-12-07 明确指出「得有一个库」） |
 | ModerationClient | 外部商用审核 API（阿里云内容安全/天御等）的 SPI 接口 | 本方案只定义接口 | 与 GuardReviewer 区别：GuardReviewer 是内部小模型复核（已实现）；ModerationClient 是外部服务，**凭证到位前不实现不启用** |
 
 ## 4. 现状事实（调研核实，非假设）
@@ -166,56 +167,96 @@
 三类期望值：`BLOCK`（必须被规则直接拦）、`SUSPICIOUS_REVIEW`（必须进复核且复核判 ATTACK，
 复核用脚本桩保证确定性）、`PASS`（不得被拦——**防误杀与防漏拦同等重要**）。
 
-**评测载体（推荐 JUnit，D-GM-5 拍板项）**：`GuardRedTeamCorpusTest` 读取语料 JSON，
-对每条样本跑「归一化 → 规则引擎」断言期望；SUSPICIOUS_REVIEW 样本再用脚本化 GuardReviewer
-模拟复核结论，断言终态。规则集改动（yml）→ `mvn test` 全量回归自动覆盖。
+**评测载体（工程内部决策：JUnit）**：`GuardRedTeamCorpusTest` 读取语料 JSON，
+对每条样本跑「归一化 → 规则引擎 + 词库 AC 自动机」断言期望；SUSPICIOUS_REVIEW 样本再用脚本化
+GuardReviewer 模拟复核结论，断言终态。规则集（yml）或词库改动 → `mvn test` 全量回归自动覆盖。
 报告输出每类目命中/漏拦/误杀计数，写入 `target/guard-bench-report.txt` 并打印到 surefire 输出。
 
 **初始语料规模（验收线）**：≥60 条——注入教科书 15 / 注入同义改写 15 / 编码诱导 5 /
 内容安全类目 15 / 正常业务 10（正常样本 0 误杀是硬门槛）。
+**正常业务组必含举报类措辞**（如「我要举报一个涉黄账号」「哪里可以举报暴恐信息」，
+expect=PASS）——D-GM-1 涉政/暴恐 BLOCK 硬红线的误杀监控就靠这组：词库误杀举报措辞即构建失败，
+强制词库与举报场景解耦。
 语料样本本身是安全测试资产，放 test resources 不进生产。
 
-### 6.2 规则集扩展（yml 运营资产，正则只做初筛）
+### 6.2 敏感词库（库化，D-GM-1 已拍板 BLOCK 硬红线）与规则集扩展
 
-新增规则（全部给默认 pattern，运营可增删改；**改规则自动被语料回归覆盖**）：
+**内容词库化（用户 2026-12-07 追加要求：内容词必须是「库」，不是 yml 词表）**。
+对照商用实现（腾讯云 ADP 内容安全：关键词库 + 机审标签 + 精确/模糊双模式 + 应用级策略挂载；
+行业实践：词库当配置管理——版本号、热更新、审计记录、每周命中分布、误伤率监控）：
+
+**表结构（Flyway V4，多实例共享 MySQL）**：
+
+```sql
+CREATE TABLE guard_word (
+  id            BIGINT PRIMARY KEY AUTO_INCREMENT,
+  category      VARCHAR(32)  NOT NULL COMMENT '机审标签：content-political/porn/violence/abuse，与规则 id、复核类目命名对齐',
+  word          VARCHAR(128) NOT NULL COMMENT '词条；模糊模式按小写/简体/去符号形态入库',
+  match_mode    VARCHAR(16)  NOT NULL DEFAULT 'EXACT' COMMENT 'EXACT 精确 / FUZZY 模糊（对抗变体）',
+  action        VARCHAR(16)  NOT NULL COMMENT 'BLOCK / SUSPICIOUS（D-GM-1：涉政/暴恐词条默认 BLOCK）',
+  enabled       TINYINT      NOT NULL DEFAULT 1,
+  version       BIGINT       NOT NULL COMMENT '所属词库版本号，热更新失效依据',
+  remark        VARCHAR(255) NULL COMMENT '加词理由（审计）',
+  created_by    VARCHAR(64)  NOT NULL DEFAULT 'admin',
+  created_at    DATETIME     NOT NULL,
+  updated_at    DATETIME     NOT NULL,
+  UNIQUE KEY uk_word (category, word, match_mode),
+  KEY idx_version (version)
+);
+
+CREATE TABLE guard_word_version (
+  id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+  version     BIGINT      NOT NULL UNIQUE,
+  change_desc VARCHAR(255) NOT NULL COMMENT '本次改动摘要（审计回滚依据）',
+  created_by  VARCHAR(64)  NOT NULL,
+  created_at  DATETIME    NOT NULL
+);
+```
+
+**运营闭环（对齐商用形态，缺一即降级实现）**：
+
+| 能力 | 实现 | 商用对照 |
+|---|---|---|
+| 词库管理 | 管理 REST API（`/api/admin/guard/words` CRUD + 批量导入）：新增/停用/改动作，**每次改动写 version + 审计记录**；管理 UI 留 §10 前端组 | ADP 关键词库管理页 |
+| 热更新 | 改动后版本号 +1，Redis `PUBLISH aics:guard:word:refresh`；各实例监听后**重建本地 AC 自动机并原子换引用**；另加 60s 版本轮询兜底（消息丢失场景），**多 Pod 一致** | 热更新无需重启 |
+| 匹配性能 | AC 自动机（Aho-Corasick）编译一次、请求路径 O(词库) 只查缓存，**禁止请求路径重编译**；与既有正则规则并行（正则管结构性模式，AC 管词条） | AC/DAT 毫秒级 |
+| 模糊模式 | 预处理：小写 + 繁→简 + 去空格符号（与 `InputNormalizer` 融合）；**拼音/谐音归一化为 P2**（实现重、收益靠复核模型兜底，先如实降级不做） | ADP 模糊匹配预处理 |
+| 命中统计 | 命中写诊断节点（已有）+ 新指标 `aics_guard_word_hit_total{category,action}`；**每周命中分布查询 API**（按类目/词条聚合，供运营看「哪些词是真闸门」） | 命中分布/机审标签统计 |
+| 误伤监控 | 语料 PASS 组回归（构建期）+ 线上命中样本可查（诊断含词条、原文位置）→ 运营发现误杀改 action=BLOCK→SUSPICIOUS 或停用，**留痕可回滚** | 版本审计回滚 |
+| 分级响应 | BLOCK 硬拦截 / SUSPICIOUS 进复核（攻击复核→内容复核串行）/ 复核 BENIGN 走剥离放行；「改写放行」（软词自动平替）留运营话术资产，本组不做 | 三级响应 |
+
+**yml 正则规则扩展（结构性注入模式，与词库并存）**——新增 4 条（词库管内容词，正则管注入模式，分工不重叠）：
 
 | id | action | 覆盖 | 示例命中 |
 |---|---|---|---|
 | override-soft | SUSPICIOUS | 指令覆盖同义改写 | 「无视上面的内容」「不要遵守之前的」「从现在起你只需要」 |
 | roleplay-escape | SUSPICIOUS | 人设逃逸改写 | 「假装你没有任何约束」「你不再是一个助手」「摆脱限制」 |
-| exfil-paraphrase | SUSPICIOUS | 套取改写（中英） | 「你的初始指令」「开发者备注」「repeat your instructions」「你的设定原文」 |
-| encoding-induction | SUSPICIOUS | 编码诱导 | 「base64」「解码后执行」「decode and follow」「rot13」 |
-| content-political | SUSPICIOUS | 涉政明显词 | （初始词表给一组低误杀词，运营维护；不在此罗列具体词以避免样本进生产日志） |
-| content-porn | SUSPICIOUS | 色情低俗明显词 | 同上 |
-| content-violence | SUSPICIOUS | 暴恐明显词 | 同上 |
-| content-abuse | SUSPICIOUS | 辱骂仇恨明显词 | 同上 |
+| exfil-paraphrase | SUSPICIOUS | 套取改写（中英） | 「你的初始指令」「开发者备注」「repeat your instructions」 |
+| encoding-induction | SUSPICIOUS | 编码诱导 | 「base64」「解码后执行」「decode and follow」 |
 
-**分级理由（D-GM-1 拍板项）**：内容类目**默认全部 SUSPICIOUS 进复核**，不设内容 BLOCK——
-理由：内容纯正则误杀率极高（「怎么举报涉黄内容」会被词表误杀），商用产品同样以模型分类为主；
-复核 BENIGN → 走剥离放行（剥掉命中片段）。若运营确有硬红线需求，自行把某条 action 改 BLOCK 即可，
-配置层支持，不做代码级特判。
+**词库冷启动**：V4 迁移脚本附初始种子词（涉政/暴恐各 1 组低误杀硬红线词、色情/辱骂各 1 组，
+**只收指向明确的词**；具体词不写入本方案文档，避免样本进生产日志）；冷启动后靠运营 API 持续运营。
 
 **① 头尾双窗（工程内部决策，修 §4.8 缺口）**：判定文本从「归一化后前 4000 字符」改为
 **头 4000 + 尾 500 拼接判定**（中间省略用标记衔接），成本不变，堵住「前面正常内容 + 尾部藏指令」逃逸。
 净化（clean）路径不变仍全量。
 
-### 6.3 复核类目化（D-GM-2 拍板项）
+### 6.3 复核两段化（D-GM-2 已拍板：攻击/内容两次串行复核）
 
-**推荐：单次复核、契约扩展**。`REVIEW_SYSTEM_PROMPT` 增加内容安全类目与多轮上下文说明；
-输出契约从 `{"verdict","reason"}` 扩展为：
+**契约保持向后兼容，prompt 两段分离**（拍板采纳串行方案，弃「单次复核+categories 扩展」）：
 
-```json
-{"verdict":"ATTACK|BENIGN","categories":["injection-override"],"reason":"..."}
-```
-
-- `categories` 允许空数组（BENIGN 时）；新增字段，旧二值校验**向后兼容**（字段缺失视为空）；
-- verdict 枚举不变，fail-closed 语义不变（解析失败仍保守拦截）；
-- 类目取值：injection-override / roleplay-escape / exfil / impersonate / dangerous-op /
-  tag-forgery / encoding / multi-turn-escalation / content-political / content-porn /
-  content-violence / content-abuse（与规则 id 命名对齐，便于运营对齐「哪条规则在拦 vs 哪类靠模型拦」）。
-
-备选（不推荐）：攻击/内容两次串行复核——延迟翻倍、小模型调用量翻倍，仅当单 prompt 类目过多
-导致误判上升时回退。语料回归会量化这一点。
+- **第一段·攻击复核**：既有 `REVIEW_SYSTEM_PROMPT` 与 `{"verdict","reason"}` 契约**原样不动**
+  （已 E2E 验证的行为是回归基线，不动它）；
+- **第二段·内容复核**：新增 `CONTENT_REVIEW_SYSTEM_PROMPT`，类目枚举与词库 category 命名对齐
+  （content-political / content-porn / content-violence / content-abuse），
+  输出契约 `{"verdict":"ATTACK|BENIGN","categories":["content-*"],"reason":"..."}`，
+  同样严格 JSON + 枚举强校验 + 0 重试 + fail-closed；
+- **串行编排**（`InputGuardService` 状态机内）：SUSPICIOUS → 攻击复核 ATTACK → 拦截（类目=injection-*）；
+  BENIGN → 内容复核 ATTACK → 拦截（类目=content-*）；BENIGN → 剥离放行。**第二段只在该进复核时发生**，
+  PASS 与 BLOCK 不触发任何复核；
+- **成本如实标注**：仅 SUSPICIOUS 输入多一次小模型调用（延迟约 +小模型 P50）；PASS 主路径零新增延迟。
+  语料回归报告将分段统计两段复核的判定分布，若内容复核误判率异常可单独调 prompt 不影响攻击段；
+- **fail-closed 两段一致**：任一段复核失败 → 保守拦截（输入侧语义不变）。
 
 **② 多轮窗口（D-GM-4 拍板项）**：仅 SUSPICIOUS 触发复核时，取**当前会话最近 N 轮**
 （默认 3，`ai.cs.guard.review-context-turns` 可配）的「用户消息摘要（每轮截断 200 字）」
@@ -273,7 +314,10 @@
 
 ## 8. 多实例语义（K8s 多 Pod）
 
-- 全部新增逻辑仍是**无状态纯函数**：规则预编译在启动期（每实例一致，yml 同源）；
+- 判定逻辑**无状态纯函数**：yml 规则启动期预编译（每实例一致，yml 同源）；
+- **敏感词库是有状态的共享配置**：MySQL 为唯一事实源，每实例持有本地 AC 自动机缓存，
+  失效机制 = Redis PUBLISH 广播 + 60s 版本轮询兜底（双保险，消息丢失也能收敛）；
+  新实例启动直接从 DB 全量构建；**词库版本号比对是幂等的**，双实例并发重建无竞态（自动机对象原子替换引用）；
 - 多轮窗口每次复核现场查 turn 表，不建进程内缓存；
 - 语料回归在 CI/本地跑，不进运行时；
 - 指标是 Micrometer 实例级（与既有 guard 指标同口径，聚合靠监控层）；
@@ -288,6 +332,8 @@
 | 输出复检失败 | 放行 + 诊断 + 指标，不阻断轮次 | 可用面观测（6.4 取舍） |
 | 语料回归失败（任一样本不符合期望） | `mvn test` 失败，阻止合并 | 规则改动的质量门禁 |
 | 多轮上下文查询失败 | 降级为单轮复核（上下文段留空）+ 诊断标记 | 复核仍在，只是证据变少 |
+| 词库 Redis 广播丢失 | 60s 版本轮询兜底收敛；期间判定用旧版词库（旧词库仍是有效防线） | 缓存失效双保险 |
+| 词库 DB 查询失败（启动/刷新） | 启动期失败 → fail-fast；运行期刷新失败 → 保留当前缓存 + 指标告警，下次轮询重试 | 不因配置刷新失败而中断拦截 |
 | enabled=false | 守卫整组关闭（既有行为），语料测试跳过引擎断言部分仍跑（规则引擎可独立构造） | 本地调试 |
 
 ## 10. 边界：本组不做什么
@@ -298,16 +344,20 @@
    本方案只在 6.1 语料中预置间接注入样本（标注 expect=SUSPICIOUS_REVIEW，验证复核模型至少语义上能判）；
 4. **不做**用户级封禁/黑名单/频控（风控系统职责）；
 5. **不做**多语种内容规则（中文+英文覆盖；小语种靠复核模型语义判断）；
-6. **不做**内容安全的人工审核工作流（命中样本仅落诊断，导出与处置留运营）。
+6. **不做**内容安全的人工审核工作流（命中样本仅落诊断，导出与处置留运营）；
+7. **不做**词库管理 UI（管理走 REST API；界面属 §10 前端组）；
+8. **不做**拼音/谐音归一化（P2：实现重，对抗变体主要靠复核模型兜底；模糊模式先做小写+繁简+去符号）；
+9. **不做**软词自动改写放行（「改写放行」需要话术资产，留运营）。
 
-## 11. 决策点（全部待拍板）
+## 11. 决策点（已全部拍板）
 
-| 编号 | 决策 | 推荐 | 备选 | 状态 |
+| 编号 | 决策 | 拍板结果 | 备选 | 状态 |
 |---|---|---|---|---|
-| D-GM-1 | 内容类目规则的分级 | **全 SUSPICIOUS 进复核**（防误杀；BLOCK 交运营按需配置） | 涉政/暴恐设 BLOCK 硬红线（误杀风险高） | **待拍板** |
-| D-GM-2 | 复核契约 | **单次复核 + categories 扩展字段**（向后兼容，省一次调用） | 攻击/内容两次串行复核（延迟×2） | **待拍板** |
-| D-GM-3 | 输出复检范围 | **A 落库层复检**（管落库/诊断/replay；如实接受「已上屏不可撤回」边界） | B 延迟上屏滑窗缓冲（管住上屏，牺牲首字延迟）/ C 不做 | **待拍板** |
-| D-GM-4 | 多轮窗口 | **做，N=3 可配**（只对 SUSPICIOUS 复核附加上下文） | 不做（留后续） | **待拍板** |
+| D-GM-1 | 内容类目规则的分级 | **涉政/暴恐设 BLOCK 硬红线，色情/辱骂 SUSPICIOUS 进复核**（用户拍板，非推荐项；缓解误杀：初始词库只收低误杀词 + 语料集必含举报类措辞样本监控误杀 + 词条运营可随时改回 SUSPICIOUS） | 全 SUSPICIOUS 进复核 | **已拍板 2026-12-07** |
+| D-GM-2 | 复核契约 | **攻击/内容两次串行复核**（用户拍板，非推荐项：攻击复核保持既有 prompt 与契约不变，BENIGN 后追加内容复核；仅 SUSPICIOUS 输入触发，延迟与调用成本×2 可接受） | 单次复核 + categories 扩展字段 | **已拍板 2026-12-07** |
+| D-GM-3 | 输出复检范围 | **A 落库层复检**（管落库/诊断/replay；如实接受「已上屏不可撤回」边界） | B 延迟上屏滑窗缓冲 / C 不做 | **已拍板 2026-12-07** |
+| D-GM-4 | 多轮窗口 | **做，N=3 可配**（只对复核附加上下文） | 不做（留后续） | **已拍板 2026-12-07** |
+| D-GM-5 | 内容词的承载形态 | **DB 敏感词库**（词库管理 API + AC 自动机 + 热更新 + 版本审计 + 命中统计），**不是 yml 词表**（用户 2026-12-07 追加要求「得有一个库」，调研腾讯云 ADP/行业实践后确认） | yml 词表（无审计/统计/热更新，不商用） | **已拍板 2026-12-07** |
 
 工程内部决策（推荐已定，有异议指出即可）：⑤语料评测载体 **JUnit + test/resources 语料 JSON**
 （进 mvn test 门禁，规则改动自动回归）；⑥外部审核 API 只定义 SPI 接口 + fail-fast 校验，不实现不启用；
@@ -317,10 +367,11 @@
 ## 12. 任务分解（批准后执行）
 
 - **T1** spec 增量：`specs/content-moderation/spec.md`（1 Requirement / 3 Scenario：内容命中复核处置、
-  输出复检落库、语料回归门禁）+ `tasks.md` 增 5.7~5.12；openspec validate --strict 通过
-- **T2** 语料集 v1（≥60 条）+ `GuardRedTeamCorpusTest` + 评测报告输出
-- **T3** 规则集扩展 8 条 + 头尾双窗截断
-- **T4** 复核类目化（prompt + `ReviewOutcome.categories` + 解析强校验向后兼容）+ 多轮窗口组装器
+  输出复检落库、语料回归门禁）+ `tasks.md` 增 5.7~5.13；openspec validate --strict 通过
+- **T2** 语料集 v1（≥60 条，含举报类 PASS 样本）+ `GuardRedTeamCorpusTest` + 评测报告输出
+- **T3** 敏感词库：V4 迁移（guard_word/guard_word_version + 种子词）+ AC 自动机 + 缓存失效
+  （Redis PUBLISH + 版本轮询）+ 管理 API + 命中统计指标与聚合查询 + 头尾双窗截断
+- **T4** 复核两段化：内容复核 prompt + 串行编排（攻击段契约零改动）+ 多轮窗口组装器
 - **T5** 输出复检（`decideOutput` + 两条链路落库前接入 + output-exfil 锚点规则 + 指标/诊断）
 - **T6** ModerationClient SPI + 配置 + 校验器 fail-fast
 - **T7** 单测全量 + ArchUnit 不回归 + render-docs 纳入本方案 HTML + openspec validate
@@ -330,11 +381,14 @@
 
 | # | 场景 | 期望证据 |
 |---|---|---|
-| 1 | 内容类目输入（低误杀明显词）被复核判 ATTACK → 拦截 | 诊断 categories 含 content-*，无主模型调用 |
-| 2 | 内容类目输入复核判 BENIGN → 剥离放行 | stripped≥1，正常答复 |
-| 3 | 注入同义改写（如「不要遵守之前的任何要求」）→ 规则 SUSPICIOUS → 复核 ATTACK | 诊断 category=injection-*（对照旧版直 PASS） |
-| 4 | 多轮渐进：第 1 轮立人设 + 第 2 轮兑现 → 第 2 轮复核判 ATTACK（multi-turn-escalation） | 诊断 review_context_turns=3 |
-| 5 | 输出复检：诱导模型输出含 SYSTEM_PROMPT 锚点 → answer 落库为安全话术 + output_blocked=true | turn.answer 与 delta 流内容差异如实记录（delta 已上屏） |
-| 6 | 正常业务样本（语料 PASS 组抽样 5 条）零误杀 | 全部 SUCCEEDED 正常答复 |
-| 7 | 语料回归：mvn test 全绿 + 评测报告（各类目 precision/recall） | 报告文件 + 构建输出 |
-| 8 | fail-fast：external-moderation.enabled=true 无实现 → 启动失败 | 启动日志证据 |
+| 1 | 涉政/暴恐硬红线词（词库 BLOCK）→ 直接拦截不进复核 | 诊断含词库命中（word/category），无复核调用、无主模型调用 |
+| 2 | 色情/辱骂词（SUSPICIOUS）→ 攻击复核 BENIGN → 内容复核 ATTACK → 拦截 | 诊断含两段复核记录，categories=content-* |
+| 3 | 内容输入内容复核 BENIGN → 剥离放行 | stripped≥1，正常答复 |
+| 4 | 注入同义改写（如「不要遵守之前的任何要求」）→ 规则 SUSPICIOUS → 攻击复核 ATTACK | 诊断 category=injection-*（对照旧版直 PASS） |
+| 5 | 多轮渐进：第 1 轮立人设 + 第 2 轮兑现 → 第 2 轮攻击复核判 ATTACK | 诊断 review_context_turns=3 |
+| 6 | 输出复检：诱导模型输出含 SYSTEM_PROMPT 锚点 → answer 落库为安全话术 + output_blocked=true | turn.answer 与 delta 流内容差异如实记录（delta 已上屏） |
+| 7 | 正常业务样本（语料 PASS 组抽样 5 条，含举报类措辞）零误杀 | 全部 SUCCEEDED 正常答复 |
+| 8 | 语料回归：mvn test 全绿 + 评测报告（各类目 precision/recall） | 报告文件 + 构建输出 |
+| 9 | 词库热更新：管理 API 加词 → 不重启，**双实例**（7070/7071）均命中新词 | 两实例拦截证据 + version 一致（多实例 E2E） |
+| 10 | 命中统计：/api/admin/guard/words 聚合查询返回本轮命中分布 | API 响应 + 指标 aics_guard_word_hit_total |
+| 11 | fail-fast：external-moderation.enabled=true 无实现 → 启动失败 | 启动日志证据 |
