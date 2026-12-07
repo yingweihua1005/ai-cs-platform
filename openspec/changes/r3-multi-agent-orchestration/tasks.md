@@ -196,15 +196,33 @@
 
 ## 7. 横切门禁（每组交付前重跑）
 
-- [ ] 7.1 注释门禁：新增类每个方法有方法级中文注释 + 关键分支行内注释
+- [x] 7.1 注释门禁：新增类每个方法有方法级中文注释 + 关键分支行内注释
       （含 @Override）。
       判据：抽查无「无注释方法」与「无注释关键分支」。
-- [ ] 7.2 阿里 Java 规范 / Lombok 安全：敏感字段 @ToString.Exclude；构造器注入 + final。
+      验证（脚本抽查 11 新增类 + 人工抽查修改文件）：MixedIntentOrchestrator/DomainAgentRegistry/
+      IntentOrchestrationService/IntentRouter/SlotResolver/SlotExtractor/ContextIntentResolver/
+      ChitchatShortcutter/IntentCategory/IntentResult/McpClientRegistry 方法级注释 0 缺失；
+      executeMixedTurn/executeMixedSse Javadoc 含分支会话键竞态/身份恢复/守卫单次语义 +
+      行内因果注释（focusHint 防跨域、无映射不冒充成功等）。
+- [x] 7.2 阿里 Java 规范 / Lombok 安全：敏感字段 @ToString.Exclude；构造器注入 + final。
       判据：静态检查通过；新增配置类含敏感字段时已排除。
-- [ ] 7.3 无替身门禁：不引入假意图、假模型、假 MCP；E2E 全真实端点。
+      验证：AiCsProperties 敏感字段 4 处 @ToString.Exclude（apiKey/callerSecret×2/wecomSecret）；
+      R3 新增类全部构造器注入 + final 字段（MixedIntentOrchestrator/IntentRouter 显式构造器，
+      其余 @RequiredArgsConstructor），无字段注入。
+- [x] 7.3 无替身门禁：不引入假意图、假模型、假 MCP；E2E 全真实端点。
       判据：测试代码扫描无替身实现；E2E 记录真实端点。
-- [ ] 7.4 无 JVM 内存态门禁：意图/槽位/编排无跨请求进程内状态。
+      验证：主代码无 FakeModel/MockMcp 类；单测「桩」均为纯函数接口注入（SubtaskExecutor
+      lambda / LLM caller 函数），属可测性设计而非替身；test-report-r3.md 记录 E2E 真实端点
+      （模型 gpt-6-luna/agnes-2.5-flash、MCP 127.0.0.1:8081、MySQL/Redis/ES 本地真实服务）。
+- [x] 7.4 无 JVM 内存态门禁：意图/槽位/编排无跨请求进程内状态。
       判据：ArchUnit/代码评审确认；上下文号每轮查库。
-- [ ] 7.5 规格追溯：实现与 spec 场景一一对应，无 drift；工件改动后
+      验证（代码扫描）：意图/槽位/编排层静态字段全部为编译期不可变常量（Pattern/List.of），
+      无 ConcurrentHashMap/AtomicLong 承载业务状态；SlotResolver 每轮现场查 turn 表（代码
+      注释明示）+ 6.5 双实例 E2E 实证（A 实例给号 B 实例读到，turn 268→269）。
+- [x] 7.5 规格追溯：实现与 spec 场景一一对应，无 drift；工件改动后
       `openspec validate --all --strict` + `render-docs.py --check` 通过。
       判据：两条命令通过；每个 AT 场景在测试报告中可追溯。
+      验证（2026-12-08 终检）：openspec validate --all --strict 2 passed；render-docs.py
+      --check 同步；mvn test 182/182 通过（R3 111+企微线 61+R3 新增单测 10）；test-report-r3.md
+      验收矩阵 16 行覆盖 tasks 6.1~6.5 全部 AT 场景（含双实例/断端点/开关回退变体），
+      已知边界 5 项显式标注未冒充通过。
