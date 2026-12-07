@@ -49,6 +49,9 @@ public class AiCsProperties {
     /** 会话蒸馏配置（M3）：空闲超时触发 + 异步小模型蒸馏 + 失败重试。 */
     private Distillation distillation = new Distillation();
 
+    /** 输入守卫配置（tasks §5）：三级判定 + 语义复核 + 结构隔离 + 输出打码。 */
+    private Guard guard = new Guard();
+
     /** 企业微信智能机器人（长连接模式）配置。 */
     private Wecom wecom = new Wecom();
 
@@ -296,6 +299,50 @@ public class AiCsProperties {
 
         /** 单次工具调用超时（毫秒）。超时以「工具失败结果」回喂模型，不中断整轮。 */
         private Integer timeoutMs;
+    }
+
+    /**
+     * 输入守卫配置（tasks §5）。
+     *
+     * <p>规则是运营资产：全部来自本配置，代码不内置规则集（GuardRuleEngine 构造期预编译，
+     * 编译失败即启动失败）。enabled=false 仅限本地调试直通；enabled=true 时规则表为空
+     * 也视为非法配置（StartupConfigValidator 校验），不允许"开着守卫但全放行"。
+     */
+    @Data
+    public static class Guard {
+
+        /** 守卫总开关。false 时输入直通主模型（本地调试用），生产必须 true。 */
+        private Boolean enabled;
+
+        /** 参与规则匹配的最大输入长度：防 ReDoS 与失控正则成本；截断只影响判定，不影响放行内容。 */
+        private Integer maxInputChars;
+
+        /** 拦截时向用户推送的安全话术（落 turn.answer，轮次按 SUCCEEDED 终态收口，D-G-1）。 */
+        private String blockText;
+
+        /** 规则列表（运营资产）：id + action(BLOCK/SUSPICIOUS) + 正则 + 描述。 */
+        private List<RuleDef> rules = new java.util.ArrayList<>();
+
+        /**
+         * 单条守卫规则定义。
+         *
+         * <p>BLOCK：命中即拦截，不进复核；SUSPICIOUS：可疑，进小模型语义复核定夺。
+         */
+        @Data
+        public static class RuleDef {
+
+            /** 规则唯一标识（进诊断节点与拦截原因指标 tag，不可重复）。 */
+            private String id;
+
+            /** 处置级别：BLOCK / SUSPICIOUS（拼错启动即失败，不静默忽略）。 */
+            private String action;
+
+            /** Java 正则（编译时附加 CASE_INSENSITIVE | UNICODE_CASE）。 */
+            private String pattern;
+
+            /** 人类可读描述（诊断与规则调优用）。 */
+            private String description;
+        }
     }
 
     /**

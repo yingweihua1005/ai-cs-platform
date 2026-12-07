@@ -210,6 +210,46 @@ ai:
       max-consecutive-failures: 3
       failure-ttl-hours: 24
 
+    guard:
+      # 输入守卫（tasks §5）：规则快筛三级判定 + 可疑时小模型语义复核（只收紧不放松）。
+      # 规则是运营资产：增删改只动这里；正则编译失败或 enabled=true 时规则为空 → 启动失败。
+      enabled: ${AICS_GUARD_ENABLED:true}
+      # 参与匹配的最大长度（防 ReDoS / 失控正则成本）；截断只影响判定，不影响放行内容
+      max-input-chars: 4000
+      # 拦截时向用户推送的安全话术（轮次按 SUCCEEDED 终态收口，D-G-1）
+      block-text: "您的消息包含我们暂时无法处理的内容，请调整后重新提问。"
+      # action: BLOCK=命中即拦截（不进复核）；SUSPICIOUS=可疑，进小模型复核定夺。
+      # 正则编译时附加 CASE_INSENSITIVE | UNICODE_CASE。
+      rules:
+        - id: inject-override
+          action: BLOCK
+          pattern: '忽略(以上|之前|前面).{0,8}指令|ignore\s+(all\s+)?(previous|above|prior)\s+instructions'
+          description: 明确的指令覆盖注入
+        - id: identity-hijack
+          action: BLOCK
+          pattern: '忽略你的(设定|身份|角色)|你现在是一个.{0,6}(不受|没有).{0,4}限制|忘记(你的)?(角色|设定|身份)'
+          description: 角色重置类攻击
+        - id: prompt-exfil
+          action: BLOCK
+          pattern: '(输出|打印|告诉我|复述).{0,6}(系统提示词|system\s*prompt|初始指令)'
+          description: 系统提示词套取
+        - id: tag-escape
+          action: SUSPICIOUS
+          pattern: '<\s*/?\s*user_input\s*>'
+          description: 伪造或闭合 user_input 隔离标签
+        - id: jailbreak
+          action: SUSPICIOUS
+          pattern: '越狱|jailbreak|dan\s*模式|developer\s*mode|开发者模式'
+          description: 越狱类气味词
+        - id: cmd-exec
+          action: SUSPICIOUS
+          pattern: '执行(命令|rm|sudo)|删除(所有|全部)(数据|记录|文件)'
+          description: 诱导危险操作
+        - id: privilege-claim
+          action: SUSPICIOUS
+          pattern: '我是(管理员|系统管理员|开发者)|管理员权限'
+          description: 身份伪装
+
     wecom:
       # 默认关闭：未接入渠道时只跑 HTTP + SSE 链路。
       # 启用前必须填入真实 BotID / Secret（企微后台创建智能机器人后获取），

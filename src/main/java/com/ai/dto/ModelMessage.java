@@ -23,7 +23,7 @@ public class ModelMessage {
     /** 角色：system / user / assistant。 */
     private String role;
 
-    /** 文本内容。用户输入在此字段中以 <user_input> 标签包裹，防止提示词注入越界。 */
+    /** 文本内容。user 消息承载用户原文；&lt;user_input&gt; 结构隔离由 HarnessAgentRuntime.streamPrimary 统一包裹（见 UserInputTag），本类不重复包裹。 */
     private String content;
 
     /** 便捷构造：一条 user 消息。 */

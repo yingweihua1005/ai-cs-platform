@@ -96,6 +96,10 @@ public class StartupConfigValidator implements InitializingBean {
         // ---- 容量：必须为正数，否则线程池/队列会退化成无界或非法值 ----
         validateCapacity(missing);
 
+        // ---- 输入守卫（tasks §5）：enabled=true 时规则表必须非空、每条可编译、字段合法 ----
+        // 不允许「开着守卫但零规则」的假就绪——那等于全部放行，是注入裸奔
+        validateGuard(missing);
+
         if (!missing.isEmpty()) {
             // 只打键名不打值：值里可能有密钥
             log.error("启动失败：以下关键配置缺失或非法（共 {} 项）：{}", missing.size(), missing);
@@ -144,6 +148,49 @@ public class StartupConfigValidator implements InitializingBean {
         requirePositive(endpoint.getTimeoutMs(), prefix + ".timeout-ms", missing);
         if (endpoint.getMaxRetries() == null || endpoint.getMaxRetries() < 0) {
             missing.add(prefix + ".max-retries（需为 >= 0 的整数）");
+        }
+    }
+
+    /**
+     * 校验输入守卫配置（tasks §5）。
+     *
+     * <p>enabled=true 时：block-text / max-input-chars 必须有效；规则表非空；
+     * 每条规则 id 非空、action 必须是 BLOCK/SUSPICIOUS、pattern 可编译。
+     * enabled=false 为显式关闭（本地调试），不校验规则。
+     *
+     * @param missing 缺失项收集器
+     */
+    private void validateGuard(List<String> missing) {
+        AiCsProperties.Guard guard = properties.getGuard();
+        if (!Boolean.TRUE.equals(guard.getEnabled())) {
+            // 显式关闭：打 WARN 留痕（生产关闭守卫是重大配置决策，不应无声通过）
+            log.warn("输入守卫已关闭（ai.cs.guard.enabled=false），用户输入将不经判定直通主模型");
+            return;
+        }
+        requireText(guard.getBlockText(), "ai.cs.guard.block-text", missing);
+        requirePositive(guard.getMaxInputChars(), "ai.cs.guard.max-input-chars", missing);
+        if (guard.getRules() == null || guard.getRules().isEmpty()) {
+            missing.add("ai.cs.guard.rules（enabled=true 时至少一条规则）");
+            return;
+        }
+        for (int i = 0; i < guard.getRules().size(); i++) {
+            AiCsProperties.Guard.RuleDef def = guard.getRules().get(i);
+            String prefix = "ai.cs.guard.rules[" + i + "]";
+            requireText(def.getId(), prefix + ".id", missing);
+            requireText(def.getPattern(), prefix + ".pattern", missing);
+            // action 合法性 + 正则可编译性：在这里先试一遍，把错误信息定位到具体规则
+            if (def.getAction() == null || (!"BLOCK".equals(def.getAction())
+                    && !"SUSPICIOUS".equals(def.getAction()))) {
+                missing.add(prefix + ".action（须为 BLOCK 或 SUSPICIOUS）");
+            }
+            if (!isBlank(def.getPattern())) {
+                try {
+                    java.util.regex.Pattern.compile(def.getPattern());
+                } catch (Exception e) {
+                    // 只报规则位置与键名，不打印 pattern 内容本身（可能含业务敏感片段）
+                    missing.add(prefix + ".pattern（正则编译失败：" + e.getClass().getSimpleName() + "）");
+                }
+            }
         }
     }
 
