@@ -2,28 +2,34 @@
 
 ## ADDED Requirements
 
-### Requirement: 领域 Agent 注册与工具白名单
+### Requirement: 领域 Agent 注册与 MCP server 绑定
 
 系统 SHALL 按工具域注册领域 Agent：每个领域 Agent 是独立 HarnessAgent 实例，持有专属
-system prompt、独立 maxIters 与工具白名单子集；工具白名单 SHALL 在注册时按 Agent 角色从
-tools/list 结果中过滤，是代码层真实边界（非提示词约束）；白名单中配置的工具名在
-tools/list 中不存在时系统 SHALL 启动失败（fail-fast），不得静默降级；白名单过滤后的工具
-SHALL 保留身份注入与追踪包装，不得绕过。
+system prompt 与独立 maxIters；领域与工具的绑定 SHALL 是 server 级（mcp-client id），
+配置中不得出现任何具体工具名；领域 Agent 的工具集 SHALL 在启动时从所绑 server 的
+tools/list 动态全量注册，server 端增减工具后平台重启自动跟随且配置零变更；动态注册的
+全部工具 SHALL 保留身份注入与追踪包装；所绑 server 连接不可达时系统 SHALL 启动失败
+（fail-fast）；工具名存在性 SHALL NOT 参与启动校验。
 
-#### Scenario: 白名单隔离生效
+#### Scenario: 域绑 server 工具动态注册
 
-- WHEN order-agent 被构建且 MCP tools/list 返回 9 个工具
-- THEN order-agent 的 Toolkit 中仅含订单域白名单工具（如 get_order、list_orders）
-- AND 模型在 order-agent 的工具循环中不可见城市域工具
+- WHEN order-agent 被构建且绑定 mcp-client `main-mcp`
+- THEN 其 Toolkit 注册 main-mcp tools/list 返回的全部工具
+- AND server 新增工具后平台重启，新工具自动注册且配置文件零变更
 
-#### Scenario: 白名单配置错误启动失败
+#### Scenario: 所绑 server 不可达启动失败
 
-- WHEN 配置中某领域 Agent 白名单含工具名 `get_order2` 而 tools/list 无此工具
-- THEN 应用启动失败并明确报错指向该白名单项
+- WHEN 配置的任一 mcp-client 连接不可达
+- THEN 应用启动失败并报错指向该 server 地址
 
-#### Scenario: 白名单工具保留身份注入
+#### Scenario: 排除清单引用缺失工具仅告警
 
-- WHEN 领域 Agent 调用白名单内的身份保护工具
+- WHEN 某领域配置 exclude-tools 含 tools/list 中不存在的工具名
+- THEN 启动不失败，仅输出 WARN 日志提示配置项可能过期
+
+#### Scenario: 动态注册工具保留身份注入
+
+- WHEN 领域 Agent 调用动态注册的身份保护工具
 - THEN 调用仍注入服务端签名的 callerToken 并覆盖模型填写值
 
 ### Requirement: 模型无派活权
@@ -115,6 +121,17 @@ GENERAL 标签作为并行子任务交给主 Agent；分支数超过上限（默
 
 - WHEN 混合编排开关关闭且意图结果为多标签
 - THEN 轮次由主 Agent 单循环串行处理全部诉求，不并行派发
+
+### Requirement: 意图与领域的配置映射
+
+意图标签到领域的路由映射 SHALL 全部配置化：领域清单、领域绑定的意图标签、领域绑定的
+mcp-client 清单 SHALL 在配置文件中维护，增删领域不需要改代码；意图关键词表同理配置化。
+配置中 SHALL NOT 出现具体工具名（工具清单是 server 的实现细节，不是平台的配置资产）。
+
+#### Scenario: 新增领域零代码变更
+
+- WHEN 配置新增一个领域（id + tags + mcp-clients）并重启
+- THEN 新领域 Agent 自动构建、对应意图标签可路由到它，无任何代码改动
 
 ### Requirement: 落库与诊断
 

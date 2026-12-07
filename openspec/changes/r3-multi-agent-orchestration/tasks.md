@@ -9,8 +9,11 @@
 ## 1. 配置与数据层
 
 - [ ] 1.1 `AiCsProperties` 新增 `Agent` 嵌套配置段（multi-agent 开关、混合开关、max-subtasks、
-      subtask-timeout、intent 超时与槽位配置、domains 白名单映射）。
-      判据：`application.yml` 全量可覆盖；默认值与 design §11 一致；enabled 默认 false。
+      subtask-timeout、intent 超时与槽位配置、domains 路由映射）；
+      `Mcp` 段升级为 `clients[]` 多 server 列表（id + base-url + timeout + caller-secret），
+      兼容读取既有单数配置。
+      判据：`application.yml` 全量可覆盖；默认值与 design §11 一致；enabled 默认 false；
+      domains 配置项中无任何具体工具名（白名单=server 级）。
 - [ ] 1.2 V5 Flyway 迁移：turn 表扩 `intent`（逗号分隔多标签）、`routed_agent`、`slot_order_no`。
       判据：`flyway info` V5 applied；三列存在且可空；既有行不回填。
 - [ ] 1.3 关键词规则集配置化：意图标签关键词有序表进 yml（对齐守卫规则集形态）。
@@ -41,17 +44,26 @@
 
 ## 3. 领域 Agent 注册（agent-orchestration 前半）
 
-- [ ] 3.1 `DomainAgentRegistry`：按 yml domains 构建领域 HarnessAgent（专属 sysPrompt +
-      白名单 Toolkit + maxIters=6 + 共享 stateStore/filesystem + disableSubagents）。
-      判据：启动日志逐 Agent 打印工具数；order-agent Toolkit 工具集=白名单∩tools/list。
-- [ ] 3.2 白名单 fail-fast：配置含 tools/list 不存在的工具名时启动失败，报错指名
-      （AT：白名单配置错误启动失败）。
-      判据：临时加 `get_order2` → 启动异常信息含该工具名；恢复后启动正常。
-- [ ] 3.3 白名单工具保留身份注入与追踪包装（AT：白名单工具保留身份注入）。
+- [ ] 3.1 `DomainAgentRegistry`：按 yml domains（server 级绑定）构建领域 HarnessAgent
+      （专属 sysPrompt + 所绑 server 动态全量工具 + maxIters=6 + 共享 stateStore/filesystem
+      + disableSubagents）。
+      判据：启动日志逐 Agent 打印绑定 client 与注册工具数；order-agent 工具集=main-mcp
+      tools/list 全量（exclude-tools 过滤后）。
+- [ ] 3.2 多 server 配置形态：`ai.cs.mcp.clients[]` 列表（替代单数）+ 领域按 client id
+      绑定（AT：域绑 server 工具动态注册 / 新增领域零代码变更）。
+      判据：clients 配置两个真实 client 时两份 tools/list 均注册成功（可用同一 server
+      配两个 id 验证）；domains 加新条目重启后新 Agent 构建且无需改代码。
+- [ ] 3.3 动态注册工具保留身份注入与追踪包装（AT：动态注册工具保留身份注入）。
       判据：领域 Agent 真实调 get_order 的请求含服务端签名 callerToken；MCP server 日志
       端身份校验通过；模型伪造 callerToken 被覆盖（沿用 §6 测试手法）。
-- [ ] 3.4 主 Agent 全量工具 + 兜底角色确认。
-      判据：主 Agent 工具数=tools/list 全量+memory 工具；单标签 GENERAL 轮直答正常。
+- [ ] 3.4 fail-fast 锚连接：所绑 server 不可达 → 启动失败；exclude-tools 引用不存在
+      工具名 → 仅 WARN 不失败（AT：所绑 server 不可达启动失败 / 排除清单引用缺失工具仅告警）。
+      判据：改错 base-url → 启动异常指向该地址；exclude 加不存在名 → 启动成功且日志有 WARN。
+- [ ] 3.5 工具动态跟随验证：server 侧加一个测试工具 → 平台重启后领域 Agent 工具集自动
+      含新工具，配置零变更（AT：域绑 server 工具动态注册）。
+      判据：重启日志新工具出现且无配置文件 diff。
+- [ ] 3.6 主 Agent 绑全部 server + 兜底角色确认。
+      判据：主 Agent 工具数=全部 client tools/list 之和+memory 工具；单标签 GENERAL 轮直答正常。
 
 ## 4. 路由与单标签链路
 
@@ -88,8 +100,8 @@
 
 ## 6. E2E 与回归
 
-- [ ] 6.1 单标签三类典型问题真实 E2E（订单/工单/城市），白名单隔离+身份注入+流式。
-      判据：三类各一轮真实运行证据（诊断树+DB+日志），跨域工具在领域 Agent 请求中不可见。
+- [ ] 6.1 单标签三类典型问题真实 E2E（订单/工单/城市），动态工具注册+身份注入+流式。
+      判据：三类各一轮真实运行证据（诊断树+DB+日志），领域 Agent 正确调用本域工具完成作答。
 - [ ] 6.2 混合意图真实 E2E（"订单+政策"），含缺号分支拦截变体。
       判据：两分支结果并存于 final；变体轮订单分支为澄清话术。
 - [ ] 6.3 槽位链路真实 E2E：上下文号回写、短句补判、LLM 抽取失败回退（断端点）。

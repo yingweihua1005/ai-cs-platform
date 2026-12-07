@@ -20,7 +20,8 @@
 
 **与旧平台的差异（本方案三处优化）**：
 
-1. 工具权限真实白名单（代码边界，非 prompt 约束）；
+1. 工具边界动态化：域绑 server（连接级），工具集从 tools/list 动态全量注册——修正初版
+   "yml 工具名白名单"的错误（它把 server 实现细节变成平台配置，见 §2 D-R3-1）；
 2. GENERAL 作为并行子任务参与编排（补"领域+通用知识"缺口）；
 3. 旧平台踩坑经验（槽位×意图 4 个耦合点）固化为 spec Scenario，不依赖注释口口相传。
 
@@ -28,18 +29,30 @@
 
 MCP server 实测 9 工具（证据：tools/list 响应全文已存档，示例订单号 ORD-202611-0014）：
 
-| 领域 Agent | 白名单工具 | 意图标签 |
+| 领域 Agent | 绑定 server | 意图标签 |
 |---|---|---|
-| `order-agent` | get_order, list_orders | ORDER（含物流轨迹：get_order 返回物流段） |
-| `ticket-agent` | get_ticket, list_tickets | TICKET |
-| `geo-agent` | find_place, get_weather_forecast, get_terrain_elevation, get_air_quality | GEO / WEATHER |
-| 主 Agent（main） | 全部 9 个 + memory_save/search | GENERAL / CHITCHAT / 兜底 |
+| `order-agent` | main-mcp | ORDER（含物流轨迹：get_order 返回物流段） |
+| `ticket-agent` | main-mcp | TICKET |
+| `geo-agent` | main-mcp | GEO / WEATHER |
+| 主 Agent（main） | main-mcp（全部） | GENERAL / CHITCHAT / 兜底 |
 
 设计要点：
 
-- **物流不单列领域**：实测 get_order 返回已含物流轨迹（订单详情查询订单（商品、金额、收货信息、物流轨迹）），旧平台的 LOGISTICS 标签映射到 order-agent，物流诉求不需要独立工具域。
-- **主 Agent 保留全量工具**：兜底角色必须能处理任何被错误路由或组合的问题；领域 Agent 才做白名单收窄。这是与旧平台一致的选择（单标签直达领域，但兜底永远有全量能力）。
-- **白名单是 yml 配置**（运营资产，与守卫规则集同思路），代码只做"配置 ∩ tools/list"过滤。
+- **域绑 server、不绑工具名（D-R3-1 决策修正）**：领域的配置资产是路由知识
+  （意图标签 → 域 → 哪些 server），工具清单是 server 的实现细节，不是平台配置。
+  初版方案曾设计“yml 工具名白名单 + 缺失 fail-fast”，用户评审指出这把 server 的实现细节
+  绑进平台部署配置：server 加工具 → 功能静默缺失；server 删工具 → 平台启动失败
+  （可用性事故）。**已废弃，教训固化为红线：工具名不进配置、不进代码。**
+- **工具层动态**：领域 Agent 启动时对所绑 server 的 tools/list 全量注册（SDK 原生能力：
+  `McpClientManager.registerMcpClient(wrapper, includeList, excludeList)`）；
+  server 增减工具 → 平台重启自动跟随，配置零变更。
+- **fail-fast 锚连接不锚工具名**：所绑 server 不可达 → 启动失败（沿用 §6）；工具名存在性
+  不参与启动校验；exclude-tools 引用不存在的工具名仅 WARN（配置过期提示）。
+- **当前单 server 的域间边界如实交代**：3 个域绑同一个 server，域间工具边界当前由
+  sysPrompt 约束（旧平台形态）；真实多 server 到来（订单/工单各自独立 server）后，
+  域绑 server 自动获得物理边界，零改造。
+- **物流不单列领域**：实测 get_order 返回已含物流轨迹，LOGISTICS 标签映射到 order-agent。
+- **主 Agent 绑全部 server**：兜底角色必须能处理任何被错误路由或组合的问题。
 - **maxIters**：领域 Agent 默认 6（查询类场景 2~3 轮工具调用足够，收紧止损）；主 Agent 维持 10。
 
 ## 3. 执行链路（单标签 vs 混合）
@@ -110,14 +123,22 @@ LLM 抽取触发条件：规则抽取失败 **且** 句含槽位信号（问句�
 ## 5. 领域 Agent 与 Toolkit 构建
 
 每个领域 Agent 独立 HarnessAgent（复用 R1 装配模式：stateStore / filesystem / middleware
-全部同配置），差异只在：sysPrompt（领域话术+澄清策略）、Toolkit 白名单、maxIters。
+全部同配置），差异只在：sysPrompt（领域话术+澄清策略）、所绑 server、maxIters。
 
-构建流程（启动期一次性）：
+构建流程（启动期一次性，D-R3-1 修正后）：
 
-1. `toolkit.registerMcpClient(mcpClientWrapper).block()` 拿全量工具（失败 → 启动失败，同 §6）；
-2. 对每个领域 Agent：从全量 Toolkit 按 yml 白名单过滤构建子 Toolkit；
-3. 白名单项在 tools/list 不存在 → **启动失败**（fail-fast，报错指名缺失工具）；
-4. 白名单工具逐一保留 IdentityGuardedTool / TracedTool 包装（不绕过安全层）。
+1. 逐个 mcp-client 握手注册：`toolkit.registerMcpClient(wrapper).block()`
+   （任一不可达 → 启动失败，沿用 §6 fail-fast，锚定连接层）；
+2. 领域 Agent 的 Toolkit = 其绑定 server 的**全部动态注册工具**（不含任何静态工具名判断）；
+3. exclude-tools（默认空）在注册后过滤，引用不存在工具名仅 WARN——server 有权单边增删
+   工具，配置过期不是启动事故；
+4. 动态注册的全部工具保留 IdentityGuardedTool / TracedTool 包装（不绕过安全层）；
+5. 工具集在启动期构建快照；server 运行期增减工具需重启生效（运行期热刷新留后续优化，
+   McpClientManager 的 registerMcpClient/removeMcpClient 具备该能力）。
+
+**多 MCP server 配置形态（第一天就绪）**：`ai.cs.mcp.clients[]` 列表，每项 id + base-url +
+timeout + caller-secret；领域绑 client id，可绑多个；新增 server = 配置加一项，新增领域 =
+配置加一段，均零代码。
 
 **会话状态设计（对齐旧平台 DomainAgentRegistry）**：领域 Agent 与主 Agent **共享同一
 AgentStateStore**（同一 sessionId 空间）——混合轮里"订单分支查到的上下文"主 Agent 后续轮次
@@ -154,13 +175,15 @@ AgentStateStore**（同一 sessionId 空间）——混合轮里"订单分支查
 | 领域 Agent 执行异常 | 单标签轮：整轮失败收口；混合轮：分支降级话术 | 故障域隔离 |
 | 分支超时 | 取消该分支，降级话术参与汇总 | 不拖累其他分支 |
 | 汇总后输出守卫失败 | 按 R1 守卫拦截语义收口 | 沿用 §5 |
-| MCP tools/list 不可达 | 启动失败（沿用 §6 fail-fast） | 无工具静默启动是红线 |
+| MCP server 连接不可达 | 启动失败（沿用 §6 fail-fast） | 无工具静默启动是红线 |
+| exclude-tools 引用缺失工具名 | WARN 日志，不阻断启动 | server 单边变更不是平台事故 |
+| server 运行期增减工具 | 本次进程内快照不变，重启跟随 | 热刷新留后续（§5） |
 
 ## 9. 多实例语义
 
 - 编排器状态 = 请求内（per-turn 虚拟线程 + 并发结构），随轮次生灭——不需要分布式锁；
 - 会话上下文订单号、意图结果落库 → 跨实例可见；
-- 白名单在启动期构建，每实例各自校验 tools/list（与 R1 一致）；
+- 工具集在启动期从所绑 server 动态构建快照，每实例各自握手 tools/list（与 R1 一致）；
 - 无全局资源竞争（无选主新增、无 Redis 新键）；
 - 双实例 E2E 为验收必测项（判据见 tasks）。
 
@@ -176,30 +199,42 @@ AgentStateStore**（同一 sessionId 空间）——混合轮里"订单分支查
 | 槽位门 | 代码 | 分支启动前 | Orchestrator / 单标签链路 |
 | 寒暄短路 | 代码 | 意图识别后 | 单标签链路（安全线四条件） |
 
-## 11. 配置清单（AiCsProperties 新增 Agent 嵌套段）
+## 11. 配置清单（AiCsProperties：Mcp 段升级 + Agent 嵌套段）
 
 ```yaml
+ai.cs.mcp:
+  clients:                          # 多 server 列表（替代单数 base-url，迁移任务见 tasks）
+    - id: main-mcp
+      base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
+      endpoint: ${AICS_MCP_ENDPOINT:}
+      timeout-ms: 15000
+      caller-secret: ${AICS_MCP_CALLER_SECRET:}
+
 ai.cs.agent:
   multi-agent:
-    enabled: false            # 总开关：false=R1 行为逐字节回退
+    enabled: false                  # 总开关：false=R1 行为逐字节回退
     mixed-intent-enabled: false
     max-subtasks: 3
     subtask-timeout-seconds: 15
   intent:
     context-resolve-timeout-ms: 2500
     slot-llm-enabled: true
-    context-order-window: 5   # 会话上文读最近 N 轮用户消息
-  domains:
+    context-order-window: 5         # 会话上文读最近 N 轮用户消息
+  domains:                          # 路由知识：标签→域→server；不含工具名
     - id: order
       tags: [ORDER, LOGISTICS]
-      tools: [get_order, list_orders]
+      mcp-clients: [main-mcp]
+      exclude-tools: []             # 可选排除，默认空
     - id: ticket
       tags: [TICKET]
-      tools: [get_ticket, list_tickets]
+      mcp-clients: [main-mcp]
     - id: geo
       tags: [GEO, WEATHER]
-      tools: [find_place, get_weather_forecast, get_terrain_elevation, get_air_quality]
+      mcp-clients: [main-mcp]
 ```
+
+**红线（D-R3-1）**：domains 配置里出现具体工具名 = 设计错误；工具集的唯一来源是所绑
+server 的 tools/list。
 
 ## 12. 边界与不做
 
