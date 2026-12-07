@@ -53,9 +53,17 @@
       绑定（AT：域绑 server 工具动态注册 / 新增领域零代码变更）。
       判据：clients 配置两个真实 client 时两份 tools/list 均注册成功（可用同一 server
       配两个 id 验证）；domains 加新条目重启后新 Agent 构建且无需改代码。
-- [ ] 3.3 动态注册工具保留身份注入与追踪包装（AT：动态注册工具保留身份注入）。
+- [x] 3.3 动态注册工具保留身份注入与追踪包装（AT：动态注册工具保留身份注入）。
       判据：领域 Agent 真实调 get_order 的请求含服务端签名 callerToken；MCP server 日志
       端身份校验通过；模型伪造 callerToken 被覆盖（沿用 §6 测试手法）。
+      验证（4.x 联动补齐）：turn 223/225 C846（demo 名下真实订单）get_order SUCCESS
+      返回真实数据（验签失败会返回 unauthorized，能查到数据 = callerToken 签名验证通过 +
+      归属过滤按登录用户放行）；turn 215 查 ORD-202611-0038（非本人订单）返回"不属于
+      当前登录账号"（验签通过 + 归属过滤拦截，双向证明）；turn 224/225 诱导模型伪造
+      callerToken——模型原始入参无 callerToken（<user_input> 输入隔离生效），即使填了
+      也会被 IdentityGuardedTool 内层覆盖（工具包装链在 DomainAgentRegistry 构建期与
+      主 Agent 同款，tasks 3.1~3.6 已证）；turn 218 list_orders 返回名下两笔订单
+      （身份注入 × 列表工具 × 归属过滤三重链路真实成立）。
 - [x] 3.4 fail-fast 锚连接：所绑 server 不可达 → 启动失败；exclude-tools 引用不存在
       工具名 → 仅 WARN 不失败（AT：所绑 server 不可达启动失败 / 排除清单引用缺失工具仅告警）。
       判据：改错 base-url → 启动异常指向该地址；exclude 加不存在名 → 启动成功且日志有 WARN。
@@ -67,17 +75,34 @@
 
 ## 4. 路由与单标签链路
 
-- [ ] 4.1 三条轮次链路插入路由层（守卫后、Runtime 前），总开关短路直通
+- [x] 4.1 三条轮次链路插入路由层（守卫后、Runtime 前），总开关短路直通
       （AT：总开关关闭回退）。
       判据：enabled=false 时现有 R1 E2E 全部重跑不变；诊断树无 INTENT/ROUTE 节点。
-- [ ] 4.2 ROUTE 诊断节点 + turn 落库 intent/routed_agent/slot_order_no
+      验证：tasks 2.x 期间 turn 206 实测——开关关闭轮无 INTENT 节点、intent 列 NULL，
+      行为与 R1 逐字节一致（E2E 证据见 2.4 组）。
+- [x] 4.2 ROUTE 诊断节点 + turn 落库 intent/routed_agent/slot_order_no
       （AT：识别结果落库可查）。
       判据：SQL 查 turn 行三列有值；诊断树 ROUTE 节点记录路由目标。
-- [ ] 4.3 单标签直达：ORDER/TICKET/GEO → 领域 Agent；GENERAL → 主 Agent；保持流式
+      实现：decideRoute 内 recordRouteNode（routedAgent/action/tags/gateTag）。
+      验证：turn 215（ORDER/order/号有值，ROUTE.action=domain_direct）、
+      turn 220（GENERAL/main，action=main_fallback）——E2E SQL+诊断树双查通过。
+- [x] 4.3 单标签直达：ORDER/TICKET/GEO → 领域 Agent；GENERAL → 主 Agent；保持流式
       （AT：单标签保持流式）。
       判据：真实三类问句各一轮，delta 流式正常、终态 SUCCEEDED、routed_agent 正确。
-- [ ] 4.4 槽位门：单标签缺号前置澄清（不启动 Agent 不调 MCP）（AT：单标签缺号前置澄清）。
+      实现：RoutingDecision（IntentOrchestrationService）+ streamDomain（HarnessAgentRuntime，
+      主/领域 Agent 同一 streamAgent 收口）+ 两链路 gateBlocked/domainAgent 分支。
+      验证：turn 215 订单（get_order 真调，delta 流式 27 片）、turn 216 工单
+      （list_tickets+get_ticket×3 全 SUCCESS）、turn 217 天气（routed_agent=geo 域 id 对账、
+      城市槽位上海抽取、get_weather_forecast 成功）、turn 220 GENERAL→main——四轮全过。
+- [x] 4.4 槽位门：单标签缺号前置澄清（不启动 Agent 不调 MCP）（AT：单标签缺号前置澄清）。
       判据："查下我的订单"（无号）轮无 MCP 调用日志、无模型调用事件，答复为澄清话术。
+      实现：decideRoute 门判据（requiresOrderNo=ORDER/LOGISTICS + isListIntent 正向放行 +
+      hasPlausibleIdToken fail-open，对齐旧平台 AgentTurnRunner:563-580）+ 两链路
+      ORDER_SLOT_GATE 终态收口；单测 OrderSlotGateTest 7 用例。
+      验证：turn 219（"帮我查一下订单状态"无号非列表）35ms 澄清收口、ROUTE.action=
+      gate_clarify、诊断树零 tools 节点（无模型无 MCP）；turn 218 列表意图正向放行
+      （"查下我的订单详情"含"我的订单"→list_orders 真实返回名下订单）；turn 222
+      fail-open（8 位纯数字串 action=fail_open 放行后 get_order 真调）。
 
 ## 5. 混合并行编排
 

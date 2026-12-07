@@ -257,6 +257,7 @@ public class TurnChatServiceImpl implements TurnChatService {
             // 意图路由层（R3，design §3 插入点：守卫后、Runtime 前）。
             // 总开关关闭时短路直通（行为逐字节回退 R1）；寒暄短路命中时模板话术收口。
             // 与分离式（TurnServiceImpl）同一 IntentOrchestrationService，同一套判定语义。
+            com.ai.agent.intent.IntentOrchestrationService.RoutingDecision decision = null;
             if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
                 IntentOrchestrationService.Outcome outcome = intentOrchestrationService.resolve(
                         tenantId, sessionId, turnId, identity.getUserId(), modelInput);
@@ -278,20 +279,47 @@ public class TurnChatServiceImpl implements TurnChatService {
                     log.info("寒暄短路终态（合并式）：turnId={} kind={}", turnId, outcome.chitchatKind());
                     return;
                 }
-                // 意图结果落 turn 行（4.x 接领域 Agent 直达，本阶段执行仍走主 Agent）
+                // 路由决策（tasks 4.2/4.3/4.4）：单标签直达领域 Agent / 主 Agent / 槽位门拦截
+                decision = intentOrchestrationService.decideRoute(
+                        tenantId, sessionId, turnId, identity.getUserId(), intentResult, modelInput);
+                if (decision.gateBlocked()) {
+                    // 槽位门拦截终态（tasks 4.4）：不启动 Agent、不调 MCP、无模型调用——
+                    // SUCCEEDED（轮次职责=澄清已完成），SSE 推澄清话术 + ORDER_SLOT_GATE
+                    Turn gated = turnRepository.getById(turnId);
+                    gated.setIntent(String.join(",", intentResult.tags()));
+                    gated.setRoutedAgent(decision.routedAgent());
+                    gated.setSlotOrderNo(intentResult.orderNo());
+                    gated.setStatus(ST_SUCCEEDED);
+                    gated.setAnswer(decision.gateReply());
+                    gated.setFinishedAt(LocalDateTime.now());
+                    gated.setUpdatedAt(LocalDateTime.now());
+                    turnRepository.updateById(gated);
+                    sendDelta(emitter, turnId, new AtomicLong(), decision.gateReply(), clientGone);
+                    sendTerminal(emitter, turnId, ST_SUCCEEDED, "ORDER_SLOT_GATE", clientGone);
+                    emitter.complete();
+                    log.info("槽位门澄清终态（合并式）：turnId={} tag={}",
+                            turnId, intentResult.tags().get(0));
+                    return;
+                }
+                // 意图结果落 turn 行（spec「意图与槽位落库」+ ROUTE 节点已由 decideRoute 记录）
                 Turn intentTurn = turnRepository.getById(turnId);
                 intentTurn.setIntent(String.join(",", intentResult.tags()));
-                intentTurn.setRoutedAgent(intentResult.isMixed() ? "mixed" : "main");
+                intentTurn.setRoutedAgent(decision.routedAgent());
                 intentTurn.setSlotOrderNo(intentResult.orderNo());
                 intentTurn.setUpdatedAt(LocalDateTime.now());
                 turnRepository.updateById(intentTurn);
             }
 
             messages.add(ModelMessage.user(modelInput));
-            // 调模型,流式调用 Agent，把 delta 直写 SSE 响应体，是流式的，一直流给前端
-            ModelCallResult result = agentRuntime.streamPrimary(
-                    identity.getTenantId(), identity.getUserId(), sessionId, turnId, messages,
-                    delta -> sendDelta(emitter, turnId, seq, delta, clientGone));// ← 内容从这里出去
+            // 调模型,流式调用 Agent，把 delta 直写 SSE 响应体，是流式的，一直流给前端。
+            // 4.3 领域直达：路由决策给出领域 Agent 时走 streamDomain（同一会话键空间）
+            ModelCallResult result = decision != null && decision.domainAgent() != null
+                    ? agentRuntime.streamDomain(decision.domainAgent(),
+                            identity.getTenantId(), identity.getUserId(), sessionId, turnId, messages,
+                            delta -> sendDelta(emitter, turnId, seq, delta, clientGone))
+                    : agentRuntime.streamPrimary(
+                            identity.getTenantId(), identity.getUserId(), sessionId, turnId, messages,
+                            delta -> sendDelta(emitter, turnId, seq, delta, clientGone));
 
 
 //① 流走完了但 content 为空（思考型模型 token 预算太小会这样）；② 调用过程抛异常

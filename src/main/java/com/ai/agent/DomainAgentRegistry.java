@@ -335,6 +335,19 @@ public class DomainAgentRegistry {
     }
 
     /**
+     * 查意图标签映射的领域 id（路由层 routed_agent 落库值用）。
+     *
+     * <p>用途：turn.routed_agent 记录的是领域 id（如 GEO/WEATHER 标签都映射到 "geo"），
+     * 而非标签小写——一个领域可承接多个标签，落库值必须与 domains[].id 一致才能对账。
+     *
+     * @param tag 意图标签
+     * @return 领域 id；无映射返回 null
+     */
+    public String domainIdForTag(String tag) {
+        return tagToDomain.get(tag);
+    }
+
+    /**
      * 是否存在任一已注册领域（轮次链路可据此判断多智能体层是否可用）。
      *
      * @return true 表示至少一个领域 Agent 已构建

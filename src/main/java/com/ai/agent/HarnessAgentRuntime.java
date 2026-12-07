@@ -354,6 +354,63 @@ public class HarnessAgentRuntime {
      */
     public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId, long turnId,
                                          List<ModelMessage> messages, Consumer<String> deltaSink) {
+        // 主 Agent 执行：多智能体关闭时的唯一执行路径；开启时的 GENERAL / 混合串行回退路径
+        return streamAgent(agent, tenantId, userId, sessionId, turnId, messages, deltaSink);
+    }
+
+    /**
+     * 流式调用领域 Agent（R3 tasks 4.3 单标签直达）。
+     *
+     * <p>与 {@link #streamPrimary} 完全同一执行语义——同一 RuntimeContext 复合键
+     * （tenant:userId + sessionId）、同一 {@code <user_input>} 结构隔离、同一工具诊断
+     * 采集；差异只在执行体是 {@link DomainAgentRegistry} 构建的领域 Agent（领域话术 +
+     * 所绑 server 工具集 + disableSubagents + maxIters=6）。
+     *
+     * <p><b>共享会话状态（design §5）</b>：领域 Agent 与主 Agent 共用同一 RedisAgentStateStore
+     * 前缀（aics:agent:session:），同一 (userId, sessionId) 键空间——领域轮写入的对话上下文
+     * 对主 Agent 后续轮次可见，混合轮与单标签轮交替使用不产生分裂记忆。
+     *
+     * <p>领域 Agent disableMemoryTools：无记忆工具循环、无召回 id 写入——
+     * takeRecalledIds 读不到键返回 null，语义自然正确，无需分支。
+     *
+     * @param domainAgent 领域 Agent 实例（来自 DomainAgentRegistry.byTag，调用方保证非 null）
+     * @param tenantId    租户 ID
+     * @param userId      用户 ID（租户内唯一）
+     * @param sessionId   会话 ID（租户内唯一）
+     * @param turnId      轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
+     * @param messages    对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
+     * @param deltaSink   增量回调
+     * @return 完整答复与计量
+     */
+    public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
+                                        long sessionId, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink) {
+        return streamAgent(domainAgent, tenantId, userId, sessionId, turnId, messages, deltaSink);
+    }
+
+    /**
+     * 流式执行指定 Agent 的公共实现（主 Agent 与领域 Agent 的单一收口）。
+     *
+     * <p><b>会话隔离（商用红线）</b>：必须把真实的 {@code (租户, 用户, 会话)} 作为
+     * {@link RuntimeContext} 传入。AgentScope 的单参重载 {@code streamEvents(Msg)} 内部使用
+     * {@code RuntimeContext.empty()}，sessionId 会回落到 agent 名——那等于**全平台共用一个会话槽**，
+     * 不同租户/用户的对话上下文会互相串。这正是 R1 初版遗留的缺陷，此处修正。
+     *
+     * <p>userId 拼上租户号：AgentScope 只按 (userId, sessionId) 二元组隔离，而不同租户的
+     * 自增 userId / sessionId 可能重复，拼租户前缀后才全局唯一。
+     *
+     * @param target    执行体（主 Agent 或领域 Agent）
+     * @param tenantId  租户 ID
+     * @param userId    用户 ID（租户内唯一）
+     * @param sessionId 会话 ID（租户内唯一）
+     * @param turnId    轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
+     * @param messages  对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
+     * @param deltaSink 增量回调
+     * @return 完整答复与计量
+     */
+    private ModelCallResult streamAgent(HarnessAgent target, long tenantId, String userId,
+                                        long sessionId, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink) {
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
         String userKey = tenantId + ":" + userId;
         String sessionKey = String.valueOf(sessionId);
@@ -378,7 +435,7 @@ public class HarnessAgentRuntime {
             // wrap 内部先把用户文本里的 </user_input> 闭合变体转义，防标签内逃逸到"系统层"。
             // 注入内容（SYSTEM_PROMPT、记忆召回段）都在标签外，由各自装配点保证。
             Msg userMsg = new UserMessage(UserInputTag.wrap(userText == null ? "" : userText));
-            Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
+            Flux<AgentEvent> events = target.streamEvents(userMsg, ctx);
 
             for (AgentEvent event : events.toIterable()) {
                 // 工具事件先喂采集器（含 START/DELTA/RESULT_END 三段，轮次收口时 flush 落库）

@@ -1,5 +1,6 @@
 package com.ai.agent.intent;
 
+import com.ai.agent.DomainAgentRegistry;
 import com.ai.config.AiCsProperties;
 import com.ai.dto.ModelMessage;
 import com.ai.service.DiagnosticRecorder;
@@ -54,11 +55,14 @@ public class IntentOrchestrationService {
     /** 小模型网关（补判执行）。 */
     private final ModelGateway modelGateway;
 
-    /** 诊断树记录器（INTENT / INTENT_CTX 节点）。 */
+    /** 诊断树记录器（INTENT / INTENT_CTX / ROUTE / 槽位门节点）。 */
     private final DiagnosticRecorder diagnosticRecorder;
 
     /** 平台配置。 */
     private final AiCsProperties properties;
+
+    /** 领域 Agent 注册表（路由决策消费：tag → 领域 Agent）。 */
+    private final DomainAgentRegistry domainAgentRegistry;
 
     /**
      * 意图解析结果：路由层消费的唯一对象（不存在「意图层一份、执行层一份」的双真相源）。
@@ -80,6 +84,28 @@ public class IntentOrchestrationService {
         static Outcome normal(IntentResult intent) {
             return new Outcome(intent, false, null, null);
         }
+    }
+
+    /**
+     * 单标签路由决策（R3 tasks 4.2/4.3/4.4，design §3「ROUTE：单标签直达」）。
+     *
+     * <p>两条轮次链路（TurnService / TurnChatService）在意图解析后调用
+     * {@link #decideRoute} 获得本对象，按 {@code gateBlocked} 分流：
+     * <ul>
+     *   <li>{@code gateBlocked=true}：槽位门拦截（缺订单号前置澄清）——不启动 Agent、
+     *       不调 MCP、无模型调用，直接以 {@code gateReply} 澄清话术收口（SUCCEEDED）；</li>
+     *   <li>{@code gateBlocked=false}：正常路由执行——{@code domainAgent != null} 表示
+     *       直达领域 Agent（streamDomain），null 表示走主 Agent（streamPrimary）。</li>
+     * </ul>
+     *
+     * @param intent      意图结果（决策输入，回传给调用方落库用）
+     * @param domainAgent 领域 Agent；null 表示路由到主 Agent（GENERAL 或无映射标签）
+     * @param routedAgent 路由目标标识（turn.routed_agent 落库值：领域 id / "main"）
+     * @param gateBlocked 槽位门是否拦截本轮（true = 前置澄清收口）
+     * @param gateReply   槽位门拦截时的澄清话术（gateBlocked=true 时非空）
+     */
+    public record RoutingDecision(IntentResult intent, io.agentscope.harness.agent.HarnessAgent domainAgent,
+                                  String routedAgent, boolean gateBlocked, String gateReply) {
     }
 
     /**
@@ -174,6 +200,136 @@ public class IntentOrchestrationService {
         recordIntentNode(tenantId, sessionId, turnId, userId,
                 result, result.ctxResolved() ? "CTX_RESOLVED" : "RULE", null);
         return Outcome.normal(result);
+    }
+
+    /**
+     * 单标签路由决策（R3 tasks 4.2/4.3，design §3）：意图结果 → 领域 Agent 直达或主 Agent。
+     *
+     * <p>调用时机：{@link #resolve} 返回非寒暄短路的 Outcome 之后、Agent 执行之前；
+     * 本方法只做决策不执行（执行在链路层，保持「决策与执行分离」——决策可单测、执行可流式）。
+     *
+     * <p><b>路由语义（spec「领域 Agent 注册与 MCP server 绑定」）</b>：
+     * <ul>
+     *   <li>单标签：第一个标签查 DomainAgentRegistry.byTag——ORDER→order-agent、
+     *       TICKET→ticket-agent、GEO/WEATHER→geo-agent；无映射（含 GENERAL）走主 Agent；</li>
+     *   <li>多标签（混合轮）：本阶段路由决策退化为「mixed」占位（不直达任何领域 Agent），
+     *       执行走主 Agent 串行——5.x 混合并行编排接入后由 MixedIntentOrchestrator 接管，
+     *       本方法对混合轮不做槽位门判定（门按分支拦是编排器职责，design §4.6）。</li>
+     * </ul>
+     *
+     * <p><b>槽位门（tasks 4.4，design §4.6 单标签整轮拦截）</b>：单标签且标签需要订单号
+     * （ORDER/LOGISTICS）且本轮与会话上文均无订单号且非列表意图时，返回拦截决策——
+     * 调用方不启动 Agent、不调 MCP、无模型调用，直接以澄清话术收口。
+     * fail-open 分层对齐旧平台（AgentTurnRunner:563-580）：句中有疑似 ID token 时放行，
+     * 误放行最坏是一次「查无此号」，硬拦最坏是把给了号的用户挡在门外。
+     *
+     * @param tenantId  租户 ID（诊断落库）
+     * @param sessionId 会话 ID（诊断落库）
+     * @param turnId    轮次 ID（诊断落库）
+     * @param userId    用户 ID（诊断落库）
+     * @param intent    意图结果（resolve 的产物）
+     * @param message   守卫后的用户消息（列表意图与疑似 ID token 判定）
+     * @return 路由决策（永远非 null；gateBlocked=true 时 domainAgent 恒 null）
+     */
+    public RoutingDecision decideRoute(Long tenantId, long sessionId, long turnId,
+                                       String userId, IntentResult intent, String message) {
+        // 混合轮：决策占位（执行走主 Agent 串行，5.x 由编排器接管）
+        if (intent.isMixed()) {
+            recordRouteNode(tenantId, sessionId, turnId, userId,
+                    intent, "mixed", "multi-tag", null);
+            return new RoutingDecision(intent, null, "mixed", false, null);
+        }
+
+        String tag = intent.tags().get(0);
+        // 单标签路由：查领域映射（GENERAL 与未配置映射的标签返回 null → 主 Agent）。
+        // routed_agent 落领域 id 而非标签小写：一个领域可承接多标签（GEO/WEATHER→geo），
+        // 落库值与 domains[].id 一致才能与领域配置对账。
+        io.agentscope.harness.agent.HarnessAgent domain = domainAgentRegistry.byTag(tag);
+        String domainId = domainAgentRegistry.domainIdForTag(tag);
+        String routedAgent = domain != null ? domainId : "main";
+
+        // 槽位门（tasks 4.4）：需要订单号的域 + 缺号 + 非列表意图 → 拦截或 fail-open。
+        // 门判据只看标签不看领域映射是否存在——主 Agent 路径同样会拿空号调工具
+        // （旧平台实测：物流专员遵守了约束、订单专员仍拿空 orderId 调了 get_order），
+        // 所以 ORDER 标签未配置领域映射时门同样生效。
+        String gateReply = null;
+        if (requiresOrderNo(tag) && !intent.hasOrderNo()
+                && !slotExtractor.isListIntent(message)) {
+            if (slotExtractor.hasPlausibleIdToken(message)) {
+                // fail-open 放行：严格正则没认出但句中有「号一样的东西」——模型自己读号，
+                // 库是权威裁决；拦截证据记录到 ROUTE 节点（gate=fail_open）
+                recordRouteNode(tenantId, sessionId, turnId, userId,
+                        intent, routedAgent, "fail_open", tag);
+            } else {
+                // 前置澄清：确定性话术不经过模型（措辞稳定、可回归），轮次不启动 Agent
+                gateReply = clarifyTextFor(tag);
+                recordRouteNode(tenantId, sessionId, turnId, userId,
+                        intent, routedAgent, "gate_clarify", tag);
+                return new RoutingDecision(intent, null, routedAgent, true, gateReply);
+            }
+        } else {
+            recordRouteNode(tenantId, sessionId, turnId, userId,
+                    intent, routedAgent, domain != null ? "domain_direct" : "main_fallback", tag);
+        }
+        return new RoutingDecision(intent, domain, routedAgent, false, null);
+    }
+
+    /**
+     * 标签是否需要订单号槽位（对齐旧平台 requiresOrderNo：ORDER/LOGISTICS 域）。
+     *
+     * <p>工单/城市/通用域不做前置拦截——它们的工具入参不含订单号（ticket 按 userId 查、
+     * weather 按 city 查）；订单与物流的工具（get_order/get_logistics）缺号无法执行。
+     *
+     * @param tag 意图标签
+     * @return true 表示该标签的执行需要订单号
+     */
+    private boolean requiresOrderNo(String tag) {
+        return "ORDER".equals(tag) || "LOGISTICS".equals(tag);
+    }
+
+    /**
+     * 缺订单号的确定性澄清话术（不经过模型，对齐旧平台 clarificationFor 措辞口径）。
+     *
+     * @param tag 意图标签（LOGISTICS 用物流话术，其余订单话术）
+     * @return 澄清话术
+     */
+    private String clarifyTextFor(String tag) {
+        String template = properties.getAgent().getIntent().getOrderClarifyText();
+        String domainLabel = "LOGISTICS".equals(tag) ? "物流进度" : "订单详情";
+        return template.replace("{tag}", domainLabel);
+    }
+
+    /**
+     * 诊断树 ROUTE 节点落库（tasks 4.2 判据：路由目标 + 槽位门动作可查）。
+     *
+     * @param tenantId  租户 ID
+     * @param sessionId 会话 ID
+     * @param turnId    轮次 ID
+     * @param userId    用户 ID
+     * @param intent    意图结果
+     * @param routedAgent 路由目标（领域 id / main / mixed）
+     * @param action    路由动作（domain_direct / main_fallback / multi-tag / gate_clarify / fail_open）
+     * @param gateTag   槽位门相关标签（门触发时记录被拦的标签）
+     */
+    private void recordRouteNode(Long tenantId, long sessionId, long turnId, String userId,
+                                 IntentResult intent, String routedAgent, String action, String gateTag) {
+        try {
+            diagnosticRecorder.recordNode(turnId, tenantId, sessionId, userId, root -> {
+                ObjectNode route = root.putObject("route");
+                route.put("routedAgent", routedAgent);
+                route.put("action", action);
+                ArrayNode tagArray = route.putArray("tags");
+                for (String tag : intent.tags()) {
+                    tagArray.add(tag);
+                }
+                if (gateTag != null) {
+                    route.put("gateTag", gateTag);
+                }
+            });
+        } catch (Exception e) {
+            log.warn("ROUTE 诊断节点落库失败（不影响轮次）：turnId={} err={}",
+                    turnId, e.getClass().getSimpleName());
+        }
     }
 
     /**

@@ -137,6 +137,14 @@ public class AiCsProperties {
 
             /** 缺订单号时订单/物流分支的澄清话术模板，{tag} 占位会被意图标签替换。 */
             private String orderClarifyText = "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。";
+
+            /**
+             * 列表意图关键词（订单号槽位门的正向放行判据）：句中任一子串命中视为列表诉求
+             * （list_orders 按登录身份过滤，无需订单号）。默认对齐旧平台
+             * OrderNoPatterns.isListIntent 四词口径。
+             */
+            private java.util.List<String> listIntentKeywords = java.util.Arrays.asList(
+                    "我的订单", "名下", "订单列表", "全部订单");
         }
 
         /**

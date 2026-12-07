@@ -172,4 +172,35 @@ public class SlotExtractor {
         return message.matches(".*[A-Za-z][-A-Za-z0-9]*[0-9][-A-Za-z0-9]{5,}.*")
                 || message.matches(".*(?<![0-9])[0-9]{8,}(?![0-9]).*");
     }
+
+    /**
+     * 「我的订单」列表意图判定（槽位门例外，对齐旧平台 OrderNoPatterns.isListIntent）。
+     *
+     * <p>用途：订单号槽位门的<b>正向放行</b>——用户问「查下我的订单」这类列表诉求时，
+     * list_orders 类工具按登录身份归属过滤，无需订单号；命中时缺号门放行该轮，
+     * 让 Agent 调列表工具回答。
+     *
+     * <p><b>判定只用于正向放行</b>：漏判的后果是退回「请提供订单号」的澄清（安全），
+     * 误判的后果是多给一次名下订单列表（也安全），不会导致错误数据返回。
+     * 关键词表配置化（ai.cs.agent.intent.list-intent-keywords，默认对齐旧平台四词）。
+     *
+     * @param message 用户消息
+     * @return true 表示列表意图（槽位门放行）
+     */
+    public boolean isListIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        // 配置的关键词表：任一子串命中即列表意图（与旧平台 contains 语义一致）
+        java.util.List<String> keywords = properties.getAgent().getIntent().getListIntentKeywords();
+        if (keywords == null) {
+            return false;
+        }
+        for (String keyword : keywords) {
+            if (keyword != null && !keyword.isBlank() && message.contains(keyword)) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

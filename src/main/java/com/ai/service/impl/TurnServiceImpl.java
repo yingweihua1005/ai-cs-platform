@@ -241,6 +241,8 @@ public class TurnServiceImpl implements TurnService {
             //      寒暄短路命中时模板话术收口（无模型调用、无 MCP 调用）。
             String routedAgent = "main";
             String slotOrderNo = null;
+            // 领域 Agent 直达引用（4.3）：非 null 时执行走 streamDomain
+            com.ai.agent.intent.IntentOrchestrationService.RoutingDecision decision = null;
             if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
                 IntentOrchestrationService.Outcome outcome = intentOrchestrationService.resolve(
                         tenantId, sessionId, turnId, identity.getUserId(), modelInput);
@@ -264,23 +266,49 @@ public class TurnServiceImpl implements TurnService {
                     log.info("寒暄短路终态：turnId={} kind={}", turnId, outcome.chitchatKind());
                     return;
                 }
-                // 意图结果落 turn 行（routed_agent 当前 R3 阶段记录路由目标；领域 Agent 在 4.x 接入）
+                // 路由决策（tasks 4.2/4.3/4.4）：单标签直达领域 Agent / 主 Agent / 槽位门拦截
+                decision = intentOrchestrationService.decideRoute(
+                        tenantId, sessionId, turnId, identity.getUserId(), intentResult, modelInput);
+                routedAgent = decision.routedAgent();
+                if (decision.gateBlocked()) {
+                    // 槽位门拦截终态（tasks 4.4）：不启动 Agent、不调 MCP、无模型调用——
+                    // SUCCEEDED（轮次职责=澄清已完成），答复为确定性澄清话术
+                    Turn gated = turnRepository.getById(turnId);
+                    gated.setIntent(String.join(",", intentResult.tags()));
+                    gated.setRoutedAgent(routedAgent);
+                    gated.setSlotOrderNo(slotOrderNo);
+                    gated.setStatus(ST_SUCCEEDED);
+                    gated.setAnswer(decision.gateReply());
+                    gated.setFinishedAt(LocalDateTime.now());
+                    gated.setUpdatedAt(LocalDateTime.now());
+                    turnRepository.updateById(gated);
+                    eventPublisher.publish(turnId, tenantId, "delta", decision.gateReply());
+                    eventPublisher.publish(turnId, tenantId, "terminal",
+                            "{\"status\":\"SUCCEEDED\",\"finishReason\":\"ORDER_SLOT_GATE\"}");
+                    log.info("槽位门澄清终态：turnId={} tag={}", turnId, intentResult.tags().get(0));
+                    return;
+                }
+                // 意图结果落 turn 行（spec「意图与槽位落库」+ ROUTE 节点已由 decideRoute 记录）
                 Turn intentTurn = turnRepository.getById(turnId);
                 intentTurn.setIntent(String.join(",", intentResult.tags()));
-                intentTurn.setRoutedAgent(intentResult.isMixed() ? "mixed" : routedAgent);
+                intentTurn.setRoutedAgent(routedAgent);
                 intentTurn.setSlotOrderNo(slotOrderNo);
                 intentTurn.setUpdatedAt(LocalDateTime.now());
                 turnRepository.updateById(intentTurn);
-                // 后续组（4.x 路由与单标签链路）在此分支接入领域 Agent 直达；
-                // 本阶段意图已识别并落库，执行仍走主 Agent（分步交付）
             }
 
-            // 3) 调真实主模型：delta 回调 publishes SSE 事件（网关内部已含重试/降级/兜底）
+            // 3) 调真实主模型：delta 回调 publishes SSE 事件（网关内部已含重试/降级/兜底）。
+            //    4.3 领域直达：路由决策给出领域 Agent 时走 streamDomain（同一会话键空间，
+            //    工具集=所绑 server 全量、领域话术、disableSubagents、maxIters=6）
             List<ModelMessage> messages = new ArrayList<>();
             messages.add(ModelMessage.user(modelInput));
-            ModelCallResult result = agentRuntime.streamPrimary(
-                    tenantId, identity.getUserId(), sessionId, turnId, messages,
-                    delta -> eventPublisher.publish(turnId, tenantId, "delta", delta));
+            ModelCallResult result = decision != null && decision.domainAgent() != null
+                    ? agentRuntime.streamDomain(decision.domainAgent(),
+                            tenantId, identity.getUserId(), sessionId, turnId, messages,
+                            delta -> eventPublisher.publish(turnId, tenantId, "delta", delta))
+                    : agentRuntime.streamPrimary(
+                            tenantId, identity.getUserId(), sessionId, turnId, messages,
+                            delta -> eventPublisher.publish(turnId, tenantId, "delta", delta));
 
             // 4) 终态：FALLBACK 表示模型全耗尽，按失败落库；否则成功
             boolean success = !"FALLBACK".equals(result.getFinishReason());
