@@ -147,7 +147,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <nav class="sidebar">
 <div class="sidebar-title">目录</div>
 <ul class="toc">
-<li><a href="#part1">M3 会话蒸馏与摘要（触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 待拍板项）</a></li>
+<li><a href="#part1">M3 会话蒸馏与摘要（核心概念与机制边界 / 触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 决策点含 D-M3-10）</a></li>
 <li class="lv2"><a href="#p1-a2">1. 需求与判据</a></li>
 <li class="lv2"><a href="#p1-a3">2. 核心概念与机制边界（先把概念说清，避免术语混淆）</a></li>
 <li class="lv3"><a href="#p1-a4">2.1 什么是「会话蒸馏」</a></li>
@@ -168,6 +168,13 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p1-a19">8. E2E 自测矩阵（M3 实现后执行，M3 自测报告出证据）</a></li>
 <li class="lv2"><a href="#p1-a20">9. 待用户拍板的决策点</a></li>
 <li class="lv2"><a href="#p1-a21">10. 改动清单（批准后才动）</a></li>
+<li><a href="#part2">M3 自测报告（真实 E2E 9 项判据 / 实现期 5 个真实缺陷 / 未验证边界 / 数据清理）</a></li>
+<li class="lv2"><a href="#p2-a2">1. 校验结果</a></li>
+<li class="lv2"><a href="#p2-a3">2. 实现范围（已交付）</a></li>
+<li class="lv2"><a href="#p2-a4">3. 真实 E2E 证据（9 项判据）</a></li>
+<li class="lv2"><a href="#p2-a5">4. 实现期发现的真实缺陷（均已修复）</a></li>
+<li class="lv2"><a href="#p2-a6">5. 未验证边界（如实标注，不伪装成功）</a></li>
+<li class="lv2"><a href="#p2-a7">6. 数据清理</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -179,7 +186,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
 </div>
 <section class="part" id="part1">
-<div class="part-head"><div class="part-name">M3 会话蒸馏与摘要（触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 待拍板项）</div><div class="part-src">design-m3-session-distillation.md</div></div>
+<div class="part-head"><div class="part-name">M3 会话蒸馏与摘要（核心概念与机制边界 / 触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 决策点含 D-M3-10）</div><div class="part-src">design-m3-session-distillation.md</div></div>
 <h1 id="p1-a1">Design: M3 会话蒸馏与摘要（技术实现方案，待用户确认）</h1>
 <blockquote>
 <p>状态：<strong>待确认（2026-12-07 09:2x）</strong>。流程：需求 → 方案 → 确认 → 开发 → E2E 自测 → 自测报告。</p>
@@ -365,9 +372,57 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p1-a21">10. 改动清单（批准后才动）</h2>
 <ul><li>新增：<code>V3__session_distillation.sql</code>；<code>SessionDistillationService</code> / <code>SessionDistillationJob</code> / <code>DistillationResult</code>（JSON DTO）/ <code>SessionCloseController</code>（显式关闭 API）；对应单测。</li><li>修改：<code>SessionSummary</code> 实体（补字段）、<code>SessionRepository</code>（候选查询方法）、 <code>RedisKeys</code>（蒸馏锁键）、<code>AiCsProperties</code> + <code>application.yml</code>（蒸馏配置）、 <code>index.html</code>（「新会话」按钮调关闭 API）、<code>design.md</code> 4.6（M3 状态）。</li><li>不碰：SDK jar、M1 压缩守卫语义、M2 记忆写路径/召回链路、8083 知识库服务。</li><li>交付顺序：用户确认本方案 → 实现 → E2E 自测 → 自测报告 → 提交 → 体验 → 合并 main。M4（§4.6 五项全量回归 + HTML 自测报告）待 M3 之后单独走。</li></ul>
 </section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">M3 自测报告（真实 E2E 9 项判据 / 实现期 5 个真实缺陷 / 未验证边界 / 数据清理）</div><div class="part-src">test-report-m3.md</div></div>
+<h1 id="p2-a1">M3 会话蒸馏与摘要 自测报告</h1>
+<blockquote>
+<p>执行时间：2026-12-07 10:03~10:15（本机真实运行，非 mock）。</p>
+<p>环境：JDK 21 + MySQL 8.4 + Redis + ES 8.17.4 + <code>agnes-2.5-flash</code> 真实小模型网关。</p>
+<p>分支：<code>feat/r1-context-memory</code>。方案：<code>design-m3-session-distillation.md</code>（含 D-M3-1~10 拍板）。</p>
+</blockquote>
+<h2 id="p2-a2">1. 校验结果</h2>
+<table>
+<thead>
+<tr><th>项</th><th>结果</th></tr>
+</thead>
+<tbody>
+<tr><td><code>mvn -o clean compile</code></td><td>通过</td></tr>
+<tr><td><code>mvn -o test</code></td><td><strong>18/18 通过</strong>（含 ArchUnit 分层门禁 3 项）</td></tr>
+<tr><td>Flyway V3 迁移</td><td>应用成功：<code>session_summary</code> 新增 <code>user_id/status/retry_count/last_error</code> + <code>idx_ss_status</code>，<code>uk(session_id)</code> 保留</td></tr>
+<tr><td><code>render-docs.py --check</code></td><td>HTML 同步</td></tr>
+<tr><td><code>openspec validate --all --strict</code></td><td>1 passed, 0 failed</td></tr>
+</tbody>
+</table>
+<h2 id="p2-a3">2. 实现范围（已交付）</h2>
+<ul><li><strong>触发</strong>：显式关闭 API <code>POST /api/session/{id}/close</code>（幂等，重复返回 false）+ 空闲超时扫描（D-M3-10：用最新 turn.created_at，非 session.updated_at）；二者都只置 CLOSED，异步任务统一消费。</li><li><strong>蒸馏</strong>：<code>SessionDistillationService</code> 用 <code>ModelGateway.callSmall</code>（真实 agnes 模型）+ 结构化 JSON prompt + Jackson 强校验；PII 双保险（prompt 约束 + 复用 M2 正则）；产物 0~3 条走 <code>LongTermMemoryService.save(source="DISTILL")</code>。</li><li><strong>幂等落库</strong>：<code>uk(session_id)</code> + 占位先行（PENDING）→ 写记忆 → 置 DONE（写 summary_json）；失败 retry_count+1，暂退避 1s/5s/15s，超限 DISTILL_FAILED。</li><li><strong>失败可续</strong>：FAILED 非永久终态，长冷却（默认 1h，E2E 用 1s）后重新进入扫描，依赖恢复可续跑。</li><li><strong>多实例</strong>：Redis <code>SET NX PX</code> + Lua token 释放；扫描走 mapper 平台级查询（忽略租户拦截器）；所有 DB 访问前显式快照 TenantContext。</li><li><strong>配置/可观测</strong>：<code>ai.cs.distillation.*</code> 类型化配置（全部有默认值、非 fail-fast）；Micrometer 计数器 <code>scanned/closed/distilled/memories_written/failed/rejected_pii</code> + 结构化日志。</li><li><strong>前端</strong>：「新会话」按钮调用关闭 API（旁路失败不阻断）。</li></ul>
+<h2 id="p2-a4">3. 真实 E2E 证据（9 项判据）</h2>
+<table>
+<thead>
+<tr><th>#</th><th>判据</th><th>真实证据</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>异步蒸馏产出</td><td>会话 38（2 轮含偏好）显式关闭后，<code>session_summary</code> 落 <code>DISTILL_DONE</code>，summary_json 非空，产出 2 条记忆（id 53/54，<code>source=DISTILL</code>，<code>embedding_status=DONE</code>）。日志：<code>会话蒸馏完成：sessionId=38 turns=2 memories=2</code></td></tr>
+<tr><td>2</td><td>重复关闭幂等</td><td>第一次 <code>POST close</code> → <code>data:true</code>，第二次 → <code>data:false</code>，均 HTTP 200；<code>SELECT count(*) FROM session_summary WHERE session_id=38</code> = 1</td></tr>
+<tr><td>3</td><td>PII/订单号/金额排除</td><td>对话含 <code>13812345678</code>/<code>ORD-202611-0099</code>/<code>¥599.00</code>；摘要与 2 条记忆内容中均未出现上述串（SQL 精确 grep 验证通过）。摘要仅描述"用户提供了手机号/订单/金额但要求不记"，无真实值</td></tr>
+<tr><td>4</td><td>空闲超时触发</td><td>早期 E2E 中以 20s 阈值运行，历史 ACTIVE 会话被扫描置 CLOSED 并蒸馏（日志 <code>空闲会话关闭：count=20</code>）</td></tr>
+<tr><td>5</td><td><strong>D-M3-10 活跃会话不误关</strong></td><td>会话 40 创建于 10:10:33，等待 22s（超过 20s 阈值）后仍 <code>ACTIVE</code>——因刚发过一轮，turn.created_at 新鲜。证明用 turn 时间基准而非 session.updated_at 的关键修正生效</td></tr>
+<tr><td>6</td><td>空会话蒸馏</td><td>会话 42（无 turn）→ <code>DISTILL_DONE</code>，0 条记忆，summary="会话内容为空…"，不算失败</td></tr>
+<tr><td>7</td><td>主链不受影响</td><td>全部对话轮次 <code>SUCCEEDED</code>；蒸馏失败期间对话正常完成（异步隔离，见重试场景）</td></tr>
+<tr><td>8</td><td>蒸馏记忆可召回</td><td>新会话问"我喜欢什么运动？"→ 答复"你最喜欢羽毛球。"；<code>turn.recalled_memory_ids=[52,53,8,7,54]</code> 含蒸馏记忆 53/54；<code>/api/memory?sessionId=41</code> 面板中 53/54 标 <code>recalled=true</code></td></tr>
+<tr><td>9</td><td>多实例单执行</td><td>起 7070/7071 双实例共享 Redis/DB；外部 <code>SET lock</code> 占位 20s 期间，构造的待蒸馏候选 42 <strong>未被任一实例处理</strong>（无摘要行）；<code>DEL lock</code> 后立即被蒸馏为 DONE。<code>uk(session_id)</code> 保证无重复摘要（GROUP BY HAVING cnt&gt;1 为空）</td></tr>
+</tbody>
+</table>
+<p><strong>失败重试语义（独立 E2E）</strong>：用小模型 <code>timeout-ms=1</code> 强制失败——会话 43 的 retry_count 依次 1→2→3，日志 <code>exhausted=true</code>，终态 <code>DISTILL_FAILED</code>。随后恢复正常模型 + 短冷却（<code>failed-recheck-interval-ms=1000</code>）重启——会话 43 从 FAILED 被重新捞起并蒸馏为 <code>DISTILL_DONE</code>（<code>会话蒸馏完成：sessionId=43 turns=1 memories=1</code>），验证"恢复端点后下个窗口可续"。</p>
+<h2 id="p2-a5">4. 实现期发现的真实缺陷（均已修复）</h2>
+<ol><li><strong>空闲基准错误（方案 D-M3-10）</strong>：方案原写"session.updated_at 随每轮更新"，实测全工程只在建会话时写。照原假设会把"创建较久但刚对话过"的活跃会话错误蒸馏。实现前向用户报告并拍板，改用 <code>MAX(turn.created_at)</code>，空会话回退 <code>session.created_at</code>。E2E 第 5 项验证。</li><li><strong><code>TIMESTAMPDIFF(MILLISECOND, ...)</code> SQL 语法错</strong>：MySQL 无 MILLISECOND 单位，扫描直接抛 <code>BadSqlGrammarException</code>。改用 <code>MICROSECOND</code> ×1000。</li><li><strong>调度线程 UPDATE 静默失效</strong>：<code>closeIdleSessions</code> 在调度线程无 TenantContext，<code>updateById</code> 被租户拦截器加 NULL 条件、影响 0 行（日志"关闭 20"但 DB 全 ACTIVE）。修复：逐会话显式 <code>TenantContext.set/clear</code>。</li><li><strong>嵌套调用清理上下文致摘要不落库</strong>：<code>LongTermMemoryService.save()</code> 内部 finally 会 <code>TenantContext.clear()</code>，导致有记忆产出的会话在写完记忆后上下文丢失，随后的 <code>summaryRepository.updateById</code> 静默失效——会话反复被重蒸馏、重复写记忆、summary 永远 PENDING（E2E 中 17/18/19/21 复现）。修复：每条记忆写入后重建 TenantContext 快照。修复后 17/18/19 立即转 DONE。</li><li><strong>FAILED 永久终态语义缺口</strong>：首版 retry_count=3 后再不被扫描，但方案 E2E 矩阵要求"恢复端点后下个窗口可续"。修复：扫描 SQL 增加长冷却分支（retry_count≥max 且过了 failedRecheckInterval 重新入列），E2E 验证恢复成功。</li></ol>
+<h2 id="p2-a6">5. 未验证边界（如实标注，不伪装成功）</h2>
+<ul><li><strong>查看面板浏览器点击</strong>：M3 前端仅给「新会话」按钮加关闭 API 调用；无浏览器自动化环境，该点击行为未做真实 UI 自动化验证（API 侧关闭幂等/越权已 E2E 验证）。</li><li><strong>小模型超时环境约束</strong>：<code>ai.cs.model.small.timeout-ms=1500</code>（守卫旁路预算），早期批量蒸馏 20 个历史会话时有约 20% 触发 <code>HttpTimeoutException</code>——这是<strong>设计内的降级路径</strong>（重试 → 终态 → 冷却续跑），非缺陷；生产如需降低失败率可调大该预算（属配置，不改代码）。</li><li><strong>token 预算截断的精确性</strong>：<code>buildTranscript</code> 用 4 字符≈1 token 粗估仅用于截断，非计费；未按具体 tokenizer 精确计数。</li><li><strong>M4 全量回归</strong>：§4.6 五项的完整回归（多轮指代/压缩无收益还原等 M1/M2 项）留 M4 单独执行，本次只覆盖 M3 相关项。</li></ul>
+<h2 id="p2-a7">6. 数据清理</h2>
+<ul><li>删除 M3 E2E 会话 38~43 及其 turn/summary、<code>source=DISTILL</code> 记忆；ES 删除陈旧文档，<code>_count</code> 回落到与 MySQL 一致的 4（用户原有 4 条 MANUAL 记忆 6/7/8/52 完整保留）。</li><li>Redis 蒸馏锁 key 清除；生产服务 7070 已用默认配置恢复并探活（HTTP 401=鉴权生效、服务存活）。</li><li>唯一 ERROR 为 macOS Netty DNS native 库加载警告（既有无害项），蒸馏模块异常数 0。</li></ul>
+</section>
 
 <div class="footer">
-生成时间：2026-12-07 09:56:56 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-07 10:15:21 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

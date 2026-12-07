@@ -1,5 +1,6 @@
 package com.ai.config;
 
+import java.util.List;
 import lombok.Data;
 import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -44,6 +45,9 @@ public class AiCsProperties {
 
     /** 长期记忆配置（M2）：MySQL 事实源 + ES 向量召回 + embedding。 */
     private Memory memory = new Memory();
+
+    /** 会话蒸馏配置（M3）：空闲超时触发 + 异步小模型蒸馏 + 失败重试。 */
+    private Distillation distillation = new Distillation();
 
     /** 企业微信智能机器人（长连接模式）配置。 */
     private Wecom wecom = new Wecom();
@@ -233,6 +237,49 @@ public class AiCsProperties {
 
         /** 是否启用长期记忆（默认 true；关闭只影响记忆子系统，不阻断对话）。 */
         private Boolean enabled = Boolean.TRUE;
+    }
+
+    /**
+     * 会话蒸馏配置（M3，design-m3-session-distillation.md）。
+     *
+     * <p>全部有默认值、非 fail-fast 项：蒸馏是异步旁路，关闭开关只跳过旁路任务，
+     * 不影响主对话链路。复用 M2 的 ES/embedding 与小模型端点，不新增外部依赖。
+     */
+    @Data
+    public static class Distillation {
+
+        /** 是否启用蒸馏旁路（默认 true）。 */
+        private Boolean enabled = Boolean.TRUE;
+
+        /** 会话空闲超时（毫秒）：最后活动时间超过此值视为可关闭，默认 10 分钟。 */
+        private Long idleTimeoutMs = 600_000L;
+
+        /** 扫描间隔（毫秒），默认 60 秒。 */
+        private Integer scanIntervalMs = 60_000;
+
+        /** 单次扫描批处理上限（有界，防一次拉爆内存），默认 20。 */
+        private Integer batchSize = 20;
+
+        /** 蒸馏输入 token 预算（超长截最近 N 轮），默认 8000。 */
+        private Integer maxInputTokens = 8_000;
+
+        /** 蒸馏产出的记忆条数上限，默认 3。 */
+        private Integer maxMemories = 3;
+
+        /** 蒸馏最大重试次数，超限置 DISTILL_FAILED，默认 3。 */
+        private Integer maxRetries = 3;
+
+        /** 重试间隔（毫秒，递增）：第 1/2/3 次失败分别等 1s/5s/15s。 */
+        private List<Long> retryDelaysMs = List.of(1_000L, 5_000L, 15_000L);
+
+        /**
+         * 终态 FAILED 后的长冷却复查间隔（毫秒，默认 1 小时）。
+         *
+         * <p>快速重试 3 次仍失败后置 DISTILL_FAILED，但依赖恢复后必须能在下个窗口续跑
+         * （design-m3 §7 E2E 矩阵"恢复端点后下个窗口可续"）。因此 FAILED 不是永久终态：
+         * 超过本冷却时间会重新进入扫描，并把 retry_count 清零开启新一轮快速重试。
+         */
+        private Long failedRecheckIntervalMs = 3_600_000L;
     }
 
     /**

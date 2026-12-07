@@ -180,12 +180,21 @@
       PENDING 补偿补齐、ES 故障降级对话照常、7070→7071 跨实例召回、命中标记落库与 API。
       未验边界如实标注：PII 拒写仅单测(模型实际会脱敏)、界面未浏览器点击验证、
       语义排序与换模型 alias 重建未做。）
-- [ ] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。
+- [x] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。
       判据：关闭后异步产出摘要；蒸馏排除订单号/单笔金额/PII；失败有明确告警与重试语义。
-- [ ] 4.5 `session_summary` 幂等（`uk(session_id)`）。
+      （2026-12-07 M3 完成：显式关闭 API + 空闲超时扫描（D-M3-10 用 turn.created_at）→ 异步
+      SessionDistillationJob（分布式锁）+ 真实小模型 callSmall + 结构化 JSON/Jackson 强校验 +
+      PII 双保险 + 产物走 M2 save(source=DISTILL)；失败 retry 1s/5s/15s→DISTILL_FAILED、
+      长冷却后可续。E2E 真实证据见 test-report-m3.md：会话 38 产出摘要+2记忆、PII 排除通过、
+      session40 活跃不误关、session42 空会话 DONE、失败重试 1→2→3 与恢复续跑均验证。）
+- [x] 4.5 `session_summary` 幂等（`uk(session_id)`）。
       判据：重复关闭同一会话不产生第二条摘要。
+      （2026-12-07 M3 完成：uk(session_id) + 占位先行 + 重复扫描跳过；E2E 重复关闭
+      true→false、`count(*)=1`、双实例无重复摘要（见 test-report-m3.md 第 2/9 项）。）
 - [ ] 4.6 验证：多轮指代接续、压缩无收益还原、跨会话召回、重复关闭幂等、双实例上下文共享。
       判据：五项均有真实运行证据；双实例下同一会话上下文一致。
+      （2026-12-07 M3 部分完成：跨会话召回、重复关闭幂等、双实例共享已在 test-report-m3.md
+      验证；多轮指代接续/压缩无收益还原属 M1/M2 项，留 M4 全量回归。）
 
 ## 5. 输入守卫（input-guard）
 

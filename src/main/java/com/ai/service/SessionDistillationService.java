@@ -1,0 +1,393 @@
+package com.ai.service;
+
+import com.ai.common.TenantContext;
+import com.ai.config.AiCsProperties;
+import com.ai.dto.DistillationResult;
+import com.ai.dto.ModelCallResult;
+import com.ai.dto.ModelMessage;
+import com.ai.entity.Session;
+import com.ai.entity.SessionSummary;
+import com.ai.entity.Turn;
+import com.ai.repository.SessionRepository;
+import com.ai.repository.SessionSummaryRepository;
+import com.ai.repository.TurnRepository;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+
+/**
+ * 会话蒸馏服务（M3）：会话关闭后，用真实小模型把整段对话提纯成「摘要 + 0~3 条长期记忆」。
+ *
+ * <p><b>定位</b>：长期记忆的确定性兜底（见 design-m3 §2.4）。M2 靠模型在对话中主动调
+ * memory_save，会漏；本服务在会话结束后整体回顾一遍补位。两条写路径汇合到同一个
+ * {@link LongTermMemoryService#save}，共用 PII 过滤 / MySQL 事实源 / embed / ES upsert，
+ * 只是 source="DISTILL" 以便审计区分。
+ *
+ * <p><b>幂等</b>：session_summary.uk(session_id) 是基石。先落 PENDING 占位，再写记忆，
+ * 最后置 DONE（写 summary_json）。中途崩溃留 PENDING/FAILED，下轮扫描可续；
+ * 已 DONE 直接跳过，不再调模型、不再写记忆。并发下唯一键兜底（DuplicateKeyException 视为已存在）。
+ *
+ * <p><b>PII 双保险</b>：prompt 约束 + 代码侧复用 M2 正则。memory 命中丢弃该条并告警，
+ * summary 命中则本轮判失败重试。prompt 不作唯一防线。
+ *
+ * <p><b>多实例</b>：本类无状态；调度线程无请求身份，所有 DB 访问前显式快照 TenantContext
+ * （沿用 M2 教训），finally 清理防泄漏。服务本身单例可并发，水平扩无共享状态。
+ *
+ * @author ai-cs-platform
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SessionDistillationService {
+
+    private final SessionSummaryRepository summaryRepository;
+    private final TurnRepository turnRepository;
+    private final SessionRepository sessionRepository;
+    private final LongTermMemoryService memoryService;
+    private final ModelGateway modelGateway;
+    private final AiCsProperties properties;
+    private final ObjectMapper objectMapper;
+    private final MeterRegistry meterRegistry;
+
+    private Counter distilledCounter;
+    private Counter memoriesWrittenCounter;
+    private Counter failedCounter;
+    private Counter rejectedPiiCounter;
+
+    @jakarta.annotation.PostConstruct
+    public void init() {
+        distilledCounter = meterRegistry.counter("aics.distillation.distilled");
+        memoriesWrittenCounter = meterRegistry.counter("aics.distillation.memories_written");
+        failedCounter = meterRegistry.counter("aics.distillation.failed");
+        rejectedPiiCounter = meterRegistry.counter("aics.distillation.rejected_pii");
+    }
+
+    /** 蒸馏产出摘要，供上层决定写入的 summaryJson（避免重复 JSON 序列化）。 */
+    public record Outcome(String summaryJson, int memoriesWritten) {
+    }
+
+    /**
+     * 步骤一：把空闲超时的 ACTIVE 会话置 CLOSED（只置位，不蒸馏）。
+     *
+     * <p>放在 service 层是为了遵守架构门禁（只有 service 可访问 repository）；
+     * 扫描走 mapper 的 @InterceptorIgnore，置位按 id 更新不额外加租户条件。
+     *
+     * @return 本轮关闭的会话数
+     */
+    public int closeIdleSessions(AiCsProperties.Distillation cfg) {
+        LocalDateTime cutoff = LocalDateTime.now().minusNanos(cfg.getIdleTimeoutMs() * 1_000_000L);
+        List<Session> idle = sessionRepository.listIdleActiveSessions(cutoff, cfg.getBatchSize());
+        for (Session s : idle) {
+            // 调度线程无请求身份：显式快照，否则 MyBatis-Plus 租户拦截器给 UPDATE 加 NULL 条件，
+            // 静默影响 0 行（M2 已踩过同一陷阱）。用 session 自带的 tenant/user，不用外部传参。
+            TenantContext.set(s.getTenantId(), s.getUserId());
+            try {
+                s.setStatus("CLOSED");
+                s.setClosedAt(LocalDateTime.now());
+                s.setUpdatedAt(LocalDateTime.now());
+                sessionRepository.updateById(s);
+            } finally {
+                TenantContext.clear();
+            }
+        }
+        if (!idle.isEmpty()) {
+            log.info("空闲会话关闭：count={} cutoff={}", idle.size(), cutoff);
+        }
+        return idle.size();
+    }
+
+    /**
+     * 步骤二：扫描 CLOSED 且待蒸馏的会话（含退避判定），供 Job 逐条蒸馏。
+     */
+    public List<Session> listDistillCandidates(AiCsProperties.Distillation cfg) {
+        List<Long> delays = cfg.getRetryDelaysMs();
+        long d1 = delays.size() > 0 ? delays.get(0) : 1_000L;
+        long d2 = delays.size() > 1 ? delays.get(1) : 5_000L;
+        long d3 = delays.size() > 2 ? delays.get(2) : 15_000L;
+        return sessionRepository.listDistillCandidates(
+                cfg.getMaxRetries(), LocalDateTime.now(), d1, d2, d3,
+                cfg.getFailedRecheckIntervalMs(), cfg.getBatchSize());
+    }
+
+    /**
+     * 显式关闭会话（D-M3-1 辅路径）：只置 CLOSED + closed_at，不直接蒸馏。
+     *
+     * <p>归属校验沿用轮次链路：session 不属于当前租户/用户一律当作不存在，
+     * 避免泄漏资源存在性（404 而非 403）。
+     *
+     * @return true 表示本次确实从 ACTIVE 置为 CLOSED；false 表示本就已关闭（幂等）
+     * @throws com.ai.common.BizException 会话不存在或不属于当前用户
+     */
+    public boolean closeSession(long sessionId, long tenantId, String userId) {
+        TenantContext.set(tenantId, userId);
+        try {
+            Session s = sessionRepository.getById(sessionId);
+            if (s == null || !java.util.Objects.equals(tenantId, s.getTenantId())
+                    || !userId.equals(s.getUserId())) {
+                throw new com.ai.common.BizException(com.ai.common.ErrorCode.NOT_FOUND);
+            }
+            if ("CLOSED".equals(s.getStatus())) {
+                return false; // 重复关闭幂等：不重复置位，不产生第二条摘要
+            }
+            s.setStatus("CLOSED");
+            s.setClosedAt(LocalDateTime.now());
+            s.setUpdatedAt(LocalDateTime.now());
+            sessionRepository.updateById(s);
+            log.info("会话显式关闭：sessionId={} tenant={} user={}", sessionId, tenantId, userId);
+            return true;
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    /**
+     * 蒸馏单个已关闭会话。身份从 session 行取，不信任外部传参。
+     *
+     * @return 成功产出；已 DONE 或空会话返回带空摘要的 Outcome（仍推进 DONE）
+     * @throws Exception 小模型调用 / JSON 校验 / summary PII 命中等可重试失败
+     */
+    public Outcome distill(Session session) throws Exception {
+        long tenantId = session.getTenantId();
+        String userId = session.getUserId();
+        long sessionId = session.getId();
+        AiCsProperties.Distillation cfg = properties.getDistillation();
+
+        // 身份快照：调度线程无 ThreadLocal 身份，显式设置供租户拦截器使用（M2 教训）
+        TenantContext.set(tenantId, userId);
+        try {
+            SessionSummary summary = findOrCreatePlaceholder(session, tenantId, userId);
+            if (summary != null && "DISTILL_DONE".equals(summary.getStatus())) {
+                log.debug("会话蒸馏已 DONE，跳过：sessionId={}", sessionId);
+                return new Outcome(summary.getSummaryJson(), 0);
+            }
+
+            // 1. 取该会话 SUCCEEDED turn 的问答对（按 id 升序）
+            List<Turn> turns = listSucceededTurns(sessionId);
+            String transcript = buildTranscript(turns, cfg.getMaxInputTokens());
+
+            // 2. 调真实小模型 + 结构化输出（禁本地模拟）
+            String raw = callSmallForJson(transcript, cfg.getMaxMemories());
+            DistillationResult parsed = parseStrict(raw, cfg.getMaxMemories());
+
+            // 3. PII 双保险：summary 命中判失败；单条 memory 命中丢弃并告警
+            String summaryText = parsed.getSummary() == null ? "" : parsed.getSummary().trim();
+            if (summaryText.isEmpty()) {
+                throw new IllegalStateException("蒸馏产出空 summary");
+            }
+            if (memoryService.containsPii(summaryText)) {
+                rejectedPiiCounter.increment();
+                throw new IllegalStateException("摘要命中 PII/订单号/金额模式，本轮判失败重试");
+            }
+            List<DistillationResult.Memory> accepted = new ArrayList<>();
+            List<DistillationResult.Memory> rawMemories = parsed.getMemories() == null
+                    ? List.<DistillationResult.Memory>of() : parsed.getMemories();
+            for (DistillationResult.Memory m : rawMemories) {
+                if (m == null || m.getContent() == null || m.getContent().isBlank()) {
+                    continue;
+                }
+                if (memoryService.containsPii(m.getContent())) {
+                    rejectedPiiCounter.increment();
+                    log.warn("蒸馏记忆拒写（命中 PII）：sessionId={} kind={}", sessionId, m.getKind());
+                    continue;
+                }
+                accepted.add(m);
+            }
+
+            // 4. 先写 0~3 条记忆（复用 M2 写路径），DEGRADED 也算落库成功。
+            // 注意：LongTermMemoryService.save() 内部 finally 会 TenantContext.clear()，
+            // 每写一条都会把本方法入口设的身份清掉，因此每条之后必须重建快照，
+            // 否则第 5 步的 summary UPDATE 会因租户拦截器加 NULL 条件而静默影响 0 行
+            // （现象：有记忆的会话反复被重蒸馏、重复写记忆，summary 永远停在 PENDING）。
+            int written = 0;
+            for (DistillationResult.Memory m : accepted) {
+                LongTermMemoryService.WriteResult result =
+                        memoryService.save(tenantId, userId, m.getContent(), "DISTILL", null);
+                TenantContext.set(tenantId, userId); // 恢复save()清理掉的上下文
+                if (result == LongTermMemoryService.WriteResult.OK
+                        || result == LongTermMemoryService.WriteResult.DEGRADED) {
+                    written++;
+                } else {
+                    log.warn("蒸馏记忆写入返回 {}：sessionId={} kind={}", result, sessionId, m.getKind());
+                }
+            }
+            memoriesWrittenCounter.increment(written);
+
+            // 5. 置摘要 DONE（写 summary_json）。上下文已在步骤 4 每条后重建。
+            String summaryJson = objectMapper.writeValueAsString(parsed);
+            if (summary != null) {
+                summary.setStatus("DISTILL_DONE");
+                summary.setSummaryJson(summaryJson);
+                summary.setLastError(null);
+                summaryRepository.updateById(summary);
+            }
+            distilledCounter.increment();
+            log.info("会话蒸馏完成：sessionId={} turns={} memories={}", sessionId, turns.size(), written);
+            return new Outcome(summaryJson, written);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    /**
+     * 本轮蒸馏判失败：retry_count+1，按次数置回 PENDING 或终态 FAILED（脱敏错误原因）。
+     * 独立于 distill 的 try/finally，调度线程无身份，同样显式快照。
+     */
+    public void markFailed(Session session, String reason) {
+        long tenantId = session.getTenantId();
+        String userId = session.getUserId();
+        TenantContext.set(tenantId, userId);
+        try {
+            SessionSummary summary = findBySession(session.getId());
+            if (summary == null) {
+                summary = createPlaceholder(session, tenantId, userId);
+            }
+            int retries = (summary.getRetryCount() == null ? 0 : summary.getRetryCount()) + 1;
+            summary.setRetryCount(retries);
+            summary.setLastError(safeError(reason));
+            // 统一置 FAILED：扫描 SQL 用 retry_count < maxRetries + 退避时间决定是否重捞，
+            // 达到上限则不再命中扫描（终态），语义全在扫描侧，不在本处二分状态。
+            summary.setStatus("DISTILL_FAILED");
+            boolean exhausted = retries >= properties.getDistillation().getMaxRetries();
+            summaryRepository.updateById(summary);
+            failedCounter.increment();
+            log.warn("会话蒸馏失败：sessionId={} retry={} exhausted={} reason={}",
+                    session.getId(), retries, exhausted, safeError(reason));
+        } catch (Exception e) {
+            log.error("会话蒸馏失败状态落库异常：sessionId={} reason={}", session.getId(), e.getMessage(), e);
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    /** 查摘要，不存在返回 null（租户条件由拦截器注入，调用方已设身份）。 */
+    private SessionSummary findBySession(long sessionId) {
+        List<SessionSummary> rows = summaryRepository.list(new LambdaQueryWrapper<SessionSummary>()
+                .eq(SessionSummary::getSessionId, sessionId));
+        // uk(session_id) 保证至多一条；用 list 而非 getOne，避免 MP 租户改写下 LIMIT 失效隐患（M2 教训）
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /** 取或建 PENDING 占位；并发下唯一键冲突视为已存在，回查返回。 */
+    private SessionSummary findOrCreatePlaceholder(Session session, long tenantId, String userId) {
+        SessionSummary existing = findBySession(session.getId());
+        if (existing != null) {
+            return existing;
+        }
+        return createPlaceholder(session, tenantId, userId);
+    }
+
+    private SessionSummary createPlaceholder(Session session, long tenantId, String userId) {
+        SessionSummary placeholder = new SessionSummary();
+        placeholder.setSessionId(session.getId());
+        placeholder.setTenantId(tenantId);
+        placeholder.setUserId(userId);
+        placeholder.setStatus("DISTILL_PENDING");
+        placeholder.setRetryCount(0);
+        placeholder.setCreatedAt(LocalDateTime.now());
+        placeholder.setUpdatedAt(LocalDateTime.now());
+        try {
+            summaryRepository.save(placeholder);
+            return placeholder;
+        } catch (DuplicateKeyException e) {
+            // 并发关闭/扫描：另一实例已插，回查以其为准
+            SessionSummary raced = findBySession(session.getId());
+            if (raced == null) {
+                throw new IllegalStateException("摘要占位唯一键冲突且回查不到：sessionId=" + session.getId(), e);
+            }
+            return raced;
+        }
+    }
+
+    /** 该会话 SUCCEEDED 轮次（只读问答对，身份已由调用方快照）。 */
+    private List<Turn> listSucceededTurns(long sessionId) {
+        return turnRepository.list(new LambdaQueryWrapper<Turn>()
+                .eq(Turn::getSessionId, sessionId)
+                .eq(Turn::getStatus, "SUCCEEDED")
+                .orderByAsc(Turn::getId));
+    }
+
+    /**
+     * 拼对话文本，按 token 预算截最近 N 轮（粗略按 4 字符 ≈ 1 token 估算，只用于截断，
+     * 不参与计费）。超长时保留最近的轮次，语义最相关的近期对话不丢。
+     */
+    String buildTranscript(List<Turn> turns, int maxInputTokens) {
+        int charBudget = maxInputTokens * 4;
+        List<String> parts = new ArrayList<>();
+        int used = 0;
+        for (int i = turns.size() - 1; i >= 0; i--) {
+            Turn t = turns.get(i);
+            String piece = "第" + (i + 1) + "轮 用户：" + nullToEmpty(t.getUserMessage())
+                    + "\n助手：" + nullToEmpty(t.getAnswer());
+            if (used + piece.length() > charBudget) {
+                break;
+            }
+            parts.add(piece);
+            used += piece.length();
+        }
+        java.util.Collections.reverse(parts);
+        return String.join("\n\n", parts);
+    }
+
+    /** 调真实小模型，要求严格 JSON；去掉可能的 ```json 代码围栏后交严格解析。 */
+    private String callSmallForJson(String transcript, int maxMemories) throws Exception {
+        String system = "你是会话记忆蒸馏器。只输出一个 JSON 对象，不要任何额外文字、不要代码围栏。"
+                + "格式严格为 {\"summary\":\"整段会话的结构化摘要(中文,不超过200字)\","
+                + "\"memories\":[{\"content\":\"值得长期记住的稳定事实或偏好,一句话,中文\",\"kind\":\"PREFERENCE或FACT\"}]}。"
+                + "memories 最多 " + maxMemories + " 条，没有值得记的就返回空数组。"
+                + "严禁写入手机号、身份证号、订单号、银行卡号、单笔金额等 PII 或一次性业务数据。"
+                + "只提炼可跨会话复用的稳定信息；一次性问答、寒暄、临时任务不要写入。";
+        String user = "<transcript>\n" + transcript + "\n</transcript>";
+        ModelCallResult result = modelGateway.callSmall(List.of(
+                ModelMessage.system(system), ModelMessage.user(user)));
+        String text = result.getText() == null ? "" : result.getText().trim();
+        if (text.startsWith("```")) {
+            int nl = text.indexOf('\n');
+            if (nl > 0) {
+                text = text.substring(nl + 1).trim();
+            }
+            if (text.endsWith("```")) {
+                text = text.substring(0, text.length() - 3).trim();
+            }
+        }
+        return text;
+    }
+
+    /** Jackson 强绑定 + 字段校验；失败如实抛，不塞占位。 */
+    DistillationResult parseStrict(String raw, int maxMemories) throws Exception {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalStateException("蒸馏输出为空");
+        }
+        DistillationResult parsed = objectMapper.readValue(raw, DistillationResult.class);
+        if (parsed.getSummary() == null || parsed.getSummary().isBlank()) {
+            throw new IllegalStateException("蒸馏输出缺 summary 字段");
+        }
+        if (parsed.getMemories() == null) {
+            throw new IllegalStateException("蒸馏输出缺 memories 字段");
+        }
+        if (parsed.getMemories().size() > maxMemories) {
+            throw new IllegalStateException("蒸馏 memories 超过上限 " + maxMemories);
+        }
+        return parsed;
+    }
+
+    /** 错误原因脱敏截断：不把原始堆栈或疑似 PII 落库。 */
+    private String safeError(String reason) {
+        if (reason == null || reason.isBlank()) {
+            return "unknown";
+        }
+        String oneLine = reason.replaceAll("[\\r\\n]+", " ").trim();
+        return oneLine.length() > 400 ? oneLine.substring(0, 400) : oneLine;
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+}

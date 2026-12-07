@@ -340,6 +340,14 @@
   $('mpClose').onclick = function () { $('memoryPanel').classList.remove('open'); };
 
   $('newSessionBtn').onclick = function () {
+    // M3：关闭旧会话（只置 CLOSED，异步蒸馏由服务端任务消费），再清空前端状态。
+    // 关闭失败不阻断前端开新会话——蒸馏是旁路，主对话链路不受影响。
+    var oldId = sessionId;
+    if (oldId) {
+      fetch('/api/session/' + encodeURIComponent(oldId) + '/close', {
+        method: 'POST', headers: { 'Authorization': 'Bearer ' + token }
+      }).catch(function () { /* 旁路失败忽略：不阻断新会话 */ });
+    }
     sessionId = null;
     sessionStorage.removeItem('aics_session');
     $('messages').innerHTML = '';

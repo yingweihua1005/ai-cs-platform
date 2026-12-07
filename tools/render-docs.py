@@ -102,7 +102,8 @@ M2_MEMORY_PARTS = [
 
 # M3 会话蒸馏与摘要：技术方案（待用户确认）
 M3_DISTILLATION_PARTS = [
-    ("design-m3-session-distillation.md", "M3 会话蒸馏与摘要（触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 待拍板项）"),
+    ("design-m3-session-distillation.md", "M3 会话蒸馏与摘要（核心概念与机制边界 / 触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 决策点含 D-M3-10）"),
+    ("test-report-m3.md", "M3 自测报告（真实 E2E 9 项判据 / 实现期 5 个真实缺陷 / 未验证边界 / 数据清理）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
