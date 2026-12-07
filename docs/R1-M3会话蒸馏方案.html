@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 M3 会话蒸馏与摘要技术方案</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">M3 会话蒸馏与摘要（触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 待拍板项）</a></li>
+<li class="lv2"><a href="#p1-a2">1. 需求与判据</a></li>
+<li class="lv2"><a href="#p1-a3">2. 现状事实（调研核实，非假设）</a></li>
+<li class="lv2"><a href="#p1-a4">3. 架构与数据流</a></li>
+<li class="lv2"><a href="#p1-a5">4. 实施子项（M3-a ~ M3-e）</a></li>
+<li class="lv3"><a href="#p1-a6">M3-a 触发机制与数据模型（Flyway V3）</a></li>
+<li class="lv3"><a href="#p1-a7">M3-b 蒸馏服务（真实小模型 + 结构化输出）</a></li>
+<li class="lv3"><a href="#p1-a8">M3-c 幂等落库与状态推进</a></li>
+<li class="lv3"><a href="#p1-a9">M3-d 定时任务与多实例</a></li>
+<li class="lv3"><a href="#p1-a10">M3-e 配置、可观测与降级</a></li>
+<li class="lv2"><a href="#p1-a11">5. 多实例语义（强制）</a></li>
+<li class="lv2"><a href="#p1-a12">6. 降级与失败语义（汇总）</a></li>
+<li class="lv2"><a href="#p1-a13">7. E2E 自测矩阵（M3 实现后执行，M3 自测报告出证据）</a></li>
+<li class="lv2"><a href="#p1-a14">8. 待用户拍板的决策点</a></li>
+<li class="lv2"><a href="#p1-a15">9. 改动清单（批准后才动）</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">R1 M3 会话蒸馏与摘要技术方案</h1>
+<p class="doc-meta">空闲超时触发 · 小模型结构化蒸馏 · PII 双保险 · 幂等 · 多实例单执行 · 待拍板项</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">M3 会话蒸馏与摘要（触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 待拍板项）</div><div class="part-src">design-m3-session-distillation.md</div></div>
+<h1 id="p1-a1">Design: M3 会话蒸馏与摘要（技术实现方案，待用户确认）</h1>
+<blockquote>
+<p>状态：<strong>待确认（2026-12-07 09:2x）</strong>。流程：需求 → 方案 → 确认 → 开发 → E2E 自测 → 自测报告。</p>
+<p>本轮只出方案，<strong>未写任何实现代码</strong>。</p>
+<p>上游依据：<code>tasks.md</code> 4.4 / 4.5 / 4.6；<code>design-context-memory.md</code> §3.3 / §3.4 / §4 / §5；</p>
+<p><code>design-m2-long-term-memory.md</code>（蒸馏产物复用 M2 写路径入 ES）。</p>
+<p>全局硬约束（用户规则）：商用级/工业级/主流成熟为唯一判据，不因量级降级；多实例（K8s 多 Pod）</p>
+<p>为前提，跨请求状态一律共享存储，定时/扫描任务加分布式锁；关键外部依赖缺失即启动失败（fail-fast），</p>
+<p>禁止静默降级成「无工具/无记忆还能跑」。<strong>每个 M 单独批准</strong>，本轮不越权写 M3 实现代码。</p>
+</blockquote>
+<h2 id="p1-a2">1. 需求与判据</h2>
+<table>
+<thead>
+<tr><th>编号</th><th>需求</th><th>判据（验收场景）</th><th>来源</th></tr>
+</thead>
+<tbody>
+<tr><td>4.4</td><td>会话关闭异步蒸馏</td><td>关闭后异步产出 <code>session_summary</code> + 0~3 条长期记忆；蒸馏排除订单号/单笔金额/PII；失败有明确告警与重试语义</td><td>tasks.md / §3.3</td></tr>
+<tr><td>4.5</td><td><code>session_summary</code> 幂等</td><td><code>uk(session_id)</code>；重复关闭同一会话不产生第二条摘要</td><td>tasks.md / §3.3</td></tr>
+<tr><td>4.6（M3 部分）</td><td>蒸馏相关验证</td><td>重复关闭幂等 E2E、PII 排除 E2E、多实例单执行验证</td><td>§5 矩阵</td></tr>
+<tr><td>联动</td><td>蒸馏产物走 M2 写路径</td><td>蒸馏出的 0~3 条记忆复用 <code>LongTermMemoryService.save</code>，落 MySQL PENDING → embed → ES upsert → DONE</td><td>design-m2 §3</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a3">2. 现状事实（调研核实，非假设）</h2>
+<table>
+<thead>
+<tr><th>项</th><th>事实</th><th>证据</th></tr>
+</thead>
+<tbody>
+<tr><td>session 表</td><td>有 <code>status (ACTIVE/CLOSED)</code> + <code>closed_at</code> + <code>updated_at</code>，索引 <code>idx_session_tenant_user(tenant_id,user_id,status)</code></td><td><code>V1__init.sql:65-76</code></td></tr>
+<tr><td><strong>会话关闭入口</strong></td><td><strong>不存在</strong>。全量 grep 无任何代码把 session 置 <code>CLOSED</code>；前端「新会话」按钮只是前端清空 sessionId（index.html:342），无 <code>/api/session/*/close</code> 接口。<strong>"关闭"这个动作目前没有任何落库语义</strong></td><td>全量 grep <code>CLOSED</code> 仅命中实体注释</td></tr>
+<tr><td>session 时间基准</td><td>每轮对话终态会 <code>session.updatedAt = now()</code> 并 save（<code>TurnServiceImpl:261-262</code>、<code>TurnChatServiceImpl:307-308</code>）→ <strong>空闲超时有可靠基准</strong></td><td>源码</td></tr>
+<tr><td>session_summary 表</td><td>现有列：<code>id / session_id(uk) / tenant_id / summary_json / created_at / updated_at</code>。<strong>无 user_id、无状态字段、无重试计数字段、无错误字段</strong></td><td><code>V1__init.sql:157-166</code></td></tr>
+<tr><td>session_summary 实体</td><td><code>SessionSummary</code> 与表一一对应，字段同上；<code>SessionSummaryRepository</code>/<code>Mapper</code> 已存在但<strong>无任何业务代码读写摘要</strong></td><td>源码</td></tr>
+<tr><td>小模型旁路</td><td><code>ModelGateway.callSmall(List&lt;ModelMessage&gt;)</code> 已就绪，非流式、短超时、有限重试，返回 <code>ModelCallResult(text, usage, finishReason)</code>，失败如实抛 <code>ModelCallException</code>（不造假结果）</td><td><code>ModelGateway.java:141-145</code></td></tr>
+<tr><td>M2 写路径</td><td><code>LongTermMemoryService.save(tenantId, userId, content, source, sourceTurnId)</code> 已就绪，返回 <code>WriteResult(OK/DEGRADED/REJECTED_PII/REJECTED_EMPTY/REJECTED_DISABLED)</code>；内部已做 PII 正则硬过滤 + MySQL PENDING + embed + ES upsert</td><td><code>LongTermMemoryService.java:67</code></td></tr>
+<tr><td>分布式锁范式</td><td><code>MemoryCompensationJob</code> 已有成熟范式：<code>SET NX PX</code>（token=UUID）+ 业务处理 + Lua 校验 token 释放（防误删他人锁），TTL = 扫描间隔×2</td><td><code>MemoryCompensationJob.java:58-99</code></td></tr>
+<tr><td>锁键空间</td><td><code>RedisKeys</code> 集中定义，M2 补偿锁 <code>aics:memory:compensation:lock</code> 已有；M3 需新增蒸馏锁键</td><td><code>RedisKeys.java</code></td></tr>
+<tr><td>定时任务</td><td><code>@EnableScheduling</code> 已在启动类开启；现有唯一定时任务即 M2 补偿任务</td><td><code>AiCsPlatformApplication.java:33</code></td></tr>
+<tr><td>Embedding/ES</td><td>M2 已完成：ES <code>aics-ltm-v1</code> bootstrap + 探活 + fail-fast；蒸馏记忆无需新增存储基建</td><td>M2 已提交 <code>72875d7</code></td></tr>
+</tbody>
+</table>
+<p><strong>必须如实交代的事实</strong>：</p>
+<ol><li><strong>会话关闭入口不存在</strong>——这是 M3 的前置缺口。上游 §3.3 写的是"会话空闲超时后异步蒸馏"，但当前工程既没有显式关闭 API，也没有自动关闭逻辑，session 会永远停在 <code>ACTIVE</code>。M3 必须先补一个触发机制（见 D-M3-1），否则蒸馏无从触发。</li><li><code>session_summary</code> 表缺蒸馏状态/重试/错误字段——要落"失败告警 + 重试语义"必须加列（Flyway V3，见 D-M3-2）。</li><li>摘要产物目前<strong>无消费方</strong>——<code>summary_json</code> 没有任何读取代码。M3 只负责产出与幂等落库；"摘要用于下一会话开场注入"属 M4 验证或后续项，不在 M3 强行接线（见 D-M3-6）。</li></ol>
+<h2 id="p1-a4">3. 架构与数据流</h2>
+<p>三层存储职责完全沿用 M2，<strong>不引入新基建</strong>（§3.4：不扩 Kafka topic、不扩 Redis 结构）。M3 只新增"蒸馏生产者"和"摘要事实源状态"。</p>
+<pre><code>触发（二选一或并用，见 D-M3-1）
+  显式关闭 API  POST /api/session/{id}/close → session.status=CLOSED, closed_at=now
+  定时扫描     每 60s 扫 status=ACTIVE 且 updated_at &lt; now-N 分钟 → 置 CLOSED
+        │
+        ▼
+蒸馏任务 SessionDistillationJob（@Scheduled，Redis SET NX PX 分布式锁，多 Pod 单执行）
+        │
+        ├─ 扫描候选：session CLOSED 且无 DONE 摘要 / 摘要 FAILED 且 retry&lt;3
+        │           （扫描 SQL 走 idx_session_tenant_user 索引）
+        ├─ 取该会话全部 SUCCEEDED turn 的 (user_message, answer)，按 id 升序
+        ├─ token 预算截断（超长取最近 N 轮，避免撑爆小模型上下文）
+        ├─ ModelGateway.callSmall：结构化 prompt → JSON { summary, memories:[0~3] }
+        ├─ 代码侧强校验：JSON 解析失败 / 字段缺失 / memories&gt;3 → 判失败重试
+        ├─ PII 双保险：prompt 约束 + 对 summary 与每条 memory 跑正则
+        │           （命中即丢弃该条并告警；summary 命中则该轮蒸馏判失败）
+        ├─ 写长期记忆：每条 memory 调 LongTermMemoryService.save(..., source="DISTILL")
+        │           → 复用 M2 写路径（PENDING→embed→ES upsert→DONE），DEGRADED 也算成功落库
+        ├─ 写摘要：session_summary INSERT（uk(session_id) 幂等），逐次 UPDATE 状态/重试/错误
+        └─ 状态推进：session 已是 CLOSED；turn 终态 M1/M2 已处理，不重复
+        │
+   失败：retry_count+1，间隔递增重试（1m/5m/15m）；3 次超限 status=DISTILL_FAILED + WARN 告警</code></pre>
+<h2 id="p1-a5">4. 实施子项（M3-a ~ M3-e）</h2>
+<h3 id="p1-a6">M3-a 触发机制与数据模型（Flyway V3）</h3>
+<ul><li><strong>D-M3-1 触发</strong>：以<strong>定时扫描空闲超时为主路径</strong>（默认 10 分钟无新轮次视为可关闭，覆盖"用户直接离开不点关闭"的真实场景），同时提供<strong>显式关闭 API</strong> <code>POST /api/session/{id}/close</code>（前端「新会话」按钮点击时调用，让关闭语义立即生效）。二者都只做"置 CLOSED + closed_at"，<strong>不直接蒸馏</strong>——蒸馏统一由异步任务消费，保证触发与计算解耦、多实例安全。</li><li><strong>Flyway V3</strong> 给 <code>session_summary</code> 补列：</li><ul><li><code>user_id VARCHAR(128)</code> —— 摘要归属用户（与 session 一致，便于按租户+用户隔离查询）</li><li><code>status VARCHAR(16) NOT NULL DEFAULT 'DISTILL_PENDING'</code> —— <code>DISTILL_PENDING / DISTILL_DONE / DISTILL_FAILED</code></li><li><code>retry_count INT NOT NULL DEFAULT 0</code> —— 已重试次数</li><li><code>last_error VARCHAR(512) NULL</code> —— 最近一次失败原因（脱敏，不存原始 PII）</li><li>索引 <code>idx_ss_status (status, id)</code> —— 供失败重试扫描走索引</li><li><code>uk(session_id)</code> 保留不动（幂等基石）</li></ul><li>新增/补齐对应实体字段与 <code>SessionRepository</code> 的"查可蒸馏候选"方法（Wrapper 封装在 repository，service 不直接拼 SQL）。</li></ul>
+<h3 id="p1-a7">M3-b 蒸馏服务（真实小模型 + 结构化输出）</h3>
+<ul><li><code>SessionDistillationService.distill(long sessionId, ...)</code>：</li><ol><li>身份从 session 行取（tenant/user），<strong>不信任外部传参</strong>；跨线程显式快照 <code>TenantContext</code>（沿用 M2 教训）。</li><li>取该会话 SUCCEEDED turn 的问答对，按 id 升序；超限按 token 预算截最近 N 轮（预算走配置 <code>ai.cs.distillation.max-input-tokens</code>）。</li><li>组装结构化 prompt：要求小模型严格返回 JSON <code>{"summary":"...","memories":[{"content":"...","kind":"PREFERENCE|FACT|..."}]}</code>，<code>memories</code> 长度 0~3；prompt 明确禁止写入订单号/单笔金额/PII。</li><li>调 <code>ModelGateway.callSmall</code>（真实模型，禁止本地模拟/固定返回）；解析 JSON，用 Jackson 绑定 DTO；字段缺失、<code>memories&gt;3</code>、空 summary → 判失败。</li><li><strong>PII 双保险</strong>：对 summary 全文与每条 memory.content 跑与 M2 同一套正则（手机号/身份证/订单号/金额）；memory 命中即丢弃该条并 WARN，summary 命中则本轮判失败重试。prompt 只是约束，代码正则才是合规防线（§3.3）。</li></ol><li>蒸馏产物<strong>不复制压缩守卫逻辑</strong>——压缩守卫是短期上下文的，蒸馏是长期记忆写入，两者独立。</li></ul>
+<h3 id="p1-a8">M3-c 幂等落库与状态推进</h3>
+<ul><li><strong>幂等</strong>：<code>session_summary</code> 以 <code>uk(session_id)</code> 为基石。首次写入 <code>INSERT</code>（<code>status=DISTILL_PENDING</code>）；重复关闭/重复扫描时先按 session_id 查，已 <code>DISTILL_DONE</code> 直接跳过（不再调模型、不再写记忆），<code>DISTILL_PENDING/FAILED</code> 才进入处理。并发下靠唯一键兜底（<code>DuplicateKeyException</code> 视为已存在，转为更新语义），不产生第二条摘要。</li><li><strong>顺序</strong>：先落摘要占位（PENDING）→ 再写 0~3 条记忆 → 最后置摘要 <code>DISTILL_DONE</code>（写 <code>summary_json</code>）。这样中途崩溃留下 PENDING/FAILED 行，下轮扫描可续，不会"摘要成功但记忆没写"。</li><li><strong>记忆写路径</strong>：逐条调 <code>LongTermMemoryService.save(tenantId, userId, content, "DISTILL", sourceTurnId)</code>；返回 <code>REJECTED_PII/REJECTED_EMPTY</code> 的条目丢弃并告警（正常路径不应发生，因服务前已正则过滤），<code>DEGRADED</code> 视为成功（M2 补偿会补齐向量）。<code>source="DISTILL"</code> 与 M2 手工 <code>MANUAL</code> 区分（审计可见）。</li></ul>
+<h3 id="p1-a9">M3-d 定时任务与多实例</h3>
+<ul><li><code>SessionDistillationJob</code>：<code>@Scheduled(fixedDelayString="${ai.cs.distillation.scan-interval-ms:60000}")</code>，启动时延迟 5s 先跑一次。</li><li><strong>分布式锁</strong>：沿用 <code>MemoryCompensationJob</code> 范式——<code>SET NX PX</code>（token=UUID）获取 <code>aics:session:distillation:lock</code>（加入 <code>RedisKeys</code>），TTL=扫描间隔×2；业务处理在 try 内，finally 用 Lua 校验 token 释放（防误删他人锁）。多 Pod 只有一个实例执行扫描。</li><li><strong>扫描 SQL 走索引</strong>：候选 = <code>session.status=CLOSED AND (无摘要 OR 摘要.status IN (DISTILL_PENDING,DISTILL_FAILED) AND retry_count&lt;3)</code>，按 <code>updated_at</code> 升序 + LIMIT 批处理（配置 <code>ai.cs.distillation.batch-size</code>）。</li><li><strong>多实例语义</strong>：session/summary/记忆全在 MySQL；锁在 Redis；无进程内共享状态；<code>TenantContext</code> 请求级 ThreadLocal 用完即清；蒸馏服务本身无状态、单例可并发。</li></ul>
+<h3 id="p1-a10">M3-e 配置、可观测与降级</h3>
+<ul><li><strong>新增配置</strong>（<code>AiCsProperties.Distillation</code> + <code>application.yml</code>，全部有默认值、非 fail-fast 项）： <code>enabled=true</code>、<code>idle-timeout-ms=600000</code>（10 分钟）、<code>scan-interval-ms=60000</code>、 <code>batch-size=20</code>、<code>max-input-tokens=8000</code>、<code>max-memories=3</code>、<code>max-retries=3</code>、 重试间隔 <code>1000/5000/15000</code>（递增）。 <strong>复用</strong> M2 的 ES/embedding 配置与小模型端点，不新增外部依赖；蒸馏 <code>enabled=false</code> 时任务直接跳过（与 M2 memory.enabled 语义一致）。</li><li><strong>可观测</strong>（沿用 M2 的 Micrometer + 结构化日志，不引新后端）： <code>aics.distillation.scanned / distilled / memories_written / failed / rejected_pii / retried</code> 计数器； 每次蒸馏成功/失败打 INFO/WARN（含 sessionId、tenant、记忆条数、失败原因）；告警走 WARN 日志（与 M2 一致，暂不接独立告警后端）。</li><li><strong>降级语义</strong>：</li><ul><li>小模型调用失败 / JSON 解析失败 / summary PII 命中 → retry_count+1，按 1m/5m/15m 递增重试；3 次超限 <code>DISTILL_FAILED</code> + WARN，等下个窗口或人工介入。<strong>不回滚、不造假摘要</strong>（fail-closed）。</li><li>单条 memory 写失败（<code>DEGRADED</code>）不阻断其余条目与摘要落库；M2 补偿兜底向量化。</li><li>蒸馏故障<strong>绝不影响主对话链路</strong>（完全异步）。</li></ul></ul>
+<h2 id="p1-a11">5. 多实例语义（强制）</h2>
+<table>
+<thead>
+<tr><th>状态</th><th>载体</th><th>多 Pod 行为</th></tr>
+</thead>
+<tbody>
+<tr><td>session 关闭标记</td><td>MySQL <code>session.status/closed_at</code></td><td>共享事实源，显式关闭与扫描置位都落库</td></tr>
+<tr><td>session_summary</td><td>MySQL（<code>uk(session_id)</code>）</td><td>共享，唯一键保证幂等，无重复摘要</td></tr>
+<tr><td>蒸馏产物记忆</td><td>MySQL → ES（M2 写路径）</td><td>共享，<code>_id=memory_id</code> upsert 幂等</td></tr>
+<tr><td>蒸馏扫描锁</td><td>Redis <code>SET NX PX</code> + Lua token 释放</td><td>多 Pod 单执行，TTL 兜底自愈</td></tr>
+<tr><td>重试计数/状态</td><td>MySQL <code>session_summary.retry_count/status</code></td><td>共享，跨实例续跑不重复</td></tr>
+<tr><td>蒸馏服务/任务对象</td><td>无状态</td><td>单例可并发，实例可水平扩</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a12">6. 降级与失败语义（汇总）</h2>
+<ul><li><strong>空会话</strong>：无 SUCCEEDED turn → 产出空 summary + 0 条记忆，置 <code>DISTILL_DONE</code>（不算失败，符合 0~3 条）。</li><li><strong>摘要无消费方</strong>：M3 只落库，不注入下一会话（见 D-M3-6）。</li><li><strong>不碰</strong>：SDK jar、M1/M2 既有语义、8083 知识库服务、模型网关协议。</li></ul>
+<h2 id="p1-a13">7. E2E 自测矩阵（M3 实现后执行，M3 自测报告出证据）</h2>
+<table>
+<thead>
+<tr><th>判据</th><th>方法</th><th>多实例</th></tr>
+</thead>
+<tbody>
+<tr><td>异步蒸馏产出</td><td>多轮对话后关闭 → 等待扫描 → 断言 <code>session_summary</code> 1 条 <code>DISTILL_DONE</code> + summary_json 非空 + 0~3 条记忆落 MySQL/ES</td><td>7070 关 → 7071 扫到并蒸馏</td></tr>
+<tr><td>重复关闭幂等</td><td>同会话连点关闭/重复扫描 → <code>SELECT count(*) FROM session_summary WHERE session_id=?</code> = 1；模型调用次数不增加</td><td>双实例并发关闭仅 1 条</td></tr>
+<tr><td>PII/订单号/金额排除</td><td>对话含手机号/订单号/金额 → 断言 summary 与记忆内容均不含；被拒条目计数+1 WARN</td><td>—</td></tr>
+<tr><td>失败重试语义</td><td>篡改小模型端点使其报错 → retry_count 递增、1m/5m/15m 间隔、3 次后 <code>DISTILL_FAILED</code> + WARN；<strong>恢复端点后下个窗口可续</strong></td><td>双实例只有一个在跑</td></tr>
+<tr><td>空闲超时触发</td><td>配置 <code>idle-timeout-ms</code> 调小 → 对话后静置 → 断言 session 被置 CLOSED 并蒸馏</td><td>双实例仅一个执行</td></tr>
+<tr><td>空会话蒸馏</td><td>新建会话不对话直接关闭 → 0 条记忆、summary 空串、<code>DISTILL_DONE</code></td><td>—</td></tr>
+<tr><td>主链不受影响</td><td>蒸馏失败期间正常对话 → turn SUCCEEDED（异步隔离）</td><td>—</td></tr>
+<tr><td>蒸馏记忆可召回</td><td>蒸馏产出偏好 → 新会话语义提问 → 召回命中（复用 M2 召回链路）</td><td>7070 蒸馏 → 7071 召回</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a14">8. 待用户拍板的决策点</h2>
+<table>
+<thead>
+<tr><th>#</th><th>决策</th><th>方案推荐</th><th>影响</th></tr>
+</thead>
+<tbody>
+<tr><td>D-M3-1</td><td>蒸馏触发入口</td><td><strong>空闲超时扫描为主 + 显式关闭 API 为辅</strong>；二者都只置 CLOSED，异步任务统一消费</td><td>当前无任何关闭入口，必须补；纯空闲扫描覆盖"直接离开"，显式关闭让"新会话"立即生效</td></tr>
+<tr><td>D-M3-2</td><td>session_summary 加列</td><td>Flyway V3 加 <code>user_id/status/retry_count/last_error</code> + <code>idx_ss_status</code>，保留 <code>uk(session_id)</code></td><td>不加列无法落失败/重试语义；uk 不动保证幂等</td></tr>
+<tr><td>D-M3-3</td><td>蒸馏输入范围</td><td>该会话全部 SUCCEEDED turn 的问答对，超长按 <code>max-input-tokens</code> 截最近 N 轮</td><td>失败/中断轮次不进蒸馏，避免脏数据</td></tr>
+<tr><td>D-M3-4</td><td>蒸馏模型与输出</td><td>复用 <code>ModelGateway.callSmall</code>（agnes 真实模型）+ 结构化 JSON prompt + Jackson 强校验；禁本地模拟</td><td>商用级判据：真实模型、结构化输出、失败不造假</td></tr>
+<tr><td>D-M3-5</td><td>PII 双保险</td><td>prompt 约束 + 代码侧复用 M2 正则；memory 命中丢弃该条、summary 命中判失败</td><td>prompt 不作唯一防线（§3.3 硬要求）</td></tr>
+<tr><td>D-M3-6</td><td>摘要消费范围</td><td><strong>M3 只落库不注入</strong>；"下轮开场用摘要"列 M4/后续</td><td>摘要目前无消费方，强行接线会引入未验证行为</td></tr>
+<tr><td>D-M3-7</td><td>记忆写路径</td><td>复用 <code>LongTermMemoryService.save(source="DISTILL")</code>，不另起写入逻辑</td><td>单一写路径，PII/向量化/补偿全复用 M2</td></tr>
+<tr><td>D-M3-8</td><td>失败告警通道</td><td>沿用 Micrometer 计数器 + WARN 结构化日志，暂不接独立告警后端</td><td>与 M1/M2 一致，R1 不扩 observability 基建</td></tr>
+<tr><td>D-M3-9</td><td>蒸馏开关</td><td><code>ai.cs.distillation.enabled</code>，默认 true；关闭时任务跳过</td><td>便于灰度/故障隔离，与 memory.enabled 语义一致</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a15">9. 改动清单（批准后才动）</h2>
+<ul><li>新增：<code>V3__session_distillation.sql</code>；<code>SessionDistillationService</code> / <code>SessionDistillationJob</code> / <code>DistillationResult</code>（JSON DTO）/ <code>SessionCloseController</code>（显式关闭 API）；对应单测。</li><li>修改：<code>SessionSummary</code> 实体（补字段）、<code>SessionRepository</code>（候选查询方法）、 <code>RedisKeys</code>（蒸馏锁键）、<code>AiCsProperties</code> + <code>application.yml</code>（蒸馏配置）、 <code>index.html</code>（「新会话」按钮调关闭 API）、<code>design.md</code> 4.6（M3 状态）。</li><li>不碰：SDK jar、M1 压缩守卫语义、M2 记忆写路径/召回链路、8083 知识库服务。</li><li>交付顺序：用户确认本方案 → 实现 → E2E 自测 → 自测报告 → 提交 → 体验 → 合并 main。M4（§4.6 五项全量回归 + HTML 自测报告）待 M3 之后单独走。</li></ul>
+</section>
+
+<div class="footer">
+生成时间：2026-12-07 09:27:01 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

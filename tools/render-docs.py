@@ -26,6 +26,9 @@ HTML 永远由本脚本从 Markdown 生成，**禁止手工编辑 HTML**。
     docs/R1-需求文档.html        <- proposal.md + specs/*/spec.md
     docs/R1-技术实现方案.html    <- design.md + tasks.md
     docs/R1-上下文与记忆方案.html <- design-context-memory.md（§4 详细方案）
+    docs/R1-压缩收益守卫方案.html <- design-4.2-guard.md + test-report-4.2.md
+    docs/R1-M2长期记忆方案.html   <- design-m2-long-term-memory.md + test-report-m2.md
+    docs/R1-M3会话蒸馏方案.html   <- design-m3-session-distillation.md
     docs/工程宪法.html           <- CONSTITUTION.md
 
 支持的 Markdown 语法（覆盖本仓库工件实际用到的全部语法）
@@ -95,6 +98,11 @@ COMPACTION_GUARD_PARTS = [
 M2_MEMORY_PARTS = [
     ("design-m2-long-term-memory.md", "M2 长期记忆（事实源 / ES 向量召回 / 补偿 / 查看界面 / 待拍板项）"),
     ("test-report-m2.md", "M2 自测报告（真实 E2E 证据 / 缺陷修复 / 未验证边界）"),
+]
+
+# M3 会话蒸馏与摘要：技术方案（待用户确认）
+M3_DISTILLATION_PARTS = [
+    ("design-m3-session-distillation.md", "M3 会话蒸馏与摘要（触发机制 / 小模型结构化蒸馏 / 幂等 / 多实例 / 待拍板项）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
@@ -680,6 +688,10 @@ def main():
          "R1 M2 长期记忆技术方案",
          "MySQL 事实源 · ES 语义向量召回 · 写入补偿 · 查看界面 · 待拍板项",
          M2_MEMORY_PARTS),
+        ("R1-M3会话蒸馏方案.html",
+         "R1 M3 会话蒸馏与摘要技术方案",
+         "空闲超时触发 · 小模型结构化蒸馏 · PII 双保险 · 幂等 · 多实例单执行 · 待拍板项",
+         M3_DISTILLATION_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",
