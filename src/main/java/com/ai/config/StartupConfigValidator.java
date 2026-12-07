@@ -97,6 +97,12 @@ public class StartupConfigValidator implements InitializingBean {
         if (Boolean.TRUE.equals(properties.getWecom().getEnabled())) {
             requireText(properties.getWecom().getBotId(), "ai.cs.wecom.bot-id", missing);
             requireText(properties.getWecom().getSecret(), "ai.cs.wecom.secret", missing);
+            // 租户 ID（tasks 7.4）：渠道消息全部归属该租户；缺失无法定位身份归属，拒绝启动。
+            // 只查非 null 不查存在性——Long 型由绑定器负责解析，0/负数视为非法值同样拒绝
+            Long wecomTenantId = properties.getWecom().getTenantId();
+            if (wecomTenantId == null || wecomTenantId <= 0) {
+                missing.add("ai.cs.wecom.tenant-id（缺失或非法，须为正整数）");
+            }
         }
 
         // ---- 基础设施：数据源 / Redis / Kafka ----

@@ -55,7 +55,9 @@ class ArchConventionsTest {
     @Test
     void onlyServicesMayDependOnRepositories() {
         // service 层是唯一允许依赖 repository 的业务层（repository 互查与框架内部除外）
-        ArchRule rule = noClasses().that().resideOutsideOfPackages(SERVICE, REPOSITORY, "com.ai.agent..")
+        // 渠道服务（com.ai.channel..）与 agent 运行时同属「编排业务的服务层」：
+        // 渠道入站必须做身份映射/去重/落库，依赖 repository 是其职责本体而非越界
+        ArchRule rule = noClasses().that().resideOutsideOfPackages(SERVICE, REPOSITORY, "com.ai.agent..", "com.ai.channel..")
                 .and().resideOutsideOfPackages("com.ai.config..")
                 .should().dependOnClassesThat().resideInAPackage(REPOSITORY);
         rule.check(productionClasses());
