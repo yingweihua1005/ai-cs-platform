@@ -90,7 +90,7 @@
 |---|---|---|
 | session 表 | 有 `status (ACTIVE/CLOSED)` + `closed_at` + `updated_at`，索引 `idx_session_tenant_user(tenant_id,user_id,status)` | `V1__init.sql:65-76` |
 | **会话关闭入口** | **不存在**。全量 grep 无任何代码把 session 置 `CLOSED`；前端「新会话」按钮只是前端清空 sessionId（index.html:342），无 `/api/session/*/close` 接口。**"关闭"这个动作目前没有任何落库语义** | 全量 grep `CLOSED` 仅命中实体注释 |
-| session 时间基准 | 每轮对话终态会 `session.updatedAt = now()` 并 save（`TurnServiceImpl:261-262`、`TurnChatServiceImpl:307-308`）→ **空闲超时有可靠基准** | 源码 |
+| **session 时间基准（D-M3-10 修正）** | `session.updated_at` **不随每轮更新**：全工程对 session 表仅 2 处 `save`，都在 `resolveSession()` 的 `sessionId==null` 新建分支；对已有会话只 `getById` 校验后 return，无任何 update。空闲基准改用**该会话最新 turn 的 `created_at`**（空会话用 `session.created_at` 兜底） | 全量 grep `sessionRepository` 写操作仅 `TurnServiceImpl:262` / `TurnChatServiceImpl:308` |
 | session_summary 表 | 现有列：`id / session_id(uk) / tenant_id / summary_json / created_at / updated_at`。**无 user_id、无状态字段、无重试计数字段、无错误字段** | `V1__init.sql:157-166` |
 | session_summary 实体 | `SessionSummary` 与表一一对应，字段同上；`SessionSummaryRepository`/`Mapper` 已存在但**无任何业务代码读写摘要** | 源码 |
 | 小模型旁路 | `ModelGateway.callSmall(List<ModelMessage>)` 已就绪，非流式、短超时、有限重试，返回 `ModelCallResult(text, usage, finishReason)`，失败如实抛 `ModelCallException`（不造假结果） | `ModelGateway.java:141-145` |
@@ -107,6 +107,7 @@
 2. `session_summary` 表缺蒸馏状态/重试/错误字段——要落"失败告警 + 重试语义"必须加列（Flyway V3，见 §9 D-M3-2）。
 3. 摘要产物目前**无消费方**——`summary_json` 没有任何读取代码。M3 只负责产出与幂等落库；"摘要用于下一会话开场注入"属 M4 验证或后续项，不在 M3 强行接线（见 §9 D-M3-6）。
 4. **写入靠模型主动 ⇒ 必然有遗漏 ⇒ 这是 M3 兜底的存在理由**（因果链必须写清，见 §2.4）：若未来把写入改成系统每轮自动做，兜底的必要性就要重新评估。
+5. **空闲超时基准不能用 `session.updated_at`**（D-M3-10，实现期核准发现）：该列只在新建时设置，之后不随对话更新。若照原假设用它判断 10 分钟空闲，一个"15 分钟前创建、刚刚还在对话"的会话会被误判为空闲并错误蒸馏。改用**该会话最新 turn 的 `created_at`**（空会话回退 `session.created_at`），语义正是"N 分钟无新轮次"。
 
 ## 4. 架构与数据流
 
@@ -115,7 +116,9 @@
 ```
 触发（二选一或并用，见 §9 D-M3-1）
   显式关闭 API  POST /api/session/{id}/close → session.status=CLOSED, closed_at=now
-  定时扫描     每 60s 扫 status=ACTIVE 且 updated_at < now-N 分钟 → 置 CLOSED
+  定时扫描     每 60s 扫 status=ACTIVE 且「最后活动时间」< now-N 分钟 → 置 CLOSED
+               最后活动时间 = MAX(turn.created_at of this session)，空会话回退 session.created_at
+               （D-M3-10：不用 session.updated_at，它不随每轮更新）
         │
         ▼
 蒸馏任务 SessionDistillationJob（@Scheduled，Redis SET NX PX 分布式锁，多 Pod 单执行）
@@ -140,6 +143,7 @@
 
 ### M3-a 触发机制与数据模型（Flyway V3）
 - **D-M3-1 触发**：以**定时扫描空闲超时为主路径**（默认 10 分钟无新轮次视为可关闭，覆盖"用户直接离开不点关闭"的真实场景），同时提供**显式关闭 API** `POST /api/session/{id}/close`（前端「新会话」按钮点击时调用，让关闭语义立即生效）。二者都只做"置 CLOSED + closed_at"，**不直接蒸馏**——蒸馏统一由异步任务消费，保证触发与计算解耦、多实例安全。
+- **D-M3-10 空闲基准**：扫描判定"空闲"用**该会话最新一轮 turn 的 `created_at`**（即最后活动时间），空会话回退 `session.created_at`；**不用 `session.updated_at`**（它只在建会话时写入，不随每轮更新，会误判活跃会话）。SQL 用 `LEFT JOIN (SELECT session_id, MAX(created_at) AS last_active FROM turn GROUP BY session_id)` 关联，`COALESCE(last_active, s.created_at) < now - idleTimeout`，索引 `idx_turn_session(tenant_id, session_id, created_at)` 可支撑聚合。
 - **Flyway V3** 给 `session_summary` 补列：
   - `user_id VARCHAR(128)` —— 摘要归属用户（与 session 一致，便于按租户+用户隔离查询）
   - `status VARCHAR(16) NOT NULL DEFAULT 'DISTILL_PENDING'` —— `DISTILL_PENDING / DISTILL_DONE / DISTILL_FAILED`
@@ -209,6 +213,7 @@
 | PII/订单号/金额排除 | 对话含手机号/订单号/金额 → 断言 summary 与记忆内容均不含；被拒条目计数+1 WARN | — |
 | 失败重试语义 | 篡改小模型端点使其报错 → retry_count 递增、1m/5m/15m 间隔、3 次后 `DISTILL_FAILED` + WARN；**恢复端点后下个窗口可续** | 双实例只有一个在跑 |
 | 空闲超时触发 | 配置 `idle-timeout-ms` 调小 → 对话后静置 → 断言 session 被置 CLOSED 并蒸馏 | 双实例仅一个执行 |
+| 活跃会话不误关（D-M3-10） | 建会话后等待超过 idle-timeout，再发一轮对话 → 断言该 session 仍 ACTIVE（用 turn.created_at 基准，不是 session.updated_at） | — |
 | 空会话蒸馏 | 新建会话不对话直接关闭 → 0 条记忆、summary 空串、`DISTILL_DONE` | — |
 | 主链不受影响 | 蒸馏失败期间正常对话 → turn SUCCEEDED（异步隔离） | — |
 | 蒸馏记忆可召回 | 蒸馏产出偏好 → 新会话语义提问 → 召回命中（复用 M2 召回链路） | 7070 蒸馏 → 7071 召回 |
@@ -226,6 +231,7 @@
 | D-M3-7 | 记忆写路径 | 复用 `LongTermMemoryService.save(source="DISTILL")`，不另起写入逻辑 | 单一写路径，PII/向量化/补偿全复用 M2 |
 | D-M3-8 | 失败告警通道 | 沿用 Micrometer 计数器 + WARN 结构化日志，暂不接独立告警后端 | 与 M1/M2 一致，R1 不扩 observability 基建 |
 | D-M3-9 | 蒸馏开关 | `ai.cs.distillation.enabled`，默认 true；关闭时任务跳过 | 便于灰度/故障隔离，与 memory.enabled 语义一致 |
+| D-M3-10 | 空闲超时基准（实现期核准修正，用户已确认） | 用**该会话最新 turn 的 `created_at`**（空会话回退 `session.created_at`），**不用 `session.updated_at`** | 原方案误判 `updated_at` 随每轮更新，实测只在建会话时写入；照原假设会把"刚对话过但创建较久"的活跃会话错误蒸馏。改用 turn 时间语义才是"N 分钟无新轮次" |
 
 ## 10. 改动清单（批准后才动）
 

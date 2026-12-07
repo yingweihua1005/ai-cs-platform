@@ -260,7 +260,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <tbody>
 <tr><td>session 表</td><td>有 <code>status (ACTIVE/CLOSED)</code> + <code>closed_at</code> + <code>updated_at</code>，索引 <code>idx_session_tenant_user(tenant_id,user_id,status)</code></td><td><code>V1__init.sql:65-76</code></td></tr>
 <tr><td><strong>会话关闭入口</strong></td><td><strong>不存在</strong>。全量 grep 无任何代码把 session 置 <code>CLOSED</code>；前端「新会话」按钮只是前端清空 sessionId（index.html:342），无 <code>/api/session/*/close</code> 接口。<strong>"关闭"这个动作目前没有任何落库语义</strong></td><td>全量 grep <code>CLOSED</code> 仅命中实体注释</td></tr>
-<tr><td>session 时间基准</td><td>每轮对话终态会 <code>session.updatedAt = now()</code> 并 save（<code>TurnServiceImpl:261-262</code>、<code>TurnChatServiceImpl:307-308</code>）→ <strong>空闲超时有可靠基准</strong></td><td>源码</td></tr>
+<tr><td><strong>session 时间基准（D-M3-10 修正）</strong></td><td><code>session.updated_at</code> <strong>不随每轮更新</strong>：全工程对 session 表仅 2 处 <code>save</code>，都在 <code>resolveSession()</code> 的 <code>sessionId==null</code> 新建分支；对已有会话只 <code>getById</code> 校验后 return，无任何 update。空闲基准改用<strong>该会话最新 turn 的 <code>created_at</code></strong>（空会话用 <code>session.created_at</code> 兜底）</td><td>全量 grep <code>sessionRepository</code> 写操作仅 <code>TurnServiceImpl:262</code> / <code>TurnChatServiceImpl:308</code></td></tr>
 <tr><td>session_summary 表</td><td>现有列：<code>id / session_id(uk) / tenant_id / summary_json / created_at / updated_at</code>。<strong>无 user_id、无状态字段、无重试计数字段、无错误字段</strong></td><td><code>V1__init.sql:157-166</code></td></tr>
 <tr><td>session_summary 实体</td><td><code>SessionSummary</code> 与表一一对应，字段同上；<code>SessionSummaryRepository</code>/<code>Mapper</code> 已存在但<strong>无任何业务代码读写摘要</strong></td><td>源码</td></tr>
 <tr><td>小模型旁路</td><td><code>ModelGateway.callSmall(List&lt;ModelMessage&gt;)</code> 已就绪，非流式、短超时、有限重试，返回 <code>ModelCallResult(text, usage, finishReason)</code>，失败如实抛 <code>ModelCallException</code>（不造假结果）</td><td><code>ModelGateway.java:141-145</code></td></tr>
@@ -274,12 +274,14 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <p><strong>必须如实交代的事实</strong>：</p>
-<ol><li><strong>会话关闭入口不存在</strong>——这是 M3 的前置缺口。上游 §3.3 写的是"会话空闲超时后异步蒸馏"，但当前工程既没有显式关闭 API，也没有自动关闭逻辑，session 会永远停在 <code>ACTIVE</code>。M3 必须先补一个触发机制（见 §9 D-M3-1），否则蒸馏无从触发。</li><li><code>session_summary</code> 表缺蒸馏状态/重试/错误字段——要落"失败告警 + 重试语义"必须加列（Flyway V3，见 §9 D-M3-2）。</li><li>摘要产物目前<strong>无消费方</strong>——<code>summary_json</code> 没有任何读取代码。M3 只负责产出与幂等落库；"摘要用于下一会话开场注入"属 M4 验证或后续项，不在 M3 强行接线（见 §9 D-M3-6）。</li><li><strong>写入靠模型主动 ⇒ 必然有遗漏 ⇒ 这是 M3 兜底的存在理由</strong>（因果链必须写清，见 §2.4）：若未来把写入改成系统每轮自动做，兜底的必要性就要重新评估。</li></ol>
+<ol><li><strong>会话关闭入口不存在</strong>——这是 M3 的前置缺口。上游 §3.3 写的是"会话空闲超时后异步蒸馏"，但当前工程既没有显式关闭 API，也没有自动关闭逻辑，session 会永远停在 <code>ACTIVE</code>。M3 必须先补一个触发机制（见 §9 D-M3-1），否则蒸馏无从触发。</li><li><code>session_summary</code> 表缺蒸馏状态/重试/错误字段——要落"失败告警 + 重试语义"必须加列（Flyway V3，见 §9 D-M3-2）。</li><li>摘要产物目前<strong>无消费方</strong>——<code>summary_json</code> 没有任何读取代码。M3 只负责产出与幂等落库；"摘要用于下一会话开场注入"属 M4 验证或后续项，不在 M3 强行接线（见 §9 D-M3-6）。</li><li><strong>写入靠模型主动 ⇒ 必然有遗漏 ⇒ 这是 M3 兜底的存在理由</strong>（因果链必须写清，见 §2.4）：若未来把写入改成系统每轮自动做，兜底的必要性就要重新评估。</li><li><strong>空闲超时基准不能用 <code>session.updated_at</code></strong>（D-M3-10，实现期核准发现）：该列只在新建时设置，之后不随对话更新。若照原假设用它判断 10 分钟空闲，一个"15 分钟前创建、刚刚还在对话"的会话会被误判为空闲并错误蒸馏。改用<strong>该会话最新 turn 的 <code>created_at</code></strong>（空会话回退 <code>session.created_at</code>），语义正是"N 分钟无新轮次"。</li></ol>
 <h2 id="p1-a10">4. 架构与数据流</h2>
 <p>三层存储职责完全沿用 M2，<strong>不引入新基建</strong>（§3.4：不扩 Kafka topic、不扩 Redis 结构）。M3 只新增"蒸馏生产者"和"摘要事实源状态"。</p>
 <pre><code>触发（二选一或并用，见 §9 D-M3-1）
   显式关闭 API  POST /api/session/{id}/close → session.status=CLOSED, closed_at=now
-  定时扫描     每 60s 扫 status=ACTIVE 且 updated_at &lt; now-N 分钟 → 置 CLOSED
+  定时扫描     每 60s 扫 status=ACTIVE 且「最后活动时间」&lt; now-N 分钟 → 置 CLOSED
+               最后活动时间 = MAX(turn.created_at of this session)，空会话回退 session.created_at
+               （D-M3-10：不用 session.updated_at，它不随每轮更新）
         │
         ▼
 蒸馏任务 SessionDistillationJob（@Scheduled，Redis SET NX PX 分布式锁，多 Pod 单执行）
@@ -300,7 +302,7 @@ li.gwt-a .kw { color: #6b21a8; }
    失败：retry_count+1，间隔递增重试（1m/5m/15m）；3 次超限 status=DISTILL_FAILED + WARN 告警</code></pre>
 <h2 id="p1-a11">5. 实施子项（M3-a ~ M3-e）</h2>
 <h3 id="p1-a12">M3-a 触发机制与数据模型（Flyway V3）</h3>
-<ul><li><strong>D-M3-1 触发</strong>：以<strong>定时扫描空闲超时为主路径</strong>（默认 10 分钟无新轮次视为可关闭，覆盖"用户直接离开不点关闭"的真实场景），同时提供<strong>显式关闭 API</strong> <code>POST /api/session/{id}/close</code>（前端「新会话」按钮点击时调用，让关闭语义立即生效）。二者都只做"置 CLOSED + closed_at"，<strong>不直接蒸馏</strong>——蒸馏统一由异步任务消费，保证触发与计算解耦、多实例安全。</li><li><strong>Flyway V3</strong> 给 <code>session_summary</code> 补列：</li><ul><li><code>user_id VARCHAR(128)</code> —— 摘要归属用户（与 session 一致，便于按租户+用户隔离查询）</li><li><code>status VARCHAR(16) NOT NULL DEFAULT 'DISTILL_PENDING'</code> —— <code>DISTILL_PENDING / DISTILL_DONE / DISTILL_FAILED</code></li><li><code>retry_count INT NOT NULL DEFAULT 0</code> —— 已重试次数</li><li><code>last_error VARCHAR(512) NULL</code> —— 最近一次失败原因（脱敏，不存原始 PII）</li><li>索引 <code>idx_ss_status (status, id)</code> —— 供失败重试扫描走索引</li><li><code>uk(session_id)</code> 保留不动（幂等基石）</li></ul><li>新增/补齐对应实体字段与 <code>SessionRepository</code> 的"查可蒸馏候选"方法（Wrapper 封装在 repository，service 不直接拼 SQL）。</li></ul>
+<ul><li><strong>D-M3-1 触发</strong>：以<strong>定时扫描空闲超时为主路径</strong>（默认 10 分钟无新轮次视为可关闭，覆盖"用户直接离开不点关闭"的真实场景），同时提供<strong>显式关闭 API</strong> <code>POST /api/session/{id}/close</code>（前端「新会话」按钮点击时调用，让关闭语义立即生效）。二者都只做"置 CLOSED + closed_at"，<strong>不直接蒸馏</strong>——蒸馏统一由异步任务消费，保证触发与计算解耦、多实例安全。</li><li><strong>D-M3-10 空闲基准</strong>：扫描判定"空闲"用<strong>该会话最新一轮 turn 的 <code>created_at</code></strong>（即最后活动时间），空会话回退 <code>session.created_at</code>；<strong>不用 <code>session.updated_at</code></strong>（它只在建会话时写入，不随每轮更新，会误判活跃会话）。SQL 用 <code>LEFT JOIN (SELECT session_id, MAX(created_at) AS last_active FROM turn GROUP BY session_id)</code> 关联，<code>COALESCE(last_active, s.created_at) &lt; now - idleTimeout</code>，索引 <code>idx_turn_session(tenant_id, session_id, created_at)</code> 可支撑聚合。</li><li><strong>Flyway V3</strong> 给 <code>session_summary</code> 补列：</li><ul><li><code>user_id VARCHAR(128)</code> —— 摘要归属用户（与 session 一致，便于按租户+用户隔离查询）</li><li><code>status VARCHAR(16) NOT NULL DEFAULT 'DISTILL_PENDING'</code> —— <code>DISTILL_PENDING / DISTILL_DONE / DISTILL_FAILED</code></li><li><code>retry_count INT NOT NULL DEFAULT 0</code> —— 已重试次数</li><li><code>last_error VARCHAR(512) NULL</code> —— 最近一次失败原因（脱敏，不存原始 PII）</li><li>索引 <code>idx_ss_status (status, id)</code> —— 供失败重试扫描走索引</li><li><code>uk(session_id)</code> 保留不动（幂等基石）</li></ul><li>新增/补齐对应实体字段与 <code>SessionRepository</code> 的"查可蒸馏候选"方法（Wrapper 封装在 repository，service 不直接拼 SQL）。</li></ul>
 <h3 id="p1-a13">M3-b 蒸馏服务（真实小模型 + 结构化输出）</h3>
 <ul><li><code>SessionDistillationService.distill(long sessionId, ...)</code>：</li><ol><li>身份从 session 行取（tenant/user），<strong>不信任外部传参</strong>；跨线程显式快照 <code>TenantContext</code>（沿用 M2 教训）。</li><li>取该会话 SUCCEEDED turn 的问答对，按 id 升序；超限按 token 预算截最近 N 轮（预算走配置 <code>ai.cs.distillation.max-input-tokens</code>）。</li><li>组装结构化 prompt：要求小模型严格返回 JSON <code>{"summary":"...","memories":[{"content":"...","kind":"PREFERENCE|FACT|..."}]}</code>，<code>memories</code> 长度 0~3；prompt 明确禁止写入订单号/单笔金额/PII。</li><li>调 <code>ModelGateway.callSmall</code>（真实模型，禁止本地模拟/固定返回）；解析 JSON，用 Jackson 绑定 DTO；字段缺失、<code>memories&gt;3</code>、空 summary → 判失败。</li><li><strong>PII 双保险</strong>：对 summary 全文与每条 memory.content 跑与 M2 同一套正则（手机号/身份证/订单号/金额）；memory 命中即丢弃该条并 WARN，summary 命中则本轮判失败重试。prompt 只是约束，代码正则才是合规防线（§3.3）。</li></ol><li>蒸馏产物<strong>不复制压缩守卫逻辑</strong>——压缩守卫是短期上下文的，蒸馏是长期记忆写入，两者独立（见 §2.2 / §2.3 的归属澄清）。</li></ul>
 <h3 id="p1-a14">M3-c 幂等落库与状态推进</h3>
@@ -336,6 +338,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>PII/订单号/金额排除</td><td>对话含手机号/订单号/金额 → 断言 summary 与记忆内容均不含；被拒条目计数+1 WARN</td><td>—</td></tr>
 <tr><td>失败重试语义</td><td>篡改小模型端点使其报错 → retry_count 递增、1m/5m/15m 间隔、3 次后 <code>DISTILL_FAILED</code> + WARN；<strong>恢复端点后下个窗口可续</strong></td><td>双实例只有一个在跑</td></tr>
 <tr><td>空闲超时触发</td><td>配置 <code>idle-timeout-ms</code> 调小 → 对话后静置 → 断言 session 被置 CLOSED 并蒸馏</td><td>双实例仅一个执行</td></tr>
+<tr><td>活跃会话不误关（D-M3-10）</td><td>建会话后等待超过 idle-timeout，再发一轮对话 → 断言该 session 仍 ACTIVE（用 turn.created_at 基准，不是 session.updated_at）</td><td>—</td></tr>
 <tr><td>空会话蒸馏</td><td>新建会话不对话直接关闭 → 0 条记忆、summary 空串、<code>DISTILL_DONE</code></td><td>—</td></tr>
 <tr><td>主链不受影响</td><td>蒸馏失败期间正常对话 → turn SUCCEEDED（异步隔离）</td><td>—</td></tr>
 <tr><td>蒸馏记忆可召回</td><td>蒸馏产出偏好 → 新会话语义提问 → 召回命中（复用 M2 召回链路）</td><td>7070 蒸馏 → 7071 召回</td></tr>
@@ -356,6 +359,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>D-M3-7</td><td>记忆写路径</td><td>复用 <code>LongTermMemoryService.save(source="DISTILL")</code>，不另起写入逻辑</td><td>单一写路径，PII/向量化/补偿全复用 M2</td></tr>
 <tr><td>D-M3-8</td><td>失败告警通道</td><td>沿用 Micrometer 计数器 + WARN 结构化日志，暂不接独立告警后端</td><td>与 M1/M2 一致，R1 不扩 observability 基建</td></tr>
 <tr><td>D-M3-9</td><td>蒸馏开关</td><td><code>ai.cs.distillation.enabled</code>，默认 true；关闭时任务跳过</td><td>便于灰度/故障隔离，与 memory.enabled 语义一致</td></tr>
+<tr><td>D-M3-10</td><td>空闲超时基准（实现期核准修正，用户已确认）</td><td>用<strong>该会话最新 turn 的 <code>created_at</code></strong>（空会话回退 <code>session.created_at</code>），<strong>不用 <code>session.updated_at</code></strong></td><td>原方案误判 <code>updated_at</code> 随每轮更新，实测只在建会话时写入；照原假设会把"刚对话过但创建较久"的活跃会话错误蒸馏。改用 turn 时间语义才是"N 分钟无新轮次"</td></tr>
 </tbody>
 </table>
 <h2 id="p1-a21">10. 改动清单（批准后才动）</h2>
@@ -363,7 +367,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-07 09:48:45 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-07 09:56:56 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
