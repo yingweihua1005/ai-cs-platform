@@ -56,6 +56,11 @@ public final class RedisKeys {
         return PREFIX + "memory:recalled:" + userKey + ":" + sessionId;
     }
 
+    /** 企微长连接选主租约键：后接 botId，SET NX PX 获取，看门狗续期，释放/过期自愈。 */
+    public static String channelConnLease(String botId) {
+        return CHANNEL_CONN_LEASE + botId;
+    }
+
     private RedisKeys() {
         // 工具类禁止实例化
     }
