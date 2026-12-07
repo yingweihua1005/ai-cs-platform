@@ -38,18 +38,26 @@ public class MemoryTools {
     private final AiCsProperties properties;
 
     /**
-     * 保存一条长期记忆：用户的稳定偏好、约束、画像事实。
+     * 保存一条长期记忆：从对话中提炼出的、可跨会话复用的稳定偏好、约束或画像事实。
      *
-     * <p>不要保存订单号、单笔金额、手机号等临时或敏感信息——系统会自动拒绝这类内容。
-     * 只在用户明确表达"记住/以后都这样"等稳定意图时调用。
+     * <p><b>触发语义</b>：由模型自主判断，<b>无需用户明确说「记住」</b>——真实客服交互中用户
+     * 几乎不会下这类指令，稳定事实通常藏在自我介绍、习惯描述、反复出现的规格偏好里。
+     * 口径与 M3 会话蒸馏的提炼 prompt 保持一致（见 SessionDistillationService）。
+     *
+     * <p><b>不写边界</b>：一次性问答、寒暄、带时间限定的临时安排（今天/这周/本次）、
+     * 订单号/单笔金额/手机号等临时或敏感信息。其中 PII 由 LongTermMemoryService 正则硬拒写，
+     * 其余为提示词软约束（见 SYSTEM_PROMPT）；临时信息目前无代码侧硬防线，属已知边界。
      */
     @Tool(name = "memory_save", description =
-            "保存用户的长期记忆（稳定偏好、约束、画像）。当用户明确表示希望以后都记住某件事时调用。"
-                    + "禁止保存订单号、金额、手机号等临时或敏感信息（会被拒绝）。返回保存结果。")
-    public String save(@ToolParam(name = "content", description = "要记住的稳定事实，一句话，不含 PII")
+            "保存用户的长期记忆（稳定偏好、约束、画像）。从对话中识别出可跨会话复用的稳定信息时主动调用，"
+                    + "无需用户明确说「记住」。一次性问答、寒暄、带时间限定的临时任务（今天/这周/本次）、"
+                    + "订单号/金额/手机号等临时或敏感信息不要写入（PII 会被代码拒绝）。返回保存结果。")
+    public String save(@ToolParam(name = "content", description = "提炼出的稳定事实，一句话，不含 PII 与临时信息")
                        String content,
                        RuntimeContext ctx) {
+        // 身份一律取自 RuntimeContext（平台注入）：工具签名不暴露 tenant/user 参数，模型无法伪造
         ToolIdentity identity = ToolIdentity.from(ctx);
+        // source=MANUAL 标识「对话中模型实时写入」，与 M3 蒸馏的 DISTILL 共用同一条写路径
         WriteResult result = memoryService.save(
                 identity.tenantId(), identity.userId(), content, "MANUAL", identity.sessionIdAsLong());
         return switch (result) {

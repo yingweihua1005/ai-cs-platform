@@ -103,9 +103,21 @@ public class HarnessAgentRuntime {
     /** Redis 分布式存储：多个 Pod 共享会话状态。 */
     private redis.clients.jedis.JedisPooled jedis;
 
-    /** 系统提示词：R1 最小版；后续输入守卫 / 上下文记忆组在此扩展。 */
+    /**
+     * 系统提示词：客服基础人设 + 长期记忆工具使用约定（M2-c 落地）。
+     *
+     * <p>记忆约定单独成段，是因为真实客服交互中用户几乎不会说「你要记住」；稳定事实要靠
+     * Agent 从对话里自主提炼。此处与 MemoryTools 的 @Tool description、M3 蒸馏 prompt
+     * 三者口径一致，避免模型收到互相矛盾的指令。
+     */
     private static final String SYSTEM_PROMPT = "你是一个专业的智能客服助手。"
-            + "回答要准确、简洁、礼貌。不知道的信息不要编造，如实说明。";
+            + "回答要准确、简洁、礼貌。不知道的信息不要编造，如实说明。"
+            + "\n\n【长期记忆使用约定】"
+            + "当对话中出现可跨会话复用的稳定偏好、约束或画像事实（如称呼、职业、长期习惯、常用规格）时，"
+            + "主动调用 memory_save 把它提炼成一句话保存，无需用户明确说「记住」。"
+            + "一次性问答、寒暄、带时间限定的临时安排（今天/这周/本次）、订单号/金额/手机号等"
+            + "临时或敏感信息不要保存。需要回忆用户过去的稳定偏好且自动注入的记忆不够时，"
+            + "可调用 memory_search 补查。";
 
     /**
      * 装配 HarnessAgent：OpenAIChatModel（主）+ fallbackModel（小）+ RedisDistributedStore。
@@ -173,6 +185,7 @@ public class HarnessAgentRuntime {
         // M2 长期记忆：平台自研工具注册进 Toolkit；禁 SDK 文件式记忆（D2 方案 C 替换）。
         // filesystem 仍保留：它承载 AGENTS.md / skills / 压缩归档，与长期记忆是两条通道。
         Toolkit toolkit = new Toolkit();
+        // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
         toolkit.registerTool(memoryTools);
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
                 embeddingClient, esLtmStore, longTermMemoryService, properties,
@@ -192,7 +205,7 @@ public class HarnessAgentRuntime {
                 .disableMemoryTools()//禁 SDK 文件式记忆工具（D2）：长期记忆唯一走平台表
                 .disableMemoryHooks()//禁 MEMORY.md 自动注入
                 .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
-                .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交
+                .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
                 .middleware(memoryRecall)//长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
                 .maxIters(10)
                 .build();
