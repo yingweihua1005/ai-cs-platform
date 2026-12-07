@@ -8,16 +8,26 @@
 
 ## 1. 配置与数据层
 
-- [ ] 1.1 `AiCsProperties` 新增 `Agent` 嵌套配置段（multi-agent 开关、混合开关、max-subtasks、
+- [x] 1.1 `AiCsProperties` 新增 `Agent` 嵌套配置段（multi-agent 开关、混合开关、max-subtasks、
       subtask-timeout、intent 超时与槽位配置、domains 路由映射）；
       `Mcp` 段升级为 `clients[]` 多 server 列表（id + base-url + timeout + caller-secret），
       兼容读取既有单数配置。
       判据：`application.yml` 全量可覆盖；默认值与 design §11 一致；enabled 默认 false；
       domains 配置项中无任何具体工具名（白名单=server 级）。
-- [ ] 1.2 V5 Flyway 迁移：turn 表扩 `intent`（逗号分隔多标签）、`routed_agent`、`slot_order_no`。
+      验证（commit 9817823，E2E 反复证实）：application.yml L343~ 全量环境变量可覆盖
+      （AICS_MULTI_AGENT_ENABLED/AICS_MIXED_INTENT_ENABLED 实测切换）；domains 配置仅
+      tags+mcp-clients+exclude-tools 零工具名；effectiveClients() 兼容单数形态（7070
+      单 server 实测）。
+- [x] 1.2 V5 Flyway 迁移：turn 表扩 `intent`（逗号分隔多标签）、`routed_agent`、`slot_order_no`。
       判据：`flyway info` V5 applied；三列存在且可空；既有行不回填。
-- [ ] 1.3 关键词规则集配置化：意图标签关键词有序表进 yml（对齐守卫规则集形态）。
+      验证：flyway_schema_history version=5 success=1；三列 varchar(128/32/64) 均可空；
+      E2E turn 215~283 intent/routed_agent/slot_order_no 持续落库可查（关开关轮为 NULL
+      不回填，如 turn 272~282）。
+- [x] 1.3 关键词规则集配置化：意图标签关键词有序表进 yml（对齐守卫规则集形态）。
       判据：改关键词不改代码可生效；代码中无硬编码关键词清单。
+      验证：application.yml intent.rules 4 组标签关键词有序表（ORDER/TICKET/GEO/WEATHER，
+      运营资产）；IntentRouter 构造期从配置预编译，主代码零硬编码关键词（「到哪了」等
+      词全部在 yml——turn 264/265 行为由配置驱动）。
 
 ## 2. 意图路由（intent-routing）
 
