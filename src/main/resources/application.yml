@@ -318,6 +318,9 @@ ai:
       max-content-bytes: 20480
       # 官方硬时限 10 分钟；留出余量在安全阈值处主动收口
       stream-deadline-ms: 540000
+      # 本 Bot 绑定的租户 ID（tasks 7.4）：企微渠道收到的消息全部归属该租户。
+      # 启用渠道时必填（fail-fast），1 = 演示租户（与 demo 账号同租户）
+      tenant-id: ${AICS_WECOM_TENANT_ID:}
 
     capacity:
       # 轮次执行池：全部有界 + 明确拒绝策略（tasks 0.7 / 9.4）。

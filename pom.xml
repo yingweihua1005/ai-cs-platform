@@ -150,6 +150,15 @@
             <artifactId>spring-kafka</artifactId>
         </dependency>
 
+        <!-- 企微智能机器人长连接 WebSocket 客户端（tasks 7.2）。
+             官方无 Java SDK（只有 Node.js/Python），按协议自行实现，
+             Java-WebSocket 是最小依赖（单 jar、无 Netty 级传递依赖）。 -->
+        <dependency>
+            <groupId>org.java-websocket</groupId>
+            <artifactId>Java-WebSocket</artifactId>
+            <version>1.5.7</version>
+        </dependency>
+
         <!-- 熔断 / 重试 / 限流：采用业界成熟库而不是手写。
              理由（CONSTITUTION §1.0）：场景只是载体，技术选型以工业级主流方案为准；
              手写重试容易漏掉「重试风暴」「熔断半开」「重试放大下游压力」等问题。 -->

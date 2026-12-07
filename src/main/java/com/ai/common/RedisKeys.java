@@ -56,6 +56,19 @@ public final class RedisKeys {
         return PREFIX + "memory:recalled:" + userKey + ":" + sessionId;
     }
 
+    /** 企微长连接选主租约键：后接 botId，SET NX PX 获取，看门狗续期，释放/过期自愈。 */
+    public static String channelConnLease(String botId) {
+        return CHANNEL_CONN_LEASE + botId;
+    }
+
+    /**
+     * turnId → 渠道上下文映射键：后接 turnId，值为 JSON（reqId/chatId/chatType/
+     * userId/sessionId），TTL 24h 覆盖回复窗口。tasks 7.7：映射存 Redis 不存 JVM 内存。
+     */
+    public static String turnChannelMap(long turnId) {
+        return TURN_CHANNEL_MAP + turnId;
+    }
+
     private RedisKeys() {
         // 工具类禁止实例化
     }
