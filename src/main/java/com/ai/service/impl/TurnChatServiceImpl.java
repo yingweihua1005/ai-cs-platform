@@ -83,6 +83,10 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final GuardWordLibraryService guardWordLibraryService;
     /** 意图编排服务（R3）：守卫后、Runtime 前的意图路由层入口。 */
     private final IntentOrchestrationService intentOrchestrationService;
+    /** 混合意图编排器（R3 tasks 5.x）：多标签轮并行分支执行与汇总。 */
+    private final com.ai.agent.MixedIntentOrchestrator mixedOrchestrator;
+    /** 领域 Agent 注册表（R3 tasks 5.x）：混合分支按标签路由领域 Agent。 */
+    private final com.ai.agent.DomainAgentRegistry domainAgentRegistry;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
     @Qualifier("turnExecutor")
@@ -308,6 +312,15 @@ public class TurnChatServiceImpl implements TurnChatService {
                 intentTurn.setSlotOrderNo(intentResult.orderNo());
                 intentTurn.setUpdatedAt(LocalDateTime.now());
                 turnRepository.updateById(intentTurn);
+
+                // ── 混合并行编排（R3 tasks 5.x）：混合开关开启时并行分支执行，
+                //    关闭时落到下方主 Agent 串行（R1 行为回退）
+                if (intentResult.isMixed() && Boolean.TRUE.equals(
+                        properties.getAgent().getMultiAgent().getMixedIntentEnabled())) {
+                    executeMixedSse(turnId, tenantId, sessionId, identity, modelInput,
+                            intentResult, traceId, emitter, seq, clientGone);
+                    return;
+                }
             }
 
             messages.add(ModelMessage.user(modelInput));
@@ -370,6 +383,123 @@ public class TurnChatServiceImpl implements TurnChatService {
             TraceContext.clear();
             TenantContext.clear();
         }
+    }
+
+    /**
+     * 混合并行编排执行（合并式，R3 tasks 5.1~5.5）：与分离式 executeMixedTurn 同语义，
+     * 差异只在输出通道——子任务期间无 delta 直推，汇总完成后统一 final 直写 SSE 连接。
+     *
+     * <p>混合轮无 turn_event 落库（合并式链路本就不写事件表，spec 判据「turn_event 表
+     * 两事件」按分离式链路验收；诊断树 SUBTASK 层级两链路一致落）。
+     *
+     * @param turnId       轮次 ID
+     * @param tenantId     租户 ID
+     * @param sessionId    会话 ID
+     * @param identity     身份快照（分支线程恢复用）
+     * @param modelInput   守卫后的用户消息
+     * @param intentResult 意图结果（多标签）
+     * @param traceId      提交时快照的 traceId
+     * @param emitter      SSE 连接句柄
+     * @param seq          连接内 delta 序号（final 事件复用）
+     * @param clientGone   客户端断开标记
+     */
+    private void executeMixedSse(long turnId, Long tenantId, long sessionId,
+                                TenantContext.Identity identity, String modelInput,
+                                IntentResult intentResult, String traceId,
+                                SseEmitter emitter, AtomicLong seq, AtomicBoolean clientGone) {
+        // 分支工具节点容器（tag → 工具节点，join 后统一落 SUBTASK 诊断）
+        java.util.Map<String, List<java.util.Map<String, Object>>> branchTools =
+                new java.util.concurrent.ConcurrentHashMap<>();
+
+        com.ai.agent.MixedIntentOrchestrator.SubtaskExecutor executor = tag -> {
+            // 分支线程身份与 trace 恢复（虚拟线程不复用请求上下文）
+            TraceContext.setTraceId(traceId);
+            TenantContext.set(identity.getTenantId(), identity.getUserId());
+            try {
+                // focusHint：告知分支只负责一项（对齐旧平台与分离式）
+                String payload = "【系统提示：本轮识别到多个诉求，你只负责「"
+                        + com.ai.agent.MixedIntentOrchestrator.labelFor(tag) + "」这一项；其他事项由别的专员并行处理，"
+                        + "不要重复回答或编造其他领域的数据。若原句没有与你负责领域相关的可答信息，"
+                        + "只回答「该项暂未查到结果」即可】\n" + modelInput;
+                List<ModelMessage> msgs = new ArrayList<>();
+                msgs.add(ModelMessage.user(payload));
+                String branchSessionKey = sessionId + ":mix:" + tag;
+                List<java.util.Map<String, Object>> sinkTarget = new java.util.ArrayList<>();
+                ModelCallResult r;
+                if ("GENERAL".equals(tag)) {
+                    r = agentRuntime.streamPrimary(tenantId, identity.getUserId(), branchSessionKey,
+                            turnId, msgs, piece -> { }, sinkTarget::addAll);
+                } else {
+                    io.agentscope.harness.agent.HarnessAgent domain = domainAgentRegistry.byTag(tag);
+                    if (domain == null) {
+                        throw new IllegalStateException("标签 " + tag + " 无领域 Agent 映射");
+                    }
+                    r = agentRuntime.streamDomain(domain, tenantId, identity.getUserId(), branchSessionKey,
+                            turnId, msgs, piece -> { }, sinkTarget::addAll);
+                }
+                if (!sinkTarget.isEmpty()) {
+                    branchTools.computeIfAbsent(tag, k -> new ArrayList<>()).addAll(sinkTarget);
+                }
+                return r.getText();
+            } finally {
+                TraceContext.clear();
+                TenantContext.clear();
+            }
+        };
+
+        // 观察者：合并式无 turn_event 基础设施，事件只记日志（与链路「不写事件表」定位一致）
+        com.ai.agent.MixedIntentOrchestrator.SubtaskObserver observer =
+                new com.ai.agent.MixedIntentOrchestrator.SubtaskObserver() {
+                    @Override
+                    public void onStart(String tag) {
+                        // 分支启动日志即观测（不落 turn_event——本链路无事件基础设施）
+                        log.info("混合轮分支启动（合并式）：turnId={} tag={}", turnId, tag);
+                    }
+
+                    @Override
+                    public void onFinish(com.ai.agent.MixedIntentOrchestrator.SubtaskOutcome outcome) {
+                        log.info("混合轮分支完成（合并式）：turnId={} tag={} status={} elapsedMs={}",
+                                turnId, outcome.tag(),
+                                com.ai.agent.MixedIntentOrchestrator.statusOf(outcome), outcome.elapsedMs());
+                    }
+                };
+
+        // 并行执行（编排器含超时/降级/截断/指标，永不抛异常）
+        com.ai.agent.MixedIntentOrchestrator.MergeResult merged =
+                mixedOrchestrator.orchestrate(intentResult, modelInput, executor, observer);
+
+        // join 汇合后串行落 SUBTASK 诊断层级（两链路诊断行为一致）
+        List<com.ai.agent.MixedIntentOrchestrator.BranchRecord> records = new ArrayList<>();
+        for (com.ai.agent.MixedIntentOrchestrator.SubtaskOutcome o : merged.outcomes()) {
+            records.add(new com.ai.agent.MixedIntentOrchestrator.BranchRecord(
+                    o.tag(), com.ai.agent.MixedIntentOrchestrator.statusOf(o), o.elapsedMs(),
+                    o.answer(), o.failure(), branchTools.get(o.tag())));
+        }
+        diagnosticRecorder.recordSubtasks(turnId, tenantId, sessionId,
+                identity.getUserId(), records);
+
+        // 汇总文本输出守卫一次 + 终态收口
+        GuardDecision outputDecision = inputGuardService.decideOutput(merged.answer());
+        String finalAnswer = outputDecision.getAction() == GuardAction.BLOCK
+                ? properties.getGuard().getBlockText() : PiiPatterns.mask(merged.answer());
+        diagnosticRecorder.recordOutputNode(turnId, tenantId, sessionId,
+                identity.getUserId(), outputDecision, merged.answer());
+        guardWordLibraryService.recordHits(turnId, "OUTPUT", outputDecision.getHits());
+
+        Turn done = turnRepository.getById(turnId);
+        done.setStatus(ST_SUCCEEDED);
+        done.setAnswer(finalAnswer);
+        done.setFinishedAt(LocalDateTime.now());
+        done.setUpdatedAt(LocalDateTime.now());
+        turnRepository.updateById(done);
+
+        // 子任务期间无 delta，汇总完成统一 final（合并式直写 SSE）
+        sendDelta(emitter, turnId, seq, finalAnswer, clientGone);
+        sendTerminal(emitter, turnId, ST_SUCCEEDED,
+                merged.allFailed() ? "MIXED_ALL_DEGRADED" : "MIXED_MERGED", clientGone);
+        emitter.complete();
+        log.info("混合轮终态（合并式）：turnId={} 分支 {}/{} 成功", turnId, merged.succeeded(),
+                merged.succeeded() + merged.failed());
     }
 
     /** 写一条 delta：客户端已断开则跳过（执行与落库继续）。 */

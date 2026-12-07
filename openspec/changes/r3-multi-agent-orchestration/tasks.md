@@ -106,22 +106,48 @@
 
 ## 5. 混合并行编排
 
-- [ ] 5.1 `MixedIntentOrchestrator`：虚拟线程并行 + 分支上限 3 截断（AT：领域加通用知识
+- [x] 5.1 `MixedIntentOrchestrator`：虚拟线程并行 + 分支上限 3 截断（AT：领域加通用知识
       并行执行 / 分支数超上限截断 / 单标签不进编排器）。
       判据：混合轮诊断树两个 SUBTASK 并行（started 时间重叠）；4 标签构造轮只见 3 分支+截断记录。
-- [ ] 5.2 分支独立超时 15s + 分支失败降级不拖累（AT：分支超时降级 / 单分支失败降级不拖累其他分支）。
+      验证（E2E turn 226/228 + 单测）：turn 226「查下订单顺便问下退货政策」事件表 subtask_started
+      ORDER/TICKET 双分支连续落库（并行执行）；turn 228 四标签（ORDER,TICKET,GEO,WEATHER）只执行
+      前 3 分支（诊断树 subtasks=[ORDER,TICKET,GEO]，MySQL JSON_LENGTH=3），汇总尾部含「本轮先处理了
+      上述几项」截断提示；单测 truncatesBeyondMaxSubtasks 断言 4→3 截断+truncated 标记。单标签轮不进
+      编排器（executeTurn 仅 isMixed 时进 executeMixedTurn）。
+- [x] 5.2 分支独立超时 15s + 分支失败降级不拖累（AT：分支超时降级 / 单分支失败降级不拖累其他分支）。
       判据：超时分支话术参与汇总、其他分支正常；指标 aics_orchestration_branch_total{status}
       计数正确。
-- [ ] 5.3 槽位门按分支拦截（AT：混合轮缺号只拦订单分支）。
+      验证（单测 8/8 + E2E 指标）：slowBranchTimesOutOthersSucceed（慢分支 orTimeout 1s 降级，快分支
+      success 不受影响，failure=timeout_* 前缀）；errorBranchDegradesOthersSucceed（异常分支
+      IllegalStateException 降级不拖累）；E2E turn 230 后 /actuator/prometheus（带认证）实测
+      aics_orchestration_branch_total{status="gated",tag="ORDER"} 1.0 与
+      {status="success",tag="WEATHER"} 1.0，与实际分支行为对账正确。
+- [x] 5.3 槽位门按分支拦截（AT：混合轮缺号只拦订单分支）。
       判据："查下订单顺便问下退货政策"（无号）→ 订单分支澄清话术 + 通用分支正常回答并存。
-- [ ] 5.4 汇总与流式语义：标签顺序模板拼接、无 LLM 润色、子任务期无 delta、统一 final、
+      验证（E2E turn 226/227 + 单测）：turn 226 订单分支 gated（elapsedMs=4，澄清话术参与汇总）+
+      工单分支并行 success（elapsedMs=4998，list_orders 真调）；gateInterceptsOnlyOrderBranch/
+      gateFailOpenBranchProceeds 断言门只拦 ORDER、fail-open 疑似 ID token 放行。与单标签门同一套
+      判据（isListIntent + hasPlausibleIdToken），单一口径。
+- [x] 5.4 汇总与流式语义：标签顺序模板拼接、无 LLM 润色、子任务期无 delta、统一 final、
       输出守卫汇总点一次（AT：混合轮统一收口 / 输出守卫单次执行）。
       判据：混合轮 turn_event 无 delta 型事件、有 final；守卫复核调用次数=1（日志计数）。
-- [ ] 5.5 subtask_started/subtask_finished 事件 + SUBTASK→TOOL 诊断层级
+      验证（E2E turn 226/228 + 单测）：turn_event 全序列 status→subtask_started×2→subtask_finished×2→
+      final→terminal，零 delta 型事件；汇总文本与 mergeIsDeterministicTemplate 断言的标签顺序模板拼接
+      完全一致（确定性可回归）；守卫 decideOutput 仅在 executeMixedTurn 汇总点调用一次（分支执行体
+      无守卫调用），诊断树 guard.output_recheck 单节点。
+- [x] 5.5 subtask_started/subtask_finished 事件 + SUBTASK→TOOL 诊断层级
       （AT：子任务事件可查）。
       判据：turn_event 表两事件分支标签正确；诊断树 TOOL 节点挂在所属 SUBTASK 下。
-- [ ] 5.6 混合开关关闭退回单 Agent 串行（AT：混合开关关闭退回单 Agent）。
+      验证（E2E turn 226）：事件表 subtask_started/subtask_finished 各 2 条（intent/label/agent 载荷
+      正确，ORDER→order、TICKET→ticket）；诊断树 subtasks 数组内 TICKET 分支挂 tools 子数组
+      （list_orders 节点含 mcp-timing 与订单数据），ORDER 门拦分支无 tools——TOOL 挂所属 SUBTASK 下。
+      工具节点经 streamAgent toolNodeSink 交链路层，join 汇合后串行落库（规避并行分支对
+      detail_json 读-合并-写竞态）。
+- [x] 5.6 混合开关关闭退回单 Agent 串行（AT：混合开关关闭退回单 Agent）。
       判据：mixed-intent-enabled=false 时多标签轮无 SUBTASK 节点、主 Agent 单循环答复两诉求。
+      验证（E2E turn 229）：AICS_MIXED_INTENT_ENABLED=false 重启后提交同一混合句——事件表全 delta 流式
+      （无 subtask 事件）、诊断树 subtasks 为 NULL、主 Agent 单循环同时答复订单查询（ORD-202611-0022/
+      C846 两笔）与退货政策，routed_agent=mixed 占位——与 R1 行为一致回退。
 
 ## 6. E2E 与回归
 

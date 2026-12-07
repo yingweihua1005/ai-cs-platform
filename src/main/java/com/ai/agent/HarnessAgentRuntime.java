@@ -355,7 +355,27 @@ public class HarnessAgentRuntime {
     public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId, long turnId,
                                          List<ModelMessage> messages, Consumer<String> deltaSink) {
         // 主 Agent 执行：多智能体关闭时的唯一执行路径；开启时的 GENERAL / 混合串行回退路径
-        return streamAgent(agent, tenantId, userId, sessionId, turnId, messages, deltaSink);
+        return streamAgent(agent, tenantId, userId, String.valueOf(sessionId), turnId, messages, deltaSink, null);
+    }
+
+    /**
+     * {@link #streamPrimary(long, String, long, long, List, Consumer)} 的混合轮分支重载
+     * （R3 tasks 5.5）：GENERAL 分支执行体用本方法。
+     *
+     * <p><b>分支独立会话键（String）</b>：混合轮多分支并行，若共用主会话键
+     * {@code sessionId}，RedisAgentStateStore 的 list 保存是「读长度→增量 append」，
+     * 并行分支互相覆盖（丢失更新）且同一句用户消息被 N 个分支各 append 一份——
+     * 分支键 {@code sessionId:mix:GENERAL} 隔离写者（对齐旧平台 agentSessionId 语义），
+     * 单标签轮仍共享主键（4.x 已验收行为不变）。
+     *
+     * @param sessionKey   分支会话键（String，如 "123:mix:GENERAL"）
+     * @param toolNodeSink 工具节点接收器：非 null 时本轮工具节点交给它而不落 root.tools
+     *                     （由链路层挂所属 SUBTASK 诊断节点下，避免分支并发写竞态）
+     */
+    public ModelCallResult streamPrimary(long tenantId, String userId, String sessionKey, long turnId,
+                                         List<ModelMessage> messages, Consumer<String> deltaSink,
+                                         java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
+        return streamAgent(agent, tenantId, userId, sessionKey, turnId, messages, deltaSink, toolNodeSink);
     }
 
     /**
@@ -385,7 +405,25 @@ public class HarnessAgentRuntime {
     public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
                                         long sessionId, long turnId,
                                         List<ModelMessage> messages, Consumer<String> deltaSink) {
-        return streamAgent(domainAgent, tenantId, userId, sessionId, turnId, messages, deltaSink);
+        return streamAgent(domainAgent, tenantId, userId, String.valueOf(sessionId), turnId, messages, deltaSink, null);
+    }
+
+    /**
+     * {@link #streamDomain(HarnessAgent, long, String, long, long, List, Consumer)} 的混合轮
+     * 分支重载（R3 tasks 5.5）：分支执行体用本方法把工具节点交给链路层，
+     * 挂到所属 SUBTASK 诊断节点下。
+     *
+     * <p><b>分支独立会话键（String）</b>：与 {@link #streamPrimary(long, String, String, long, List, Consumer, Consumer)}
+     * 的分支键语义一致——混合分支用 {@code sessionId:mix:{tag}} 隔离并行写者。
+     *
+     * @param sessionKey   分支会话键（String，如 "123:mix:ORDER"）
+     * @param toolNodeSink 工具节点接收器：非 null 时本分支工具节点交给它而不落 root.tools
+     */
+    public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
+                                        String sessionKey, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink,
+                                        java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
+        return streamAgent(domainAgent, tenantId, userId, sessionKey, turnId, messages, deltaSink, toolNodeSink);
     }
 
     /**
@@ -402,18 +440,21 @@ public class HarnessAgentRuntime {
      * @param target    执行体（主 Agent 或领域 Agent）
      * @param tenantId  租户 ID
      * @param userId    用户 ID（租户内唯一）
-     * @param sessionId 会话 ID（租户内唯一）
+     * @param sessionKey 会话键（单标签轮=String.valueOf(sessionId) 共享主键；混合分支=
+     *                   {@code sessionId:mix:{tag}} 独立键隔离并行写者，见混合重载 Javadoc）
      * @param turnId    轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
      * @param messages  对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
      * @param deltaSink 增量回调
+     * @param toolNodeSink 工具节点接收器：null=轮次收口落 root.tools（单标签轮）；
+     *                     非 null=混合轮分支，节点交链路层挂所属 SUBTASK 下（tasks 5.5）
      * @return 完整答复与计量
      */
     private ModelCallResult streamAgent(HarnessAgent target, long tenantId, String userId,
-                                        long sessionId, long turnId,
-                                        List<ModelMessage> messages, Consumer<String> deltaSink) {
+                                        String sessionKey, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink,
+                                        java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
         String userKey = tenantId + ":" + userId;
-        String sessionKey = String.valueOf(sessionId);
 
         StringBuilder full = new StringBuilder();
         String finishReason = "stop";
@@ -470,18 +511,29 @@ public class HarnessAgentRuntime {
             // 不能用复合 userKey（tenantId:userId），否则读不到。
             List<Long> recalled = takeRecalledIds(userId, sessionKey);
             // 工具诊断节点落库（tasks 6.5）：含失败与被中断的节点，与守卫节点同一 JSON 树。
+            // 混合轮分支（toolNodeSink 非 null）：节点交给链路层挂所属 SUBTASK 下（spec 5.5），
+            // 不落 root.tools——并行分支各写 root.tools 有读-改-写竞态（putArray 覆盖）。
             // 观测降级：落库失败只记日志，不影响轮次终态。
             List<java.util.Map<String, Object>> toolNodes = toolCollector.flush();
             if (!toolNodes.isEmpty()) {
-                diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                if (toolNodeSink != null) {
+                    toolNodeSink.accept(toolNodes);
+                } else {
+                    diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                }
             }
             return new ModelCallResult(full.toString(), new ModelUsage(), finishReason, recalled);
         } catch (Exception e) {
             log.error("HarnessAgent 调用异常：{}", e.getClass().getSimpleName(), e);
-            // 异常收口也要落工具节点：半开调用标 INTERRUPTED，失败证据不丢失（spec 6.5）
+            // 异常收口也要落工具节点：半开调用标 INTERRUPTED，失败证据不丢失（spec 6.5）；
+            // 混合轮分支同样交给 sink 挂 SUBTASK 下
             List<java.util.Map<String, Object>> toolNodes = toolCollector.flush();
             if (!toolNodes.isEmpty()) {
-                diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                if (toolNodeSink != null) {
+                    toolNodeSink.accept(toolNodes);
+                } else {
+                    diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                }
             }
             String fallback = properties.getModel().getFallbackText();
             deltaSink.accept(fallback);
