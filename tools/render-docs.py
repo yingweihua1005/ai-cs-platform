@@ -30,6 +30,7 @@ HTML 永远由本脚本从 Markdown 生成，**禁止手工编辑 HTML**。
     docs/R1-M2长期记忆方案.html   <- design-m2-long-term-memory.md + test-report-m2.md
     docs/R1-M3会话蒸馏方案.html   <- design-m3-session-distillation.md + test-report-m3.md
     docs/R1-M4全量回归报告.html   <- test-report-m4.md
+    docs/R1-输入守卫方案.html     <- design-input-guard.md
     docs/工程宪法.html           <- CONSTITUTION.md
 
 支持的 Markdown 语法（覆盖本仓库工件实际用到的全部语法）
@@ -110,6 +111,11 @@ M3_DISTILLATION_PARTS = [
 # M4 全量回归（tasks 4.6）：五项判据 + 双实例同一会话上下文一致 + 注释规范落地
 M4_REGRESSION_PARTS = [
     ("test-report-m4.md", "M4 全量回归自测报告（4.6 五项判据真实 E2E / 双实例上下文一致 / 注释规范落地 / 未通过项如实标注 / 实现类清单）"),
+]
+
+# §5 输入守卫：技术实现方案（待用户确认；T8 实现完成后在本列表追加 test-report-m5.md）
+INPUT_GUARD_PARTS = [
+    ("design-input-guard.md", "§5 输入守卫（概念与机制边界 / 三级判定 / 语义复核 / 结构隔离 / 输出打码 / 多实例 / 决策点 D-G-1~6）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
@@ -703,6 +709,10 @@ def main():
          "R1 M4 全量回归自测报告",
          "4.6 五项判据真实证据 · 双实例同一会话上下文一致 · 压缩守卫回归 · 注释规范落地 · 实现代码清单",
          M4_REGRESSION_PARTS),
+        ("R1-输入守卫方案.html",
+         "R1 §5 输入守卫技术方案",
+         "三级判定 · 小模型语义复核只收紧不放松 · 结构隔离 · 输出侧打码 · 多实例语义 · 决策点 D-G-1~6",
+         INPUT_GUARD_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",
