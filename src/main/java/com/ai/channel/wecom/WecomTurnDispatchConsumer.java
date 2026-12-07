@@ -67,7 +67,9 @@ public class WecomTurnDispatchConsumer {
     @KafkaListener(
             topics = "aics.turn.dispatch",
             groupId = "aics-channel",
-            containerFactory = "defaultKafkaListenerContainerFactory")
+            // Spring Boot 3.x 自动配置注册的监听容器工厂名是 kafkaListenerContainerFactory
+            // （2.x 时代的 defaultKafkaListenerContainerFactory 已不存在，点名会 NoSuchBeanDefinition）
+            containerFactory = "kafkaListenerContainerFactory")
     public void onDispatch(ConsumerRecord<String, String> record) {
         WecomTurnDispatchEvent event;
         try {

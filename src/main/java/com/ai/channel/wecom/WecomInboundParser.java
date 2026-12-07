@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.JsonNode;
  *
  * @author ai-cs-platform
  */
+@org.springframework.stereotype.Component
 public class WecomInboundParser {
 
     /**
