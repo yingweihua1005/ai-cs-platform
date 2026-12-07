@@ -52,6 +52,35 @@ public class WecomStreamRelay {
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
     /**
+     * 取本应用的 Redis 订阅容器（供 WecomStreamPusher 注册频道监听）。
+     *
+     * <p>Optional 包装：容器 Bean 由 RedisPubSubConfig 提供，测试环境可能没有
+     * Spring 容器（手工装配时为 empty）。
+     *
+     * @return 订阅容器；无容器返回 empty
+     */
+    public Optional<org.springframework.data.redis.listener.RedisMessageListenerContainer>
+            getMessageListenerContainer() {
+        // 容器由 Spring 注入：这里用 ApplicationContext 感知的方式会引入耦合，
+        // 简化为「构造时注入容器（可 null）」——见下方 setListenerContainer
+        return Optional.ofNullable(listenerContainer);
+    }
+
+    /** 订阅容器引用（构造后由 Spring 注入或测试直接 setter）。 */
+    private org.springframework.data.redis.listener.RedisMessageListenerContainer listenerContainer;
+
+    /**
+     * 注入订阅容器（pusher 注册频道监听用）。
+     *
+     * @param container Redis 订阅容器
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setListenerContainer(
+            org.springframework.data.redis.listener.RedisMessageListenerContainer container) {
+        this.listenerContainer = container;
+    }
+
+    /**
      * 渠道上下文（req_id ↔ 会话），映射值对象（JSON 序列化进 Redis）。
      *
      * @param reqId     原始回调 req_id（回复透传）
