@@ -29,8 +29,8 @@ public class WecomUnsupportedReplier {
     static final String UNSUPPORTED_TEXT =
             "暂时不支持处理这类消息，请直接发送文字提问。";
 
-    /** 长连接客户端（回复帧经它发出）。 */
-    private final WecomWsClient wsClient;
+    /** 客户端持有器：连接主实例才持有客户端（待命实例上无连接可发）。 */
+    private final WecomClientHolder clientHolder;
     /** 配置供给（取 BotID 作日志定位）。 */
     private final WecomPropertiesSupplier propertiesSupplier;
 
@@ -49,6 +49,12 @@ public class WecomUnsupportedReplier {
                 + Long.toHexString(System.nanoTime());
         WecomFrame frame = WecomFrame.respondStream(msg.getReqId(), streamId,
                 true, UNSUPPORTED_TEXT, null);
+        // 待命实例无客户端（理论上消息只会从主实例进来，防御性兜底）：尽力告知直接放弃
+        WecomWsClient wsClient = clientHolder.current().orElse(null);
+        if (wsClient == null) {
+            log.warn("本实例无长连接（待命实例），放弃暂不支持应答：reqId={}", msg.getReqId());
+            return;
+        }
         try {
             wsClient.send(frame);
             log.info("非文本消息已回复暂不支持：msgType={} reqId={}", msg.getMsgType(), msg.getReqId());

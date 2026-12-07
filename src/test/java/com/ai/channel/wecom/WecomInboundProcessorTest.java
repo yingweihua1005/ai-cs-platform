@@ -80,8 +80,11 @@ class WecomInboundProcessorTest {
                 sent.add(frame);
             }
         };
+        // 客户端持有器：预置 fakeClient（模拟「本实例是连接主实例」）
+        WecomClientHolder holder = new WecomClientHolder();
+        holder.set(fakeClient);
         WecomUnsupportedReplier replier = new WecomUnsupportedReplier(
-                fakeClient, new WecomPropertiesSupplier(null) {
+                holder, new WecomPropertiesSupplier(null) {
             @Override public Long tenantId() { return 1L; }
             @Override public String botId() { return "test-bot"; }
         });

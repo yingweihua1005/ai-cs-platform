@@ -55,7 +55,7 @@ public class WecomStreamPusher {
     /** 活跃流状态（turnId → 状态）。轮次收口后移除，防泄漏。 */
     private final Map<Long, StreamState> streams = new ConcurrentHashMap<>();
 
-    private final WecomWsClient wsClient;
+    private final WecomClientHolder clientHolder;
     private final WecomStreamRelay streamRelay;
     private final StringRedisTemplate redisTemplate;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
@@ -69,14 +69,17 @@ public class WecomStreamPusher {
 
     /**
      * 构造推送器：参数从渠道配置读取，看门狗单线程调度。
+     *
+     * <p>客户端经 {@link WecomClientHolder} 动态获取（连接管理器按租约选主动态
+     * 建连），不在装配期注入具体连接。
      */
-    public WecomStreamPusher(WecomWsClient wsClient,
+    public WecomStreamPusher(WecomClientHolder clientHolder,
                              WecomStreamRelay streamRelay,
                              StringRedisTemplate redisTemplate,
                              com.fasterxml.jackson.databind.ObjectMapper objectMapper,
                              WecomPropertiesSupplier propertiesSupplier,
                              com.ai.config.AiCsProperties aiCsProperties) {
-        this.wsClient = wsClient;
+        this.clientHolder = clientHolder;
         this.streamRelay = streamRelay;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
@@ -219,6 +222,13 @@ public class WecomStreamPusher {
         // 收口帧携带确定性反馈 id fb-{turnId}；中间流式帧不携带（null）
         String feedbackId = finish ? WecomFeedbackProcessor.FEEDBACK_ID_PREFIX + turnId : null;
         WecomFrame frame = WecomFrame.respondStream(ctx.reqId(), streamId, finish, content, feedbackId);
+        // 发送时动态取客户端：主实例切换瞬间旧引用可能已失效——取不到按放弃处理
+        WecomWsClient wsClient = clientHolder.current().orElse(null);
+        if (wsClient == null) {
+            log.warn("本实例无长连接（待命实例/连接已退位），放弃推送：turnId={} finish={}",
+                    turnId, finish);
+            return;
+        }
         try {
             wsClient.send(frame);
         } catch (Exception e) {

@@ -143,6 +143,18 @@ public final class WecomFrame {
     }
 
     /**
+     * 取完整帧根节点（连接管理器转发帧给入站编排器用）。
+     *
+     * <p>为什么不直接暴露 ObjectNode：调用方只需要只读遍历（按 cmd/eventtype 分发），
+     * JsonNode 是只读接口，防止上层误改协议帧。
+     *
+     * @return 完整帧 JSON 树（只读视图）
+     */
+    public JsonNode node() {
+        return root;
+    }
+
+    /**
      * 取响应类帧的错误码（订阅/心跳响应）。
      *
      * @return errcode；缺失视为 0（协议未带错误码的帧按成功处理）
