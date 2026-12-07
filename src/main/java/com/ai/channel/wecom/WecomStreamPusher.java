@@ -205,10 +205,20 @@ public class WecomStreamPusher {
 
     /**
      * 发送一帧 aibot_respond_msg。
+     *
+     * <p><b>feedback id 接线规则</b>（tasks 7.10）：协议要求在回复帧的
+     * {@code stream.feedback.id} 携带反馈 id，用户点赞/点踩后企微回推
+     * feedback_event，id 原样回传——由 {@link WecomFeedbackProcessor} 反查轮次。
+     * 按 turnId 确定性生成 {@code fb-{turnId}}（生成本来就持有 turnId，省一次
+     * 反向映射），只在 finish=true 收口帧携带：流式刷新帧不重复携带（协议
+     * 「feedback.id 可空」，避免中间帧被用户提前反馈产生歧义——反馈只对
+     * 最终内容有效）。
      */
     private void sendStream(long turnId, WecomStreamRelay.ChannelContext ctx,
                             String streamId, boolean finish, String content) {
-        WecomFrame frame = WecomFrame.respondStream(ctx.reqId(), streamId, finish, content, null);
+        // 收口帧携带确定性反馈 id fb-{turnId}；中间流式帧不携带（null）
+        String feedbackId = finish ? WecomFeedbackProcessor.FEEDBACK_ID_PREFIX + turnId : null;
+        WecomFrame frame = WecomFrame.respondStream(ctx.reqId(), streamId, finish, content, feedbackId);
         try {
             wsClient.send(frame);
         } catch (Exception e) {

@@ -103,7 +103,9 @@ class WecomInboundProcessorTest {
                 new WecomPropertiesSupplier(null) {
                     @Override public Long tenantId() { return 1L; }
                     @Override public String botId() { return "test-bot"; }
-                });
+                },
+                // 反馈处理器替身：本测试聚焦消息回调分支，反馈链路由专用测试覆盖
+                org.mockito.Mockito.mock(WecomFeedbackProcessor.class));
 
         JsonNode image = frame("IMG-1", "single", "", "image", null);
         processor.handle(image);
@@ -126,7 +128,8 @@ class WecomInboundProcessorTest {
                 new WecomPropertiesSupplier(null) {
                     @Override public Long tenantId() { return 1L; }
                     @Override public String botId() { return "test-bot"; }
-                });
+                },
+                org.mockito.Mockito.mock(WecomFeedbackProcessor.class));
         ObjectNode bad = mapper.createObjectNode();
         bad.put("cmd", "aibot_msg_callback");
         // 无 body：解析应返回 null 并安全丢弃

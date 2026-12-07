@@ -35,8 +35,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class WecomInboundProcessor implements WecomInboundHandler {
 
-    /** 反馈事件命令名：本阶段只记日志，落库在 7.10 实现。 */
-    private static final String CMD_FEEDBACK = "aibot_feedback_event";
+    /** 事件回调命令名：按 eventtype 分发，feedback_event 走反馈处理器（tasks 7.10）。 */
+    private static final String CMD_EVENT_CALLBACK = "aibot_event_callback";
 
     private final WecomInboundParser parser;
     private final WecomIdentityService identityService;
@@ -44,6 +44,7 @@ public class WecomInboundProcessor implements WecomInboundHandler {
     private final WecomUnsupportedReplier unsupportedReplier;
     private final WecomTurnDispatcher dispatcher;
     private final WecomPropertiesSupplier propertiesSupplier;
+    private final WecomFeedbackProcessor feedbackProcessor;
 
     /**
      * 构造器：注入渠道各组件。
@@ -56,13 +57,15 @@ public class WecomInboundProcessor implements WecomInboundHandler {
                                  ChannelMsgDedupRepository dedupRepository,
                                  WecomUnsupportedReplier unsupportedReplier,
                                  WecomTurnDispatcher dispatcher,
-                                 WecomPropertiesSupplier propertiesSupplier) {
+                                 WecomPropertiesSupplier propertiesSupplier,
+                                 WecomFeedbackProcessor feedbackProcessor) {
         this.parser = parser;
         this.identityService = identityService;
         this.dedupRepository = dedupRepository;
         this.unsupportedReplier = unsupportedReplier;
         this.dispatcher = dispatcher;
         this.propertiesSupplier = propertiesSupplier;
+        this.feedbackProcessor = feedbackProcessor;
     }
 
     /**
@@ -78,8 +81,33 @@ public class WecomInboundProcessor implements WecomInboundHandler {
         String cmd = cmdOpt.get();
         switch (cmd) {
             case "aibot_msg_callback" -> handleMsgCallback(frame);
-            case CMD_FEEDBACK -> log.info("收到企微反馈事件（7.10 落库）：{}", safeSummary(frame));
+            // 事件回调统一入口：aibot_event_callback 内按 eventtype 细分（当前仅反馈，
+            // 后续事件类型如转接人工在此扩展），未识别的事件类型 debug 忽略
+            case CMD_EVENT_CALLBACK -> handleEventCallback(frame);
             default -> log.debug("忽略未知命令帧：cmd={}", cmd);
+        }
+    }
+
+    /**
+     * 处理事件回调帧：按 body.event.eventtype 细分分发。
+     *
+     * <p>协议结构：{@code aibot_event_callback} 的 body.event.eventtype 标识事件
+     * 种类，feedback_event 对应点赞/点踩反馈（tasks 7.10）。其他事件类型当前
+     * 不处理——记 debug 日志忽略（不抛异常，连接不受影响）。
+     */
+    private void handleEventCallback(JsonNode frame) {
+        String eventType = frame.path("body").path("event").path("eventtype").asText("");
+        if ("feedback_event".equals(eventType)) {
+            // 反馈事件同样需要租户身份（去重与落库的租户拦截器从 TenantContext 读），
+            // 身份注入模式与 handleMsgCallback 一致：finally clear 防回调线程串租户
+            TenantContext.set(propertiesSupplier.tenantId(), "wecom-channel");
+            try {
+                feedbackProcessor.handle(frame);
+            } finally {
+                TenantContext.clear();
+            }
+        } else {
+            log.debug("忽略未支持的事件类型：eventtype={}", eventType);
         }
     }
 
