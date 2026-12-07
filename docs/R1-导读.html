@@ -198,19 +198,19 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p1-a3">能力地图：10 个 capability 怎么咬合</h2>
 <p>这 10 项不是 10 个并列功能，而是三层：</p>
 <ul><li><strong>入口与身份</strong> — <code>tenant-auth</code> 决定"你是谁、能看什么"；<code>wecom-channel</code> 把企微群里的 @ 提问变成同一套轮次提交。</li><li><strong>执行主干</strong> — <code>chat-turn</code> 管一轮的生命周期，<code>streaming-sse</code> 管怎么把过程推给客户端， <code>input-guard</code> 把住第一道门，<code>context-memory</code> 提供上下文，<code>model-gateway</code> 调模型， <code>tool-calling</code> 让模型能查真实业务数据。</li><li><strong>横切底座</strong> — <code>observability-baseline</code> 记录"这一轮到底怎么走的"； <code>multi-instance-ha</code> 不是第 10 个功能，而是<strong>约束前面所有功能</strong>的前提：任何跨请求状态必须共享存储， 任何单例资源必须选主，任何容量边界必须有界并背压。</li></ul>
-<h2 id="p1-a4">一轮对话的用户旅程（两种调用场景）</h2>
-<p>平台并存<strong>两条独立链路</strong>，下面分两张图各画一条。注意三个容易看错的地方：</p>
-<ol><li><strong>分离式的流式推送可能不在执行实例上</strong>——SSE 连接和执行线程天然可能落在不同 Pod，所以实时事件走 Redis Pub/Sub，不是进程内回调；合并式的 delta 则由执行线程直写当前连接，天然同实例。</li><li><strong>企微长连接的持连接实例只有一个</strong>——但轮次执行经 Kafka 分发给任意实例，连接与执行解耦（仅分离式/企微链路涉及）。</li><li><strong>终态顺序是硬约束</strong>——先落库、再落诊断、最后发事件，否则消费侧读不到证据。</li></ol>
+<h2 id="p1-a4">一轮对话的用户旅程</h2>
+<p>下面这张图把跨 capability 的主链路串起来。注意三个容易看错的地方：</p>
+<ol><li><strong>流式推送可能不在执行实例上</strong>——SSE 连接和执行线程天然可能落在不同 Pod，所以实时事件走 Redis Pub/Sub，不是进程内回调。</li><li><strong>企微长连接的持连接实例只有一个</strong>——但轮次执行经 Kafka 分发给任意实例，连接与执行解耦。</li><li><strong>终态顺序是硬约束</strong>——先落库、再落诊断、最后发 Kafka 事件，否则消费侧读不到证据。</li></ol>
 <div class="figure">
-<svg viewBox="0 0 680 410" xmlns="http://www.w3.org/2000/svg" width="100%" role="img" aria-label="R1 分离式主链路（两次请求）">
+<svg viewBox="0 0 680 410" xmlns="http://www.w3.org/2000/svg" width="100%" role="img" aria-label="R1 一轮对话主链路">
   <defs>
     <marker id="ovArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#185FA5" stroke="none"/>
     </marker>
   </defs>
-  <text x="24" y="20" font-family="sans-serif" font-size="15" font-weight="700" fill="#1f2329">图 A · 分离式主链路（POST /api/turns + GET /events?after=N，两次请求）</text>
+  <text x="24" y="20" font-family="sans-serif" font-size="15" font-weight="700" fill="#1f2329">R1 一轮对话主链路</text>
 
-  <text x="24" y="40" font-family="sans-serif" font-size="11" fill="#4a515b">请求线程 · 同步（第 1 次请求：提交）</text>
+  <text x="24" y="40" font-family="sans-serif" font-size="11" fill="#4a515b">请求线程 · 同步</text>
   <rect x="24" y="48" width="176" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
   <text x="112" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">用户提问</text>
   <text x="112" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">HTTP / 企微 @机器人</text>
@@ -260,69 +260,6 @@ li.gwt-a .kw { color: #6b21a8; }
   <text x="340" y="381" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#6B21A8">MySQL：轮次/事件/诊断/记忆/账号　·　Redis：限流/租约/凭证/Pub-Sub/渠道映射　·　Kafka：终态事件/轮次分发/流式回传</text>
 </svg>
 </div>
-<p>分离式的关键是<strong>提交与推送分离</strong>：第 1 次请求只落轮次拿 turnId 就返回；执行线程产生的事件先落 <code>turn_event</code>（断线续读的事实源）再经 Redis Pub/Sub 扇出；客户端第 2 次请求 <code>GET /events?after=N</code> 订阅 SSE——订阅动作可以发生在任意实例、任意时刻，落后了从表补漏。</p>
-<div class="figure">
-<svg viewBox="0 0 680 480" xmlns="http://www.w3.org/2000/svg" width="100%" role="img" aria-label="R1 合并式主链路（单次请求）">
-  <defs>
-    <marker id="ovArrow2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#185FA5" stroke="none"/>
-    </marker>
-  </defs>
-  <text x="24" y="20" font-family="sans-serif" font-size="15" font-weight="700" fill="#1f2329">图 B · 合并式主链路（POST /api/turns/stream，单次请求绑连接）</text>
-
-  <text x="24" y="40" font-family="sans-serif" font-size="11" fill="#4a515b">请求线程 · 同步（第 1 段：提交 + 建连，同一个 HTTP 请求）</text>
-  <rect x="24" y="48" width="176" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-  <text x="112" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">用户提问</text>
-  <text x="112" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">网页 / App（stream 风格）</text>
-  <rect x="232" y="48" width="196" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-  <text x="330" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">鉴权 · 幂等 · 限流 · 租约</text>
-  <text x="330" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">tenant-auth / chat-turn</text>
-  <rect x="460" y="48" width="196" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-  <text x="558" y="70" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="#0C447C">落轮次 + 挂起连接</text>
-  <text x="558" y="88" text-anchor="middle" font-family="sans-serif" font-size="10.5" fill="#185FA5">返回 SSE 句柄，连接保持</text>
-  <line x1="200" y1="75" x2="232" y2="75" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-  <line x1="428" y1="75" x2="460" y2="75" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-
-  <text x="24" y="142" font-family="sans-serif" font-size="11" fill="#4a515b">执行线程 · 异步（绑定这条连接）</text>
-  <rect x="24" y="158" width="150" height="54" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
-  <text x="99" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#085041">输入守卫</text>
-  <text x="99" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#0F6E56">规则快筛 + 两段复核</text>
-  <rect x="190" y="158" width="150" height="54" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
-  <text x="265" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#085041">上下文构建</text>
-  <text x="265" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#0F6E56">短期 / 长期 / 摘要</text>
-  <rect x="356" y="158" width="150" height="54" rx="6" fill="#FAEEDA" stroke="#854F0B" stroke-width="1.5"/>
-  <text x="431" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#633C06">模型流式</text>
-  <text x="431" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#854F0B">MCP 工具循环</text>
-  <rect x="522" y="158" width="134" height="54" rx="6" fill="#FAEEDA" stroke="#854F0B" stroke-width="1.5"/>
-  <text x="589" y="180" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#633C06">delta 直写</text>
-  <text x="589" y="198" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#854F0B">不落事件表 · 无 Pub/Sub</text>
-  <line x1="174" y1="185" x2="190" y2="185" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-  <line x1="340" y1="185" x2="356" y2="185" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-  <line x1="506" y1="185" x2="522" y2="185" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-  <path d="M 558 102 V 130 H 99 V 158" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-
-  <text x="24" y="252" font-family="sans-serif" font-size="11" fill="#4a515b">终态（仍在同一条连接上收尾）</text>
-  <rect x="24" y="268" width="190" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-  <text x="119" y="290" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0C447C">输出复检 + 落库</text>
-  <text x="119" y="308" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#185FA5">decideOutput → 打码 → turn 表</text>
-  <rect x="240" y="268" width="190" height="54" rx="6" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
-  <text x="335" y="290" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#0C447C">terminal + 关流</text>
-  <text x="335" y="308" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#185FA5">先推终态再 complete()</text>
-  <rect x="456" y="268" width="200" height="54" rx="6" fill="#F3E8FD" stroke="#6B21A8" stroke-width="1.5"/>
-  <text x="556" y="290" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#581C87">断线语义不同</text>
-  <text x="556" y="308" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#6B21A8">断开只影响展示，执行照常落库</text>
-  <line x1="214" y1="295" x2="240" y2="295" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-  <line x1="430" y1="295" x2="456" y2="295" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-  <path d="M 589 212 V 240 H 119 V 268" fill="none" stroke="#185FA5" stroke-width="1.5" marker-end="url(#ovArrow2)"/>
-
-  <rect x="24" y="352" width="632" height="108" rx="6" fill="#F3E8FD" stroke="#6B21A8" stroke-width="1.5"/>
-  <text x="340" y="372" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#581C87">共享状态（与分离式同库同表，两条链路交替提问可互相接续）</text>
-  <text x="340" y="391" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#6B21A8">MySQL：turn 终态 / 诊断 / 记忆　·　Redis：限流/租约/Agent 会话状态</text>
-  <text x="340" y="413" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#581C87">本链路不经过的设施</text>
-  <text x="340" y="431" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#6B21A8">无 turn_event 落库 · 无 Redis Pub/Sub 订阅 · 无断线续读（断线后无法 replay，只能看到落库后的完整答案）</text>
-</svg>
-</div>
-<p>两图对照的记忆点：<strong>图 A 把「过程」当资产</strong>（事件落库、可订阅、可续读、可多消费者），代价是链路长、设施多；<strong>图 B 把「连接」当资产</strong>（执行与连接同生共死，delta 直写零中转，延迟最低），代价是断线即失去过程、无 replay。共享的是同一套智能体、会话记忆、守卫语义与 turn 终态事实源——所以同一会话里两条链路交替提问互相接续。</p>
 <h2 id="p1-a5">四个关键设计取舍</h2>
 <p><strong>1. 为什么提交和回答分开？</strong> <code>POST /api/turns</code> 立即返回 turnId，真正的模型执行丢进有界线程池。这样 HTTP 连接不会被长推理占住， 流式过程通过 SSE 单独订阅。代价是链路变长，所以必须有事件持久化和断线续读——这正是 <code>turn_event</code> 表存在的原因。</p>
 <p><strong>2. 为什么不用数据库轮询推 SSE？</strong> 300ms 级轮询在 N 个并发订阅下会产生约 N×3.3 QPS 的查询放大。实时走 Redis Pub/Sub， 数据库只在断线续读时低频兜底，查询量与订阅数解耦。这是高并发硬要求，不是性能优化选项。</p>
@@ -398,7 +335,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-07 21:52:15 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-08 00:54:16 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

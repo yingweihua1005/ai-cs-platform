@@ -151,20 +151,48 @@
 
 ## 6. E2E 与回归
 
-- [ ] 6.1 单标签三类典型问题真实 E2E（订单/工单/城市），动态工具注册+身份注入+流式。
+- [x] 6.1 单标签三类典型问题真实 E2E（订单/工单/城市），动态工具注册+身份注入+流式。
       判据：三类各一轮真实运行证据（诊断树+DB+日志），领域 Agent 正确调用本域工具完成作答。
-- [ ] 6.2 混合意图真实 E2E（"订单+政策"），含缺号分支拦截变体。
+      验证（E2E turn 261/262/263，双实例环境 7070）：turn 261 订单（slot=ORD-202611-0022
+      CURRENT、route.action=domain_direct、get_order SUCCESS、48 片 delta）；turn 262 工单
+      （routed_agent=ticket、list_tickets SUCCESS、112 片 delta）；turn 263 天气（routed_agent=geo、
+      城市槽位「上海」LLM 抽取、get_weather_forecast SUCCESS）——三轮全部 SUCCEEDED。
+- [x] 6.2 混合意图真实 E2E（"订单+政策"），含缺号分支拦截变体。
       判据：两分支结果并存于 final；变体轮订单分支为澄清话术。
-- [ ] 6.3 槽位链路真实 E2E：上下文号回写、短句补判、LLM 抽取失败回退（断端点）。
+      验证（E2E turn 258/259/260）：turn 258 带号混合——tags=[ORDER,TICKET] orderNo=CURRENT、
+      双分支 success（8062/5439ms）各真调 get_order、守卫 output_recheck 汇总点单次、
+      MIXED_MERGED；turn 259/260 无号变体——ORDER 分支 gated（elapsedMs=1 澄清话术参与
+      汇总）+TICKET 分支超时降级（timeout_15s 话术参与，模型 17s>15s 慢响应，不拖累门拦分支）。
+- [x] 6.3 槽位链路真实 E2E：上下文号回写、短句补判、LLM 抽取失败回退（断端点）。
       判据：三场景各有诊断树证据；断端点轮轮次成功。
-- [ ] 6.4 回退开关真实 E2E：总开关 false 重跑 R1 关键场景（守卫拦截/压缩/记忆/工具）。
+      验证（E2E turn 264/266/267）：场景一 turn 264「物流到哪了」→ slot=CONTEXT 回写 →
+      order 路由 → list_orders 真调；场景二 turn 266「咋样了呢」（零命中 4 字）→
+      intent_ctx.trigger=SHORT_WITH_CONTEXT_SLOT → 补判 ORDER+上下文号 → 混合双分支
+      success；场景三 turn 267（7071 以 AICS_SMALL_BASE_URL=127.0.0.1:19999 断端点启动）→
+      「北京那边天气怎么样」槽位 LLM ConnectException 回退空槽位 → geo-agent 自填
+      city=北京 → get_weather_forecast SUCCESS → 轮次 SUCCEEDED（stop）。
+- [x] 6.4 回退开关真实 E2E：总开关 false 重跑 R1 关键场景（守卫拦截/压缩/记忆/工具）。
       判据：与 R1 既有 E2E 记录逐项一致，无行为差异。
-- [ ] 6.5 双实例 E2E：7070/7071 共享存储，混合轮分别打到两实例
+      验证（E2E turn 272~282，AICS_MULTI_AGENT_ENABLED=false 三次重启）：守卫 turn 272
+      （BLOCK/inject-override/GUARD_BLOCKED/intent NULL=对齐 R1 turn 135）；工具 turn 273
+      （主 Agent 直调 get_order 无意图节点）；记忆 turn 274 写入 id=63 + turn 275 语义召回
+      「紫色」recalled_memory_ids=[63,...]；压缩 session 635（trigger-tokens=600 临时参数）
+      「压缩守卫通过并提交：originalTokens=643 compactedTokens=404 msgs=8->3」收缩 37.2%
+      >30% 守卫线。已知边界见 test-report-r3.md §3（压缩后指代接续因本轮原文无事实未复现）。
+- [x] 6.5 双实例 E2E：7070/7071 共享存储，混合轮分别打到两实例
       （AT：双实例混合轮正确执行）。
       判据：两实例各处理混合轮时编排/事件/诊断/幂等全部正确；上下文订单号跨实例可见
       （A 实例给号、B 实例短句补判成功）。
-- [ ] 6.6 测试报告 `test-report-r3.md` + HTML：全部场景证据、已知边界、多实例语义说明。
+      验证（E2E turn 268→269/270/271 + 幂等重放）：跨实例凭证（7070 token 7071 用 200）；
+      A 给号 turn 268 → B 短句「到哪了」turn 269 slot=CONTEXT+list_orders 真调；B 混合轮
+      turn 270 双分支 success+守卫复核；7070 重放 7071 幂等键返回同一 turnId=270（DB
+      count=1）；反向 B 给号 → A 零命中短句 turn 271 intent_ctx.trigger=
+      SHORT_WITH_CONTEXT_SLOT 补判成功——五项全过。
+- [x] 6.6 测试报告 `test-report-r3.md` + HTML：全部场景证据、已知边界、多实例语义说明。
       判据：报告含每场景真实运行证据链接/截图；未验证项显式标注。
+      交付：openspec/changes/r3-multi-agent-orchestration/test-report-r3.md（验收矩阵 16 行、
+      已知边界 5 项显式标注、多实例语义 4 点）+ docs/R3-意图路由与多智能体方案.html 追加
+      报告段落（render-docs.py 已纳入 parts）；单测 172/172。
 
 ## 7. 横切门禁（每组交付前重跑）
 

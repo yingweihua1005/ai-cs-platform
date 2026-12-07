@@ -142,6 +142,7 @@ R3_MULTI_AGENT_REQUIREMENT_PARTS = [
 R3_MULTI_AGENT_DESIGN_PARTS = [
     ("r3:design.md", "技术方案（总体形态 / 领域划分 / 槽位 6 项机制 / 降级矩阵 / 多实例语义 / 对比表 / 配置清单）"),
     ("r3:tasks.md", "任务清单（7 组 33 条 · 每条判据可机械验证 · 横切门禁每组重跑）"),
+    ("r3:test-report-r3.md", "E2E 测试报告（6.1~6.6 验收矩阵 / 已知边界 / 多实例语义 / 单测回归）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
@@ -753,8 +754,8 @@ def main():
          "Coze / Dify / Copilot Studio / Agentforce / Lex·Dialogflow 机制拆解 · 通用构件 · 路线对比 · 本工程映射",
          INTENT_RESEARCH_PARTS),
         ("R3-意图路由与多智能体方案.html",
-         "R3 意图路由与多智能体编排（提案阶段 · 待确认）",
-         "确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义",
+         "R3 意图路由与多智能体编排（实现中 · E2E 已验证）",
+         "确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义 · E2E 测试报告",
          R3_MULTI_AGENT_REQUIREMENT_PARTS + R3_MULTI_AGENT_DESIGN_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",

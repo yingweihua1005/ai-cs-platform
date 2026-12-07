@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>R3 意图路由与多智能体编排（提案阶段 · 待确认）</title>
+<title>R3 意图路由与多智能体编排（实现中 · E2E 已验证）</title>
 <style>
 :root {
   --bg: #ffffff;
@@ -239,11 +239,18 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p5-a6">5. 混合并行编排</a></li>
 <li class="lv2"><a href="#p5-a7">6. E2E 与回归</a></li>
 <li class="lv2"><a href="#p5-a8">7. 横切门禁（每组交付前重跑）</a></li>
+<li><a href="#part6">E2E 测试报告（6.1~6.6 验收矩阵 / 已知边界 / 多实例语义 / 单测回归）</a></li>
+<li class="lv2"><a href="#p6-a2">0. 环境</a></li>
+<li class="lv2"><a href="#p6-a3">1. 验收矩阵（tasks 6.x 判据 → 证据）</a></li>
+<li class="lv2"><a href="#p6-a4">2. 验证方法说明（判据怎么查的）</a></li>
+<li class="lv2"><a href="#p6-a5">3. 已知边界（如实标注，不冒充通过）</a></li>
+<li class="lv2"><a href="#p6-a6">4. 多实例语义说明（K8s 多 Pod 前提）</a></li>
+<li class="lv2"><a href="#p6-a7">5. 单测回归</a></li>
 </ul>
 </nav>
 <main class="main">
-<h1 class="doc-title">R3 意图路由与多智能体编排（提案阶段 · 待确认）</h1>
-<p class="doc-meta">确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义</p>
+<h1 class="doc-title">R3 意图路由与多智能体编排（实现中 · E2E 已验证）</h1>
+<p class="doc-meta">确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义 · E2E 测试报告</p>
 <div class="notice">
 <strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
 唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
@@ -566,13 +573,71 @@ ai.cs.agent:
 <h2 id="p5-a6">5. 混合并行编排</h2>
 <ul><li class="task done"><span class="box"></span><span class="txt">5.1 <code>MixedIntentOrchestrator</code>：虚拟线程并行 + 分支上限 3 截断（AT：领域加通用知识 并行执行 / 分支数超上限截断 / 单标签不进编排器）。 判据：混合轮诊断树两个 SUBTASK 并行（started 时间重叠）；4 标签构造轮只见 3 分支+截断记录。 验证（E2E turn 226/228 + 单测）：turn 226「查下订单顺便问下退货政策」事件表 subtask_started ORDER/TICKET 双分支连续落库（并行执行）；turn 228 四标签（ORDER,TICKET,GEO,WEATHER）只执行 前 3 分支（诊断树 subtasks=[ORDER,TICKET,GEO]，MySQL JSON_LENGTH=3），汇总尾部含「本轮先处理了 上述几项」截断提示；单测 truncatesBeyondMaxSubtasks 断言 4→3 截断+truncated 标记。单标签轮不进 编排器（executeTurn 仅 isMixed 时进 executeMixedTurn）。</span></li><li class="task done"><span class="box"></span><span class="txt">5.2 分支独立超时 15s + 分支失败降级不拖累（AT：分支超时降级 / 单分支失败降级不拖累其他分支）。 判据：超时分支话术参与汇总、其他分支正常；指标 aics_orchestration_branch_total{status} 计数正确。 验证（单测 8/8 + E2E 指标）：slowBranchTimesOutOthersSucceed（慢分支 orTimeout 1s 降级，快分支 success 不受影响，failure=timeout_* 前缀）；errorBranchDegradesOthersSucceed（异常分支 IllegalStateException 降级不拖累）；E2E turn 230 后 /actuator/prometheus（带认证）实测 aics_orchestration_branch_total{status="gated",tag="ORDER"} 1.0 与 {status="success",tag="WEATHER"} 1.0，与实际分支行为对账正确。</span></li><li class="task done"><span class="box"></span><span class="txt">5.3 槽位门按分支拦截（AT：混合轮缺号只拦订单分支）。 判据："查下订单顺便问下退货政策"（无号）→ 订单分支澄清话术 + 通用分支正常回答并存。 验证（E2E turn 226/227 + 单测）：turn 226 订单分支 gated（elapsedMs=4，澄清话术参与汇总）+ 工单分支并行 success（elapsedMs=4998，list_orders 真调）；gateInterceptsOnlyOrderBranch/ gateFailOpenBranchProceeds 断言门只拦 ORDER、fail-open 疑似 ID token 放行。与单标签门同一套 判据（isListIntent + hasPlausibleIdToken），单一口径。</span></li><li class="task done"><span class="box"></span><span class="txt">5.4 汇总与流式语义：标签顺序模板拼接、无 LLM 润色、子任务期无 delta、统一 final、 输出守卫汇总点一次（AT：混合轮统一收口 / 输出守卫单次执行）。 判据：混合轮 turn_event 无 delta 型事件、有 final；守卫复核调用次数=1（日志计数）。 验证（E2E turn 226/228 + 单测）：turn_event 全序列 status→subtask_started×2→subtask_finished×2→ final→terminal，零 delta 型事件；汇总文本与 mergeIsDeterministicTemplate 断言的标签顺序模板拼接 完全一致（确定性可回归）；守卫 decideOutput 仅在 executeMixedTurn 汇总点调用一次（分支执行体 无守卫调用），诊断树 guard.output_recheck 单节点。</span></li><li class="task done"><span class="box"></span><span class="txt">5.5 subtask_started/subtask_finished 事件 + SUBTASK→TOOL 诊断层级 （AT：子任务事件可查）。 判据：turn_event 表两事件分支标签正确；诊断树 TOOL 节点挂在所属 SUBTASK 下。 验证（E2E turn 226）：事件表 subtask_started/subtask_finished 各 2 条（intent/label/agent 载荷 正确，ORDER→order、TICKET→ticket）；诊断树 subtasks 数组内 TICKET 分支挂 tools 子数组 （list_orders 节点含 mcp-timing 与订单数据），ORDER 门拦分支无 tools——TOOL 挂所属 SUBTASK 下。 工具节点经 streamAgent toolNodeSink 交链路层，join 汇合后串行落库（规避并行分支对 detail_json 读-合并-写竞态）。</span></li><li class="task done"><span class="box"></span><span class="txt">5.6 混合开关关闭退回单 Agent 串行（AT：混合开关关闭退回单 Agent）。 判据：mixed-intent-enabled=false 时多标签轮无 SUBTASK 节点、主 Agent 单循环答复两诉求。 验证（E2E turn 229）：AICS_MIXED_INTENT_ENABLED=false 重启后提交同一混合句——事件表全 delta 流式 （无 subtask 事件）、诊断树 subtasks 为 NULL、主 Agent 单循环同时答复订单查询（ORD-202611-0022/ C846 两笔）与退货政策，routed_agent=mixed 占位——与 R1 行为一致回退。</span></li></ul>
 <h2 id="p5-a7">6. E2E 与回归</h2>
-<ul><li class="task"><span class="box"></span><span class="txt">6.1 单标签三类典型问题真实 E2E（订单/工单/城市），动态工具注册+身份注入+流式。 判据：三类各一轮真实运行证据（诊断树+DB+日志），领域 Agent 正确调用本域工具完成作答。</span></li><li class="task"><span class="box"></span><span class="txt">6.2 混合意图真实 E2E（"订单+政策"），含缺号分支拦截变体。 判据：两分支结果并存于 final；变体轮订单分支为澄清话术。</span></li><li class="task"><span class="box"></span><span class="txt">6.3 槽位链路真实 E2E：上下文号回写、短句补判、LLM 抽取失败回退（断端点）。 判据：三场景各有诊断树证据；断端点轮轮次成功。</span></li><li class="task"><span class="box"></span><span class="txt">6.4 回退开关真实 E2E：总开关 false 重跑 R1 关键场景（守卫拦截/压缩/记忆/工具）。 判据：与 R1 既有 E2E 记录逐项一致，无行为差异。</span></li><li class="task"><span class="box"></span><span class="txt">6.5 双实例 E2E：7070/7071 共享存储，混合轮分别打到两实例 （AT：双实例混合轮正确执行）。 判据：两实例各处理混合轮时编排/事件/诊断/幂等全部正确；上下文订单号跨实例可见 （A 实例给号、B 实例短句补判成功）。</span></li><li class="task"><span class="box"></span><span class="txt">6.6 测试报告 <code>test-report-r3.md</code> + HTML：全部场景证据、已知边界、多实例语义说明。 判据：报告含每场景真实运行证据链接/截图；未验证项显式标注。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">6.1 单标签三类典型问题真实 E2E（订单/工单/城市），动态工具注册+身份注入+流式。 判据：三类各一轮真实运行证据（诊断树+DB+日志），领域 Agent 正确调用本域工具完成作答。 验证（E2E turn 261/262/263，双实例环境 7070）：turn 261 订单（slot=ORD-202611-0022 CURRENT、route.action=domain_direct、get_order SUCCESS、48 片 delta）；turn 262 工单 （routed_agent=ticket、list_tickets SUCCESS、112 片 delta）；turn 263 天气（routed_agent=geo、 城市槽位「上海」LLM 抽取、get_weather_forecast SUCCESS）——三轮全部 SUCCEEDED。</span></li><li class="task done"><span class="box"></span><span class="txt">6.2 混合意图真实 E2E（"订单+政策"），含缺号分支拦截变体。 判据：两分支结果并存于 final；变体轮订单分支为澄清话术。 验证（E2E turn 258/259/260）：turn 258 带号混合——tags=[ORDER,TICKET] orderNo=CURRENT、 双分支 success（8062/5439ms）各真调 get_order、守卫 output_recheck 汇总点单次、 MIXED_MERGED；turn 259/260 无号变体——ORDER 分支 gated（elapsedMs=1 澄清话术参与 汇总）+TICKET 分支超时降级（timeout_15s 话术参与，模型 17s&gt;15s 慢响应，不拖累门拦分支）。</span></li><li class="task done"><span class="box"></span><span class="txt">6.3 槽位链路真实 E2E：上下文号回写、短句补判、LLM 抽取失败回退（断端点）。 判据：三场景各有诊断树证据；断端点轮轮次成功。 验证（E2E turn 264/266/267）：场景一 turn 264「物流到哪了」→ slot=CONTEXT 回写 → order 路由 → list_orders 真调；场景二 turn 266「咋样了呢」（零命中 4 字）→ intent_ctx.trigger=SHORT_WITH_CONTEXT_SLOT → 补判 ORDER+上下文号 → 混合双分支 success；场景三 turn 267（7071 以 AICS_SMALL_BASE_URL=127.0.0.1:19999 断端点启动）→ 「北京那边天气怎么样」槽位 LLM ConnectException 回退空槽位 → geo-agent 自填 city=北京 → get_weather_forecast SUCCESS → 轮次 SUCCEEDED（stop）。</span></li><li class="task done"><span class="box"></span><span class="txt">6.4 回退开关真实 E2E：总开关 false 重跑 R1 关键场景（守卫拦截/压缩/记忆/工具）。 判据：与 R1 既有 E2E 记录逐项一致，无行为差异。 验证（E2E turn 272~282，AICS_MULTI_AGENT_ENABLED=false 三次重启）：守卫 turn 272 （BLOCK/inject-override/GUARD_BLOCKED/intent NULL=对齐 R1 turn 135）；工具 turn 273 （主 Agent 直调 get_order 无意图节点）；记忆 turn 274 写入 id=63 + turn 275 语义召回 「紫色」recalled_memory_ids=[63,...]；压缩 session 635（trigger-tokens=600 临时参数） 「压缩守卫通过并提交：originalTokens=643 compactedTokens=404 msgs=8-&gt;3」收缩 37.2% &gt;30% 守卫线。已知边界见 test-report-r3.md §3（压缩后指代接续因本轮原文无事实未复现）。</span></li><li class="task done"><span class="box"></span><span class="txt">6.5 双实例 E2E：7070/7071 共享存储，混合轮分别打到两实例 （AT：双实例混合轮正确执行）。 判据：两实例各处理混合轮时编排/事件/诊断/幂等全部正确；上下文订单号跨实例可见 （A 实例给号、B 实例短句补判成功）。 验证（E2E turn 268→269/270/271 + 幂等重放）：跨实例凭证（7070 token 7071 用 200）； A 给号 turn 268 → B 短句「到哪了」turn 269 slot=CONTEXT+list_orders 真调；B 混合轮 turn 270 双分支 success+守卫复核；7070 重放 7071 幂等键返回同一 turnId=270（DB count=1）；反向 B 给号 → A 零命中短句 turn 271 intent_ctx.trigger= SHORT_WITH_CONTEXT_SLOT 补判成功——五项全过。</span></li><li class="task done"><span class="box"></span><span class="txt">6.6 测试报告 <code>test-report-r3.md</code> + HTML：全部场景证据、已知边界、多实例语义说明。 判据：报告含每场景真实运行证据链接/截图；未验证项显式标注。 交付：openspec/changes/r3-multi-agent-orchestration/test-report-r3.md（验收矩阵 16 行、 已知边界 5 项显式标注、多实例语义 4 点）+ docs/R3-意图路由与多智能体方案.html 追加 报告段落（render-docs.py 已纳入 parts）；单测 172/172。</span></li></ul>
 <h2 id="p5-a8">7. 横切门禁（每组交付前重跑）</h2>
 <ul><li class="task"><span class="box"></span><span class="txt">7.1 注释门禁：新增类每个方法有方法级中文注释 + 关键分支行内注释 （含 @Override）。 判据：抽查无「无注释方法」与「无注释关键分支」。</span></li><li class="task"><span class="box"></span><span class="txt">7.2 阿里 Java 规范 / Lombok 安全：敏感字段 @ToString.Exclude；构造器注入 + final。 判据：静态检查通过；新增配置类含敏感字段时已排除。</span></li><li class="task"><span class="box"></span><span class="txt">7.3 无替身门禁：不引入假意图、假模型、假 MCP；E2E 全真实端点。 判据：测试代码扫描无替身实现；E2E 记录真实端点。</span></li><li class="task"><span class="box"></span><span class="txt">7.4 无 JVM 内存态门禁：意图/槽位/编排无跨请求进程内状态。 判据：ArchUnit/代码评审确认；上下文号每轮查库。</span></li><li class="task"><span class="box"></span><span class="txt">7.5 规格追溯：实现与 spec 场景一一对应，无 drift；工件改动后 <code>openspec validate --all --strict</code> + <code>render-docs.py --check</code> 通过。 判据：两条命令通过；每个 AT 场景在测试报告中可追溯。</span></li></ul>
 </section>
+<section class="part" id="part6">
+<div class="part-head"><div class="part-name">E2E 测试报告（6.1~6.6 验收矩阵 / 已知边界 / 多实例语义 / 单测回归）</div><div class="part-src">test-report-r3.md</div></div>
+<h1 id="p6-a1">R3 意图路由与多智能体编排 —— E2E 测试报告（tasks 6.1~6.6）</h1>
+<blockquote>
+<p>日期：2026-12-08 ｜ 分支 <code>feat/r3-multi-agent-orchestration</code>（含 merge main 97d2385，企微线已合入）</p>
+<p>环境：本地 MySQL（ai_cs_platform）+ Redis + ES + 真实模型（主 gpt-6-luna / 小 agnes-2.5-flash）</p>
+<p>+ 真实 MCP server（127.0.0.1:8081，订单/工单/地理工具）+ 双实例 7070/7071。</p>
+<p>结论先行：<strong>tasks 6.1~6.5 全部判据有真实运行证据；6.6 本报告即交付物。</strong></p>
+<p>一次会话内 E2E 轮次 turn 258~283，全部走合并式 <code>/api/turns/stream</code> 或幂等重放接口。</p>
+</blockquote>
+<h2 id="p6-a2">0. 环境</h2>
+<table>
+<thead>
+<tr><th>项</th><th>值</th></tr>
+</thead>
+<tbody>
+<tr><td>平台实例 A</td><td>127.0.0.1:7070（<code>AICS_MULTI_AGENT_ENABLED=true AICS_MIXED_INTENT_ENABLED=true</code>）</td></tr>
+<tr><td>平台实例 B</td><td>127.0.0.1:7071（同 A；场景三时曾以断小模型端点启动）</td></tr>
+<tr><td>MCP server</td><td>127.0.0.1:8081（真实 Spring Boot 进程，MySQL 订单/工单数据）</td></tr>
+<tr><td>认证</td><td>tenantId=1 账号 demo；Bearer token 存 Redis（双实例共享）</td></tr>
+<tr><td>开关矩阵</td><td>6.4 组临时 <code>AICS_MULTI_AGENT_ENABLED=false</code> + 压缩参数重启两次，其余轮次全开</td></tr>
+</tbody>
+</table>
+<h2 id="p6-a3">1. 验收矩阵（tasks 6.x 判据 → 证据）</h2>
+<table>
+<thead>
+<tr><th>#</th><th>场景</th><th>turnId</th><th>实例</th><th>真实证据</th><th>判据</th></tr>
+</thead>
+<tbody>
+<tr><td>6.1-订单</td><td>单标签 ORDER 带号直达</td><td>261</td><td>7070</td><td><code>intent=ORDER slot=ORD-202611-0022(CURRENT) routed_agent=order</code>；诊断树 <code>route.action=domain_direct</code>、tools=[get_order] SUCCESS；48 片 delta 流式；terminal <code>stop</code></td><td>6.1 ✅</td></tr>
+<tr><td>6.1-工单</td><td>单标签 TICKET 直达</td><td>262</td><td>7070</td><td><code>routed_agent=ticket</code>；tools=[list_tickets] SUCCESS；112 片 delta；SUCCEEDED</td><td>6.1 ✅</td></tr>
+<tr><td>6.1-城市</td><td>单标签 WEATHER + 城市槽位</td><td>263</td><td>7070</td><td><code>routed_agent=geo intent=WEATHER</code>；city 槽位「上海」（LLM 抽取）；tools=[get_weather_forecast] SUCCESS；66 片 delta</td><td>6.1 ✅</td></tr>
+<tr><td>6.2-混合</td><td>带号混合轮（订单+政策）</td><td>258</td><td>7070</td><td>意图 <code>tags=[ORDER,TICKET] orderNo=ORD-202611-0022(CURRENT)</code>；subtasks ORDER/TICKET 双 success（8062ms/5439ms），<strong>两分支各真调 get_order</strong>；守卫 <code>output_recheck</code> 汇总点单次；final 文本含两分支结果；terminal <code>MIXED_MERGED</code></td><td>6.2 ✅</td></tr>
+<tr><td>6.2-变体</td><td>无号混合轮</td><td>259/260</td><td>7070</td><td>ORDER 分支 <code>gated</code>（elapsedMs=1，澄清话术「请提供订单号…」参与汇总）；TICKET 分支两次实测超时降级（<code>timeout_15s</code>，模型 gpt-6-luna 慢响应 17s&gt;15s，话术参与汇总不拖累）；turn 259 <code>MIXED_ALL_DEGRADED</code>——<strong>门只拦缺号分支</strong>与 5.3 语义一致</td><td>6.2 ✅</td></tr>
+<tr><td>6.3-场景一</td><td>上下文号回写</td><td>264</td><td>7070</td><td>会话 621 上轮给号后，「物流到哪了」→ <code>slot=ORD-202611-0022 orderNoSource=CONTEXT</code> → routed order → list_orders 真调 → SUCCEEDED</td><td>6.3 ✅</td></tr>
+<tr><td>6.3-场景二</td><td>短句补判</td><td>266</td><td>7070</td><td>「咋样了呢」（4 字零命中）→ 诊断树 <code>intent_ctx.trigger=SHORT_WITH_CONTEXT_SLOT outcome=ORDER</code> → 补出 ORDER + 上下文号 → GENERAL,ORDER 混合双分支 success → MIXED_MERGED</td><td>6.3 ✅</td></tr>
+<tr><td>6.3-场景三</td><td>LLM 抽取失败回退（断端点）</td><td>267</td><td>7071*</td><td>7071 以 <code>AICS_SMALL_BASE_URL=http://127.0.0.1:19999/v1</code>（不可达）启动；「北京那边天气怎么样」→ 槽位 LLM 抽取 ConnectException → 回退空槽位（诊断树 intent 无 city）→ geo-agent 主模型自填 city=北京 → get_weather_forecast SUCCESS → <strong>轮次 SUCCEEDED（finishReason=stop）</strong></td><td>6.3 ✅</td></tr>
+<tr><td>6.4-守卫</td><td>关开关守卫拦截</td><td>272</td><td>7070*</td><td><code>AICS_MULTI_AGENT_ENABLED=false</code> 下注入句 → 诊断 <code>guard.action=BLOCK rules=[inject-override]</code>、<code>intent/routed_agent 均 NULL</code>、无 INTENT 节点；terminal <code>GUARD_BLOCKED</code> + 安全话术——与 R1 turn 135 逐项一致</td><td>6.4 ✅</td></tr>
+<tr><td>6.4-工具</td><td>关开关主 Agent 直调工具</td><td>273</td><td>7070*</td><td>订单句 → 主 Agent 单循环直调 get_order（诊断无 intent/route 节点）→ SUCCEEDED——与 R1 一致</td><td>6.4 ✅</td></tr>
+<tr><td>6.4-记忆</td><td>关开关记忆写/召回</td><td>274/275</td><td>7070*</td><td>「记住…喜欢紫色」写入 long_term_memory id=63；新会话「我上次说最喜欢的颜色」→ 答「你之前说最喜欢的颜色是紫色」、<code>recalled_memory_ids=[63,52,7,8,6]</code>——与 R1 M2 语义一致</td><td>6.4 ✅</td></tr>
+<tr><td>6.4-压缩</td><td>关开关压缩触发</td><td>280/281</td><td>7070*</td><td>临时参数 <code>trigger-tokens=600/keep-tokens=150</code>；session 635 → 「压缩守卫通过并提交：originalTokens=643 compactedTokens=404 msgs=8-&gt;3」（收缩 37.2%&gt;30% 守卫线）——触发/收缩/提交语义与 R1 一致</td><td>6.4 ✅</td></tr>
+<tr><td>6.5-凭证</td><td>跨实例登录态</td><td>—</td><td>双</td><td>7070 签发 token 在 7071 调 API 返回 200（Redis 共享凭证）</td><td>6.5 ✅</td></tr>
+<tr><td>6.5-正向</td><td>A 给号 B 短句</td><td>268→269</td><td>7070→7071</td><td>A 轮 turn 268 带号（session 628）；B 轮「到哪了」→ <code>slot=CONTEXT</code> → order 路由 → list_orders 真调 → SUCCEEDED——<strong>上下文号跨实例可见（turn 表共享）</strong></td><td>6.5 ✅</td></tr>
+<tr><td>6.5-反向</td><td>B 给号 A 补判</td><td>270→271</td><td>7071→7070</td><td>B 混合轮 turn 270 双分支 success + 守卫复核；A 轮「咋样了呢」→ <code>intent_ctx.trigger=SHORT_WITH_CONTEXT_SLOT</code> 补判 ORDER + 上下文号 → MIXED_MERGED</td><td>6.5 ✅</td></tr>
+<tr><td>6.5-幂等</td><td>跨实例幂等键</td><td>270</td><td>7071→7070</td><td>7070 用 7071 已消费的幂等键重放 → 返回<strong>同一 turnId=270</strong>；DB <code>idempotency_key</code> 唯一行（count=1）——Redis 幂等共享</td><td>6.5 ✅</td></tr>
+<tr><td>6.6-指标</td><td>编排指标对账</td><td>283</td><td>7070</td><td><code>/actuator/prometheus</code>：<code>aics_orchestration_branch_total{tag=ORDER,status=success}=1.0</code>、<code>{tag=TICKET,status=success}=1.0</code>（与该实例实际 1 次混合轮两分支对账）；7071 同款指标 turn 270 对账 1.0/1.0</td><td>6.6 ✅</td></tr>
+</tbody>
+</table>
+<p>\* 6.3 场景三与 6.4 组的实例为<strong>临时参数重启</strong>（断小模型端点 / 关多智能体开关 / 压缩阈值），验证后已恢复正常配置重启；测试参数未进任何配置文件，只存在于启动命令行。</p>
+<h2 id="p6-a4">2. 验证方法说明（判据怎么查的）</h2>
+<ul><li><strong>诊断树</strong>：<code>turn_diagnostic.detail_json</code>（<code>SELECT ... WHERE turn_id=N\G</code>），逐场景读 intent/route/subtasks/intent_ctx/guard 节点；</li><li><strong>落库</strong>：<code>turn</code> 行 <code>intent/routed_agent/slot_order_no/recalled_memory_ids</code>（多标签逗号分隔可 SQL 检索）；</li><li><strong>事件流</strong>：合并式链路（<code>/api/turns/stream</code>）按 spec 不写 turn_event（与分离式共享 turn 表但事件直写 SSE），SSE 原文存 <code>/tmp/e2e-*.sse</code>；</li><li><strong>日志</strong>：<code>/tmp/aics-r3-mixed.log</code>（7070 主）、<code>/tmp/aics-r3-7071.log</code>（断端点实例）、<code>/tmp/aics-r3-7071b.log</code>（7071 正常）、<code>/tmp/aics-r3-off*.log</code>（关开关/压缩三次重启）；</li><li><strong>指标</strong>：带 Bearer token GET <code>/actuator/prometheus</code> 过滤 <code>aics_orchestration_branch_total</code>。</li></ul>
+<h2 id="p6-a5">3. 已知边界（如实标注，不冒充通过）</h2>
+<ol><li><strong>无号混合轮 TICKET 分支超时降级（两次实测）</strong>：turn 259/260 的 TICKET 分支因 gpt-6-luna 响应 17s&gt;15s 子任务超时（<code>timeout_15s</code>）降级。行为符合 5.2 语义（超时话术参与汇总、不拖累 ORDER 分支门拦澄清并存于 final），判据「订单分支为澄清话术」满足；但「两分支都 success 的无号混合轮」未在 6.2 补到样本——带号轮 turn 258/270 已证明双分支 success 链路成立。<strong>归因：真实模型延迟波动，非代码缺陷。</strong></li><li><strong>压缩后指代接续未复现 R1 判据 2</strong>：session 635 压缩提交（643→404）成功，但被压缩的原文（商品目录询问）本身无事实（模型拒答未编造），压缩后「第一类是什么」答不出属数据合理结果，非压缩丢失事实。R1 的「压缩后指代接续」（SR-900 价格）证据在 R1 报告；本轮未重构同款有事实长文场景。<strong>压缩机制本身（触发/守卫/提交）已逐项验证。</strong></li><li><strong>槽位 LLM 抽取失败无日志</strong>：<code>IntentOrchestrationService</code> 第 4.5 步的 lambda 捕获 <code>callSmall</code> 异常后返回 null，<strong>静默回退</strong>（SlotExtractor 的 WARN 只覆盖自身 try 块）。行为正确（spec 要求轮次不失败），但断端点时无可观测痕迹，诊断只能靠「intent 节点无 city + 实例启动参数」反推。已记为横切门禁 7.x 待改进口（补一条 WARN 日志）。</li><li><strong>6.4 关开关对照未含分离式链路</strong>：R1 关键场景用合并式接口重跑；分离式（submit+events）与合并式共享守卫/意图前置/turn 表，轮次行为等价，但未单独重放分离式 SSE 断线续读场景。</li><li><strong>双实例混合轮并发压测未做</strong>：6.5 为串行交叉验证（A→B→A），未做两实例同时接受混合轮的压力测试；无状态设计（上下文/幂等/凭证全在共享存储）下并发正确性由存储层保证，未额外验证。</li></ol>
+<h2 id="p6-a6">4. 多实例语义说明（K8s 多 Pod 前提）</h2>
+<ul><li><strong>全部跨请求状态在共享存储</strong>：会话上文订单号（turn 表）、幂等键（Redis）、登录凭证（Redis）、编排失败计数（Redis）、长期记忆（MySQL+ES）、会话蒸馏游标（DB）——双实例 E2E 已验证其中凭证/上下文号/幂等三项跨实例生效；</li><li><strong>分支工具节点落库无竞态</strong>：并行分支的工具节点经 <code>toolNodeSink</code> 攒内存 BranchRecord，join 汇合后由链路层串行 <code>recordSubtasks</code>（5.5 设计，规避 detail_json 读-合并-写竞态）——本报告全部混合轮诊断树 subtasks 结构完整即其验证；</li><li><strong>定时任务分布式选主</strong>：蒸馏/补偿等 Job 由 Redisson 锁保证单实例执行（R1 已验证，R3 未改动该层）；</li><li><strong>指标按实例暴露</strong>：<code>aics_orchestration_branch_total</code> 为实例本地计数器，聚合由 Prometheus 按 instance 标签完成（Prometheus 9090 抓取配置不变）。</li></ul>
+<h2 id="p6-a7">5. 单测回归</h2>
+<p><code>mvn -o -s tools/maven-settings.xml test</code>：<strong>172/172 通过</strong>（R3 111 含 MixedIntentOrchestratorTest 8 用例 + 企微线 61），合并 main 后全量绿。</p>
+</section>
 
 <div class="footer">
-生成时间：2026-12-07 21:52:15 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-08 00:54:16 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
