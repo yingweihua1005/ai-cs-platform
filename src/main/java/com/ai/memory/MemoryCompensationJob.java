@@ -45,6 +45,7 @@ public class MemoryCompensationJob {
     private Counter scannedCounter;
     private Counter compensatedCounter;
 
+    /** 注册补偿任务可观测计数器（扫描数 / 成功补偿数），仅计数不改变补偿行为。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         this.scannedCounter = meterRegistry.counter("aics.memory.compensation.scanned");

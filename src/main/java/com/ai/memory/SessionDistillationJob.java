@@ -47,6 +47,7 @@ public class SessionDistillationJob {
     private Counter scannedCounter;
     private Counter closedCounter;
 
+    /** 注册蒸馏扫描可观测计数器（扫描数 / 关闭数）；计数器无状态，多实例各自上报聚合。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         scannedCounter = meterRegistry.counter("aics.distillation.scanned");

@@ -58,6 +58,7 @@ public class EsLtmStore {
     /** 当前索引名（配置）。 */
     private String index;
 
+    /** 启动初始化：按配置创建 ES 8.x 客户端与索引名；连通性与索引幂等创建在 probe 阶段 fail-fast。 */
     @PostConstruct
     public void init() {
         AiCsProperties.Memory cfg = properties.getMemory();

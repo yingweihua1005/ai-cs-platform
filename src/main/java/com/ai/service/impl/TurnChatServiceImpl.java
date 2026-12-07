@@ -79,6 +79,10 @@ public class TurnChatServiceImpl implements TurnChatService {
     private static final String ST_SUCCEEDED = "SUCCEEDED";
     private static final String ST_FAILED = "FAILED";
 
+    /**
+     * 分离式对话入口：校验身份 → 用户限流 → 幂等判断 → 提交轮次并返回 SseEmitter。
+     * 与 TurnStreamServiceImpl 共享轮次状态与 Redis 事件通道，保证两种链路语义一致。
+     */
     @Override
     public SseEmitter chat(TurnSubmitRequest request) {
         TenantContext.Identity identity = TenantContext.current();

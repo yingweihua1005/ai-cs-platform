@@ -53,6 +53,7 @@ public class LongTermMemoryService {
     private Counter rejectedCounter;
     private Counter writtenCounter;
 
+    /** 注册写路径可观测计数器（PII 拒写 / 写入成功），用于拦截量与写入量观测。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         this.rejectedCounter = meterRegistry.counter("aics.memory.write.rejected");

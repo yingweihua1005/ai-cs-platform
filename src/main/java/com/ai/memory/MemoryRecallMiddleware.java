@@ -55,6 +55,13 @@ public class MemoryRecallMiddleware implements HarnessRuntimeMiddleware {
         return 3;
     }
 
+    /**
+     * 每轮推理前的长期记忆召回注入（order=3，在压缩守卫之后执行）。
+     *
+     * <p>取最后一条用户消息 → embed → ES kNN 召回 → 命中拼入系统提示词装配区
+     * （不进 &lt;user_input&gt;）；命中 id 经 Redis 短 TTL 键跨线程/跨实例传给落库与面板。
+     * 记忆子系统任何故障（ES 不可达、embed 失败）只记 WARN 并原样放行，主链照常回答。
+     */
     @Override
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
                                         Function<ReasoningInput, Flux<AgentEvent>> next) {

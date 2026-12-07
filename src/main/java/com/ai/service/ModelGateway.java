@@ -317,6 +317,7 @@ public class ModelGateway {
     }
 
     /** 仅 5xx 与 429 视为可重试；4xx 其余一律不重试（tasks 3.2 参数错误不重试场景）。 */
+    /** 判定 HTTP 状态是否可重试：5xx 与 429（限流）可重试，其余 4xx 属永久失败不再试。 */
     private boolean isRetryable(int status) {
         return status >= 500 || status == 429;
     }
@@ -325,11 +326,13 @@ public class ModelGateway {
     public static class ModelCallException extends Exception {
         private final boolean retryable;
 
+        /** 构造模型调用异常；retryable 决定重试状态机是否继续尝试。 */
         public ModelCallException(String message, boolean retryable) {
             super(message);
             this.retryable = retryable;
         }
 
+        /** 供重试状态机读取：true=可重试（5xx/429），false=永久失败（如鉴权错误）。 */
         public boolean isRetryable() {
             return retryable;
         }

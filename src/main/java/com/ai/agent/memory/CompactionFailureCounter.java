@@ -69,6 +69,7 @@ public class CompactionFailureCounter {
         }
     }
 
+    /** 拼 Redis 失败计数 key：租户:用户:会话 三段，保证同一会话跨 Pod 读写同一计数。 */
     private static String key(String tenantId, String userId, String sessionId) {
         return KEY_PREFIX + tenantId + ":" + userId + ":" + sessionId;
     }

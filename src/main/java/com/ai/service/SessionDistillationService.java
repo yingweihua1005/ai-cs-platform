@@ -62,6 +62,7 @@ public class SessionDistillationService {
     private Counter failedCounter;
     private Counter rejectedPiiCounter;
 
+    /** 注册蒸馏可观测计数器（完成 / 写入记忆 / 失败 / PII 拒写），供告警与容量观测。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         distilledCounter = meterRegistry.counter("aics.distillation.distilled");
@@ -284,6 +285,10 @@ public class SessionDistillationService {
         return createPlaceholder(session, tenantId, userId);
     }
 
+    /**
+     * 落一条 DISTILL_PENDING 占位摘要，作为幂等锚点：先占位再计算，中途崩溃下轮扫描可续。
+     * 并发下另一实例已插入时捕获唯一键冲突并回查以其为准，不抛错中断整批扫描。
+     */
     private SessionSummary createPlaceholder(Session session, long tenantId, String userId) {
         SessionSummary placeholder = new SessionSummary();
         placeholder.setSessionId(session.getId());
@@ -387,6 +392,7 @@ public class SessionDistillationService {
         return oneLine.length() > 400 ? oneLine.substring(0, 400) : oneLine;
     }
 
+    /** 拼对话文本时把 null 字段转空串，避免字面量 "null" 污染送入小模型的 transcript。 */
     private static String nullToEmpty(String s) {
         return s == null ? "" : s;
     }

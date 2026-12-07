@@ -55,6 +55,10 @@ public class EmbeddingClient {
     private Counter okCounter;
     private Counter failCounter;
 
+    /**
+     * 启动初始化：按配置构建带连接超时与可选代理的 HttpClient，拼出 /embeddings 端点，
+     * 随后做真实探活（3 次重试，全失败即 fail-fast 拒绝启动，绝不用假向量顶替）。
+     */
     @PostConstruct
     public void init() {
         AiCsProperties.Memory cfg = properties.getMemory();
@@ -165,10 +169,12 @@ public class EmbeddingClient {
         throw new IllegalStateException("embedding 探活 3 次均失败，拒绝启动：" + last.getMessage(), last);
     }
 
+    /** 去掉 baseUrl 结尾斜杠，避免拼出 "//embeddings"；null 原样返回。 */
     private static String trimTrailingSlash(String s) {
         return s != null && s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
+    /** 日志与异常里的上游响应体截断到 200 字符，防止大段响应或敏感内容写进日志。 */
     private static String truncate(String s) {
         if (s == null) {
             return "";
@@ -180,16 +186,19 @@ public class EmbeddingClient {
     public static class EmbeddingException extends RuntimeException {
         private final String reason;
 
+        /** 构造不含 cause 的领域异常；reason 供上层分类降级与告警。 */
         public EmbeddingException(String reason, String message) {
             super(message);
             this.reason = reason;
         }
 
+        /** 构造携带 cause 的领域异常，保留原始堆栈便于排障。 */
         public EmbeddingException(String reason, String message, Throwable cause) {
             super(message, cause);
             this.reason = reason;
         }
 
+        /** 机器可读失败原因（timeout / auth / http_5xx 等），供上层判定是否可降级。 */
         public String getReason() {
             return reason;
         }

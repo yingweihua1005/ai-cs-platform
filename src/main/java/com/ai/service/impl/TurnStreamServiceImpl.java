@@ -85,6 +85,10 @@ public class TurnStreamServiceImpl implements TurnStreamService {
         // 用单元素数组持有 listener 引用，解决匿名内部类在自身定义中引用自身变量的编译问题
         MessageListener[] holder = new MessageListener[1];
         MessageListener listener = new MessageListener() {
+            /**
+             * Redis Pub/Sub 实时事件回调：反序列化后按 seq 去重推送，收到 terminal 事件即完成 SSE；
+             * 单条消息异常只记日志不中断订阅，避免一个坏事件掐断整个流。
+             */
             @Override
             public void onMessage(Message message, byte[] pattern) {
                 try {

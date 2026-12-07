@@ -69,6 +69,10 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
     private final int maxConsecutiveFailures;
     private final Duration failureTtl;
 
+    /**
+     * 构造守卫中间件：依赖由 Spring 装配，minShrinkRatio / maxConsecutiveFailures /
+     * failureTtl 全部来自 {@code ai.cs.compaction} 配置，便于按环境调参而不改代码。
+     */
     public GuardedCompactionMiddleware(Supplier<WorkspaceManager> wsManagerRef,
                                        Model compactionModel,
                                        CompactionConfig config,
@@ -87,12 +91,25 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
         this.failureTtl = failureTtl;
     }
 
+    /**
+     * 每轮推理前的压缩守卫入口（SDK MiddlewareBase 钩子，order=2 先于 SDK 默认压缩执行）。
+     *
+     * <p>流程：识别 ReActAgent → 解析会话与身份 → G3 熔断前置检查 → 拆出 system 消息
+     * → 调 SDK {@link ConversationCompactor} 压缩 → 三道守卫判定 → 仅全部通过时替换上下文。
+     * 任何异常、无收益或已熔断都走 {@code next.apply(input)} 原样放行，绝不把坏摘要写入
+     * 上下文，保证压缩子系统的故障不影响主对话链路（商用级失败语义）。
+     *
+     * @return 原始或压缩后的事件流；压缩失败时返回未改动 input 对应的流
+     */
     @Override
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
                                         Function<ReasoningInput, Flux<AgentEvent>> next) {
+        // 只有 ReActAgent 持有可压缩的 AgentState；其他 Agent 类型无状态可提交，直接放行不干预。
         if (!(agent instanceof ReActAgent reActAgent)) {
             return next.apply(input);
         }
+        // ctx 在 SDK 部分调用路径可能为 null，用空上下文兜底。会话 id / 身份都从这里取，
+        // 取不到时退化为 "default"/"anonymous"，保证失败计数 key 仍可构造、不因空指针打断主链。
         final RuntimeContext rc = ctx != null ? ctx : RuntimeContext.empty();
         final String sessionId = rc.getSessionId() != null ? rc.getSessionId() : "default";
         // userId 是 "tenantId:userId" 复合键（见 HarnessAgentRuntime.streamPrimary），拆出租户段
