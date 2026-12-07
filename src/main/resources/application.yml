@@ -158,17 +158,24 @@ ai:
       fallback-text: "抱歉，智能服务暂时不可用，请稍后再试。"
 
     mcp:
-      # 工具能力的事实源：启动时对它做 tools/list，不可达则启动失败（不做「无工具」静默启动）。
-      # 地址变更不应要求改代码（spec tool-calling「端点变更不应要求改代码」）。
+      # R3 多 server 形态（D-R3-1）：领域 Agent 按 client id 绑定 server，工具集从所绑
+      # server 的 tools/list 动态全量注册——工具名不出现在任何配置里。
+      # clients 列表优先；留空时回退下方 R1 单数兼容字段（effectiveClients() 归一化）。
+      clients:
+        - id: main-mcp
+          base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
+          # 单工具调用超时（毫秒）：超时以「工具失败结果」回喂模型，不中断整轮（tasks 6.3）。
+          timeout-ms: 15000
+          # 调用方身份令牌签名密钥：与 mcp-test-server 的 CALLER_SECRET 严格一致。
+          # 身份注入是安全红线（tasks 6.4）：HMAC-SHA256(userId, secret)，服务端注入、模型不可伪造；
+          # MCP server 端校验签名并把归属过滤放进 SQL，双端防御。生产换强随机值并走密钥管理。
+          caller-secret: ${AICS_MCP_CALLER_SECRET:}
+      # ---- R1 兼容字段（clients 非空时忽略；两者都为空则启动失败）----
       base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
-      # MCP 协议端点路径：base-url 已含 /mcp 时留空拼接不重复（McpToolkitConfig 归一化处理）。
       endpoint: ${AICS_MCP_ENDPOINT:}
-      # 单工具调用超时（毫秒）：超时以「工具失败结果」回喂模型，不中断整轮（tasks 6.3）。
       timeout-ms: 15000
-      # 调用方身份令牌签名密钥：与 mcp-test-server 的 CALLER_SECRET 严格一致。
-      # 身份注入是安全红线（tasks 6.4）：HMAC-SHA256(userId, secret)，服务端注入、模型不可伪造；
-      # MCP server 端校验签名并把归属过滤放进 SQL，双端防御。生产换强随机值并走密钥管理。
       caller-secret: ${AICS_MCP_CALLER_SECRET:}
+
 
     memory:
       # 长期记忆（M2）：MySQL 事实源 + ES 派生向量索引 + OpenAI 兼容 embedding。
@@ -329,3 +336,60 @@ ai:
       session-lease-ttl-ms: 60000
       # SSE 心跳：防止中间代理把空闲连接掐掉
       sse-heartbeat-ms: 15000
+
+    agent:
+      # R3 意图路由与多智能体编排（design.md §11）。总开关默认 false：关闭时轮次完全
+      # 跳过意图识别与编排，行为与 R1 单 Agent 逐字节一致（灰度回退语义）。
+      multi-agent:
+        enabled: ${AICS_MULTI_AGENT_ENABLED:false}
+        # 混合并行编排子开关：false=多标签轮由主 Agent 单循环串行；true=并行编排。
+        mixed-intent-enabled: ${AICS_MIXED_INTENT_ENABLED:false}
+        # 单轮并行子任务上限（防一句话无限放大）
+        max-subtasks: 3
+        # 子任务独立超时（秒）：超时分支以降级话术参与汇总
+        subtask-timeout-seconds: 15
+      intent:
+        # 意图关键词规则表（运营资产）：按序匹配，一句可命中多条；零命中归 GENERAL。
+        # enabled=true 时至少一条（StartupConfigValidator 校验）。
+        rules:
+          - tag: ORDER
+            keywords: [订单, 下单, 买了, 购买, 发货, 到哪了, 到哪儿了, 物流, 快递, 运单, 签收, 收到货]
+          - tag: TICKET
+            keywords: [工单, 投诉, 反馈, 售后, 退换, 退款, 退货, 维修]
+          - tag: GEO
+            keywords: [城市, 地区, 经纬度, 海拔, 地形]
+          - tag: WEATHER
+            keywords: [天气, 下雨, 气温, 温度, 空气质量, AQI, PM2.5, 风速]
+          # 注意：不配置 CHITCHAT 标签规则行。寒暄句必须规则零命中归 GENERAL，
+          # 寒暄短路安全线（仅 GENERAL + 无槽位）才能生效（spec「无槽位寒暄短路」场景）。
+          # 若配了 CHITCHAT 关键词行，「你好」会命中 CHITCHAT 而非 GENERAL，短路永不触发。
+        # 小模型上下文补判超时：超时退让规则结果，不阻断主链路
+        context-resolve-timeout-ms: 2500
+        # 弱格式槽位 LLM 抽取开关与超时
+        slot-llm-enabled: true
+        slot-llm-timeout-ms: 2500
+        # 会话上文订单号兜底：读最近 N 轮用户消息（每轮查 turn 表，多实例一致）
+        context-order-window: 5
+        # 订单号正则（强格式槽位唯一权威）。对齐旧平台 OrderNoPatterns 实测口径，兼容四种
+        # 真实格式：ORD-202611-0038 / WSF2026091001 / N234455 / A100、C846（恰好 3 位短单号）
+        order-no-pattern: '[A-Za-z]\d{3}(?!\d)|[A-Za-z]{1,4}-?\d{6,12}(?:-\d{2,6})?'
+        # 寒暄短路话术与判定句长上限（安全线：仅 GENERAL 且无关键槽位才短路）
+        chitchat-text: "您好，很高兴为您服务～请问有什么可以帮您？"
+        chitchat-max-chars: 10
+        # 缺订单号时订单/物流分支的澄清话术（{tag} 会替换为意图标签）
+        order-clarify-text: "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。"
+      # 领域路由映射（D-R3-1：绑 server 连接，不绑工具名；工具集=所绑 server tools/list 动态全量）
+      # exclude-tools 仅禁用语义（引用不存在工具只 WARN 不失败——server 有权单边增删工具）
+      domains:
+        - id: order
+          tags: [ORDER]
+          mcp-clients: [main-mcp]
+          max-iters: 6
+        - id: ticket
+          tags: [TICKET]
+          mcp-clients: [main-mcp]
+          max-iters: 6
+        - id: geo
+          tags: [GEO, WEATHER]
+          mcp-clients: [main-mcp]
+          max-iters: 6

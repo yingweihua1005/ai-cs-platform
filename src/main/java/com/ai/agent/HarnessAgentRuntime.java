@@ -42,6 +42,7 @@ import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -104,8 +105,8 @@ public class HarnessAgentRuntime {
     /** 召回 id 编解码（M2）。 */
     private final RecalledIdsCodec recalledIdsCodec;
 
-    /** MCP 客户端包装（tasks 6.1：工具清单的唯一事实源）。 */
-    private final McpClientWrapper mcpClientWrapper;
+    /** MCP client 注册表（R3 多 server：工具清单的唯一事实源，按 id 取各 server 连接）。 */
+    private final com.ai.config.McpClientRegistry mcpClientRegistry;
 
     /** 诊断落库（tasks 6.5：工具节点合并进 turn_diagnostic）。 */
     private final DiagnosticRecorder diagnosticRecorder;
@@ -203,20 +204,33 @@ public class HarnessAgentRuntime {
         Toolkit toolkit = new Toolkit();
         // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
         toolkit.registerTool(memoryTools);
-        // MCP 工具注册（tasks 6.1/6.2）：tools/list 是唯一事实源——工具名/schema/描述全部
-        // 来自 server 端返回，代码零工具名清单。注册即握手：失败抛异常 → 应用启动失败，
-        // 不做「无工具静默启动」（无工具的 Agent 会编造业务数据）。
-        try {
-            toolkit.registerMcpClient(mcpClientWrapper).block();
-        } catch (Exception e) {
-            throw new IllegalStateException("MCP 工具注册失败（endpoint="
-                    + properties.getMcp().getBaseUrl() + "）：无可用业务工具，拒绝以降级状态启动", e);
+        // MCP 工具注册（tasks 6.1/6.2 + R3 多 server）：tools/list 是唯一事实源——工具名/schema/
+        // 描述全部来自各 server 端返回，代码零工具名清单。注册即握手：任一 server 失败抛异常
+        // → 应用启动失败，不做「无工具静默启动」（无工具的 Agent 会编造业务数据）。
+        // caller-secret 按来源 server 各自取（多 server 下不同 server 可有不同密钥）。
+        java.util.Map<String, AiCsProperties.Mcp.Client> clientById = new java.util.LinkedHashMap<>();
+        for (AiCsProperties.Mcp.Client client : properties.getMcp().effectiveClients()) {
+            clientById.put(client.getId(), client);
+        }
+        for (Map.Entry<String, McpClientWrapper> entry : mcpClientRegistry.all().entrySet()) {
+            try {
+                toolkit.registerMcpClient(entry.getValue()).block();
+            } catch (Exception e) {
+                // 报错带 server id 与地址（不含密钥），运维可定位到具体哪个 server 失联
+                AiCsProperties.Mcp.Client client = clientById.get(entry.getKey());
+                String url = client == null ? "unknown" : client.getBaseUrl();
+                throw new IllegalStateException("MCP 工具注册失败（client=" + entry.getKey()
+                        + " endpoint=" + url + "）：无可用业务工具，拒绝以降级状态启动", e);
+            }
         }
         // schema 驱动的工具包装（tasks 6.4/6.5）：判定依据是 inputSchema.properties 是否含
         // callerToken 字段——身份保护范围由 server 端 schema 自描述，本工程不维护工具名清单。
         //   身份包装（内层）：注入 HMAC 签名的 callerToken，覆盖模型填写的任何值（安全红线）；
         //   追踪包装（外层）：注入当前轮次 turnId 作 traceId，MCP server 据此做分段计时。
+        //   R3 多 server：按「工具 → 所属 server」查 caller-secret（Idmap 在注册时由
+        //   toolkit 的工具名前缀映射，见 buildToolToClientIndex）。
         int guarded = 0;
+        java.util.Map<String, String> toolToClient = buildToolToClientIndex();
         for (String toolName : new java.util.LinkedHashSet<>(toolkit.getToolNames())) {
             AgentTool original = toolkit.getTool(toolName);
             if (original == null) {
@@ -224,20 +238,26 @@ public class HarnessAgentRuntime {
             }
             AgentTool wrapped = original;
             if (IdentityGuardedTool.needsGuard(original)) {
-                wrapped = new IdentityGuardedTool(wrapped, properties.getMcp().getCallerSecret());
+                AiCsProperties.Mcp.Client client = clientById.get(toolToClient.get(toolName));
+                String secret = client != null ? client.getCallerSecret()
+                        : properties.getMcp().getCallerSecret();
+                wrapped = new IdentityGuardedTool(wrapped, secret);
                 guarded++;
             }
             toolkit.removeTool(toolName);
             toolkit.registerAgentTool(new TracedTool(wrapped));
         }
-        log.info("MCP 工具注册完成：total={} identityGuarded={}",
-                toolkit.getToolNames().size(), guarded);
+        log.info("MCP 工具注册完成：servers={} total={} identityGuarded={}",
+                mcpClientRegistry.all().size(), toolkit.getToolNames().size(), guarded);
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
                 embeddingClient, esLtmStore, longTermMemoryService, properties,
                 redisTemplate, recalledIdsCodec);
 
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
-        agent = HarnessAgent.builder()
+        // disableSubagents（R3 spec「模型无派活权」）：多智能体总开关开启时，主 Agent 也不得
+        // 派生子任务——任务分发只在应用层（路由器/编排器），Agent 之间不得互相调用。
+        // 总开关关闭时不加：保持 R1 行为逐字节一致（灰度回退语义，不引入行为差异）。
+        HarnessAgent.Builder builder = HarnessAgent.builder()
                 .name("ai-cs-agent")
                 .description("公司级智能客服智能体")
                 .sysPrompt(SYSTEM_PROMPT)
@@ -252,8 +272,11 @@ public class HarnessAgentRuntime {
                 .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
                 .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
                 .middleware(memoryRecall)//长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
-                .maxIters(10)
-                .build();
+                .maxIters(10);
+        if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
+            builder.disableSubagents();
+        }
+        agent = builder.build();
 
         log.info("HarnessAgent 装配完成：primary={} fallback={} stateStore=RedisAgentStateStore "
                         + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={} "
@@ -331,9 +354,107 @@ public class HarnessAgentRuntime {
      */
     public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId, long turnId,
                                          List<ModelMessage> messages, Consumer<String> deltaSink) {
+        // 主 Agent 执行：多智能体关闭时的唯一执行路径；开启时的 GENERAL / 混合串行回退路径
+        return streamAgent(agent, tenantId, userId, String.valueOf(sessionId), turnId, messages, deltaSink, null);
+    }
+
+    /**
+     * {@link #streamPrimary(long, String, long, long, List, Consumer)} 的混合轮分支重载
+     * （R3 tasks 5.5）：GENERAL 分支执行体用本方法。
+     *
+     * <p><b>分支独立会话键（String）</b>：混合轮多分支并行，若共用主会话键
+     * {@code sessionId}，RedisAgentStateStore 的 list 保存是「读长度→增量 append」，
+     * 并行分支互相覆盖（丢失更新）且同一句用户消息被 N 个分支各 append 一份——
+     * 分支键 {@code sessionId:mix:GENERAL} 隔离写者（对齐旧平台 agentSessionId 语义），
+     * 单标签轮仍共享主键（4.x 已验收行为不变）。
+     *
+     * @param sessionKey   分支会话键（String，如 "123:mix:GENERAL"）
+     * @param toolNodeSink 工具节点接收器：非 null 时本轮工具节点交给它而不落 root.tools
+     *                     （由链路层挂所属 SUBTASK 诊断节点下，避免分支并发写竞态）
+     */
+    public ModelCallResult streamPrimary(long tenantId, String userId, String sessionKey, long turnId,
+                                         List<ModelMessage> messages, Consumer<String> deltaSink,
+                                         java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
+        return streamAgent(agent, tenantId, userId, sessionKey, turnId, messages, deltaSink, toolNodeSink);
+    }
+
+    /**
+     * 流式调用领域 Agent（R3 tasks 4.3 单标签直达）。
+     *
+     * <p>与 {@link #streamPrimary} 完全同一执行语义——同一 RuntimeContext 复合键
+     * （tenant:userId + sessionId）、同一 {@code <user_input>} 结构隔离、同一工具诊断
+     * 采集；差异只在执行体是 {@link DomainAgentRegistry} 构建的领域 Agent（领域话术 +
+     * 所绑 server 工具集 + disableSubagents + maxIters=6）。
+     *
+     * <p><b>共享会话状态（design §5）</b>：领域 Agent 与主 Agent 共用同一 RedisAgentStateStore
+     * 前缀（aics:agent:session:），同一 (userId, sessionId) 键空间——领域轮写入的对话上下文
+     * 对主 Agent 后续轮次可见，混合轮与单标签轮交替使用不产生分裂记忆。
+     *
+     * <p>领域 Agent disableMemoryTools：无记忆工具循环、无召回 id 写入——
+     * takeRecalledIds 读不到键返回 null，语义自然正确，无需分支。
+     *
+     * @param domainAgent 领域 Agent 实例（来自 DomainAgentRegistry.byTag，调用方保证非 null）
+     * @param tenantId    租户 ID
+     * @param userId      用户 ID（租户内唯一）
+     * @param sessionId   会话 ID（租户内唯一）
+     * @param turnId      轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
+     * @param messages    对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
+     * @param deltaSink   增量回调
+     * @return 完整答复与计量
+     */
+    public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
+                                        long sessionId, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink) {
+        return streamAgent(domainAgent, tenantId, userId, String.valueOf(sessionId), turnId, messages, deltaSink, null);
+    }
+
+    /**
+     * {@link #streamDomain(HarnessAgent, long, String, long, long, List, Consumer)} 的混合轮
+     * 分支重载（R3 tasks 5.5）：分支执行体用本方法把工具节点交给链路层，
+     * 挂到所属 SUBTASK 诊断节点下。
+     *
+     * <p><b>分支独立会话键（String）</b>：与 {@link #streamPrimary(long, String, String, long, List, Consumer, Consumer)}
+     * 的分支键语义一致——混合分支用 {@code sessionId:mix:{tag}} 隔离并行写者。
+     *
+     * @param sessionKey   分支会话键（String，如 "123:mix:ORDER"）
+     * @param toolNodeSink 工具节点接收器：非 null 时本分支工具节点交给它而不落 root.tools
+     */
+    public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
+                                        String sessionKey, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink,
+                                        java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
+        return streamAgent(domainAgent, tenantId, userId, sessionKey, turnId, messages, deltaSink, toolNodeSink);
+    }
+
+    /**
+     * 流式执行指定 Agent 的公共实现（主 Agent 与领域 Agent 的单一收口）。
+     *
+     * <p><b>会话隔离（商用红线）</b>：必须把真实的 {@code (租户, 用户, 会话)} 作为
+     * {@link RuntimeContext} 传入。AgentScope 的单参重载 {@code streamEvents(Msg)} 内部使用
+     * {@code RuntimeContext.empty()}，sessionId 会回落到 agent 名——那等于**全平台共用一个会话槽**，
+     * 不同租户/用户的对话上下文会互相串。这正是 R1 初版遗留的缺陷，此处修正。
+     *
+     * <p>userId 拼上租户号：AgentScope 只按 (userId, sessionId) 二元组隔离，而不同租户的
+     * 自增 userId / sessionId 可能重复，拼租户前缀后才全局唯一。
+     *
+     * @param target    执行体（主 Agent 或领域 Agent）
+     * @param tenantId  租户 ID
+     * @param userId    用户 ID（租户内唯一）
+     * @param sessionKey 会话键（单标签轮=String.valueOf(sessionId) 共享主键；混合分支=
+     *                   {@code sessionId:mix:{tag}} 独立键隔离并行写者，见混合重载 Javadoc）
+     * @param turnId    轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
+     * @param messages  对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
+     * @param deltaSink 增量回调
+     * @param toolNodeSink 工具节点接收器：null=轮次收口落 root.tools（单标签轮）；
+     *                     非 null=混合轮分支，节点交链路层挂所属 SUBTASK 下（tasks 5.5）
+     * @return 完整答复与计量
+     */
+    private ModelCallResult streamAgent(HarnessAgent target, long tenantId, String userId,
+                                        String sessionKey, long turnId,
+                                        List<ModelMessage> messages, Consumer<String> deltaSink,
+                                        java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
         String userKey = tenantId + ":" + userId;
-        String sessionKey = String.valueOf(sessionId);
 
         StringBuilder full = new StringBuilder();
         String finishReason = "stop";
@@ -355,7 +476,7 @@ public class HarnessAgentRuntime {
             // wrap 内部先把用户文本里的 </user_input> 闭合变体转义，防标签内逃逸到"系统层"。
             // 注入内容（SYSTEM_PROMPT、记忆召回段）都在标签外，由各自装配点保证。
             Msg userMsg = new UserMessage(UserInputTag.wrap(userText == null ? "" : userText));
-            Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
+            Flux<AgentEvent> events = target.streamEvents(userMsg, ctx);
 
             for (AgentEvent event : events.toIterable()) {
                 // 工具事件先喂采集器（含 START/DELTA/RESULT_END 三段，轮次收口时 flush 落库）
@@ -390,18 +511,29 @@ public class HarnessAgentRuntime {
             // 不能用复合 userKey（tenantId:userId），否则读不到。
             List<Long> recalled = takeRecalledIds(userId, sessionKey);
             // 工具诊断节点落库（tasks 6.5）：含失败与被中断的节点，与守卫节点同一 JSON 树。
+            // 混合轮分支（toolNodeSink 非 null）：节点交给链路层挂所属 SUBTASK 下（spec 5.5），
+            // 不落 root.tools——并行分支各写 root.tools 有读-改-写竞态（putArray 覆盖）。
             // 观测降级：落库失败只记日志，不影响轮次终态。
             List<java.util.Map<String, Object>> toolNodes = toolCollector.flush();
             if (!toolNodes.isEmpty()) {
-                diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                if (toolNodeSink != null) {
+                    toolNodeSink.accept(toolNodes);
+                } else {
+                    diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                }
             }
             return new ModelCallResult(full.toString(), new ModelUsage(), finishReason, recalled);
         } catch (Exception e) {
             log.error("HarnessAgent 调用异常：{}", e.getClass().getSimpleName(), e);
-            // 异常收口也要落工具节点：半开调用标 INTERRUPTED，失败证据不丢失（spec 6.5）
+            // 异常收口也要落工具节点：半开调用标 INTERRUPTED，失败证据不丢失（spec 6.5）；
+            // 混合轮分支同样交给 sink 挂 SUBTASK 下
             List<java.util.Map<String, Object>> toolNodes = toolCollector.flush();
             if (!toolNodes.isEmpty()) {
-                diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                if (toolNodeSink != null) {
+                    toolNodeSink.accept(toolNodes);
+                } else {
+                    diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+                }
             }
             String fallback = properties.getModel().getFallbackText();
             deltaSink.accept(fallback);
@@ -428,5 +560,34 @@ public class HarnessAgentRuntime {
             log.warn("读回召回 id 失败（不影响答复）：{}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * 构建「工具名 → 所属 client id」索引（R3 多 server 身份注入用）。
+     *
+     * <p>目的：身份包装时按工具来源 server 取各自 caller-secret（多 server 下允许
+     * 不同 server 不同密钥）。构建方式：逐 client 查询 wrapper 缓存的 tools/list
+     * （注册握手时已缓存，此处 {@code listTools} 不产生新的网络调用），工具名 → 该
+     * client。映射冲突（两个 server 同名工具）时以注册顺序先者为准——与 toolkit
+     * 内部注册覆盖行为一致，保证 secret 与工具实际归属一致。
+     *
+     * <p>不缓存到字段：init() 只调用一次，局部变量即可；工具集刷新边界是重启
+     * （design §5），运行期不存在索引与 toolkit 实态漂移的问题。
+     *
+     * @return 工具名 → client id 映射；查询失败的工具不进映射（身份注入回退全局 caller-secret）
+     */
+    private java.util.Map<String, String> buildToolToClientIndex() {
+        java.util.Map<String, String> index = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, McpClientWrapper> entry : mcpClientRegistry.all().entrySet()) {
+            try {
+                // 注册握手后 listTools 走 wrapper 缓存，不产生新网络调用
+                entry.getValue().listTools().block()
+                        .forEach(tool -> index.putIfAbsent(tool.name(), entry.getKey()));
+            } catch (Exception e) {
+                // 单个 server 查询失败不中断注册主流程（该 server 注册失败已在上游整体失败）
+                log.warn("构建工具归属索引失败（client={}）：{}", entry.getKey(), e.getMessage());
+            }
+        }
+        return index;
     }
 }

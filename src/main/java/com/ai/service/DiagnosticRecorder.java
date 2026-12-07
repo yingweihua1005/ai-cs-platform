@@ -299,6 +299,156 @@ public class DiagnosticRecorder {
     }
 
     /**
+     * 混合轮 SUBTASK 诊断层级落库（R3 tasks 5.5，spec「诊断树 SHALL 包含 ROUTE 节点
+     * 与 SUBTASK 父子节点，工具调用 SHALL 挂在所属 SUBTASK 下」）。
+     *
+     * <p><b>写入口串行化（无竞态设计）</b>：本方法只在轮次执行线程（join 汇合后）调用，
+     * 不在分支线程并发写——分支线程只攒内存结果（SubtaskOutcome + 工具节点列表），
+     * 诊断写入由主执行线程收口。detail_json 是单行 JSON，读-合并-写非原子，
+     * 并行分支各写会互相覆盖（{@link #recordToolNodes} 的 putArray 是替换语义）。
+     *
+     * <p>JSON 结构（spec design §7）：
+     * <pre>
+     * "subtasks": [
+     *   { "tag": "ORDER", "label": "订单查询", "status": "success",
+     *     "elapsedMs": 3200, "failure": null,
+     *     "tools": [ { 工具节点字段（name/state/elapsedMs/args/result…） } ] }
+     * ]
+     * </pre>
+     *
+     * <p>PII 口径：工具节点字符串字段在 {@link #recordToolNodes} 同一截断+打码规则下由
+     * 本方法再过一遍 {@code PiiPatterns.mask}（recordToolNodes 的打码循环复用到此处）
+     * ——观察数据先脱敏再落库是全表红线。
+     *
+     * @param turnId   轮次 ID
+     * @param tenantId 租户 ID
+     * @param sessionId 会话 ID
+     * @param userId   用户 ID
+     * @param branches 分支结果列表（与标签同序；每个分支含状态/答复/工具节点）
+     * @return true 写入成功
+     */
+    public boolean recordSubtasks(long turnId, Long tenantId, Long sessionId, String userId,
+                                  java.util.List<com.ai.agent.MixedIntentOrchestrator.BranchRecord> branches) {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            TurnDiagnostic d = findByTurnId(turnId);
+            boolean isNew = false;
+            if (d == null) {
+                d = new TurnDiagnostic();
+                d.setTurnId(turnId);
+                d.setTenantId(tenantId);
+                d.setSessionId(sessionId);
+                d.setUserId(userId);
+                d.setStatus("RUNNING");
+                d.setCreatedAt(now);
+                isNew = true;
+            }
+            ObjectNode root = parseRoot(d.getDetailJson());
+            ArrayNode subtasks = root.putArray("subtasks");
+            for (com.ai.agent.MixedIntentOrchestrator.BranchRecord branch : branches) {
+                ObjectNode st = subtasks.addObject();
+                st.put("tag", branch.tag());
+                st.put("label", com.ai.agent.MixedIntentOrchestrator.labelFor(branch.tag()));
+                st.put("status", branch.status());
+                st.put("elapsedMs", branch.elapsedMs());
+                st.put("answerPreview", maskAndTruncate(branch.answer() == null ? "" : branch.answer()));
+                if (branch.failure() != null) {
+                    st.put("failure", branch.failure());
+                }
+                // 该分支的工具节点挂在 SUBTASK 下（spec：TOOL 挂所属 SUBTASK）
+                if (branch.tools() != null && !branch.tools().isEmpty()) {
+                    ArrayNode tools = st.putArray("tools");
+                    for (java.util.Map<String, Object> node : branch.tools()) {
+                        ObjectNode t = tools.addObject();
+                        for (java.util.Map.Entry<String, Object> e : node.entrySet()) {
+                            Object v = e.getValue();
+                            if (v == null) {
+                                t.putNull(e.getKey());
+                            } else if (v instanceof Integer i) {
+                                t.put(e.getKey(), i.intValue());
+                            } else if (v instanceof Long l) {
+                                t.put(e.getKey(), l.longValue());
+                            } else if (v instanceof Double db) {
+                                t.put(e.getKey(), db.doubleValue());
+                            } else if (v instanceof Float f) {
+                                t.put(e.getKey(), f.floatValue());
+                            } else {
+                                // 字符串字段（args/result/tool/state）统一打码（同 recordToolNodes 口径）
+                                t.put(e.getKey(), PiiPatterns.mask(String.valueOf(v)));
+                            }
+                        }
+                    }
+                }
+            }
+            // 同 recordGuardNode 第 83 行口径：改写后的 root 必须显式回写 detail_json
+            d.setDetailJson(objectMapper.writeValueAsString(root));
+            d.setUpdatedAt(now);
+            if (isNew) {
+                diagnosticRepository.save(d);
+            } else {
+                diagnosticRepository.updateById(d);
+            }
+            return true;
+        } catch (Exception e) {
+            // 观测降级：不抛异常、不影响轮次终态，只留证据
+            log.error("SUBTASK 诊断层级落库失败（不影响轮次）：turnId={} err={}",
+                    turnId, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * 通用诊断节点写入（R3 意图路由 INTENT / INTENT_CTX 节点载体）。
+     *
+     * <p>与 {@link #recordGuardNode} 同一棵 detail_json 树、同一套读-合并-写语义；
+     * 节点内容由调用方通过 mutator 构建（意图层只关心字段，不重复 JSON 样板）。
+     * 观测数据，失败只记日志，不阻断轮次。
+     *
+     * @param turnId    轮次 ID
+     * @param tenantId  租户 ID
+     * @param sessionId 会话 ID
+     * @param userId    用户 ID
+     * @param mutator   节点构建函数：入参是 detail_json 根节点，调用方在其上 put 子树
+     * @return true 写入成功；false 写入失败（已记日志，调用方无需处理）
+     */
+    public boolean recordNode(long turnId, Long tenantId, Long sessionId, String userId,
+                              java.util.function.Consumer<ObjectNode> mutator) {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            // 按 turn_id 列回查（同 recordGuardNode 的教训：主键是自增 id，不能 getById(turnId)）
+            TurnDiagnostic d = findByTurnId(turnId);
+            boolean isNew = false;
+            if (d == null) {
+                d = new TurnDiagnostic();
+                d.setTurnId(turnId);
+                d.setTenantId(tenantId);
+                d.setSessionId(sessionId);
+                d.setUserId(userId);
+                d.setStatus("RUNNING");
+                d.setCreatedAt(now);
+                isNew = true;
+            }
+            ObjectNode root = parseRoot(d.getDetailJson());
+            // 调用方在根节点上构建自己的子树（intent / intent_ctx / route 等）
+            mutator.accept(root);
+            // 改写后的 root 必须显式回写 detail_json（同第 83 行口径，漏掉会静默丢失）
+            d.setDetailJson(objectMapper.writeValueAsString(root));
+            d.setUpdatedAt(now);
+            if (isNew) {
+                diagnosticRepository.save(d);
+            } else {
+                diagnosticRepository.updateById(d);
+            }
+            return true;
+        } catch (Exception e) {
+            // 观测降级：不抛异常、不影响轮次终态，只留证据
+            log.error("诊断节点落库失败（不影响轮次）：turnId={} err={}",
+                    turnId, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
      * 按 turn_id 列查诊断行（实体主键是自增 id，{@code getById(turnId)} 语义错误——
      * E2E 实测会查不到已有行而走插入，撞 turn_id 唯一键 DuplicateKeyException）。
      *

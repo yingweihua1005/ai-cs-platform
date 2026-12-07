@@ -39,6 +39,15 @@ public class Turn {
     /** 用户原始提问。 */
     private String userMessage;
 
+    /** 意图标签（多标签逗号分隔，R3 路由层写入；NULL=多智能体层未启用）。 */
+    private String intent;
+
+    /** 路由目标：domain id / main / mixed（R3 路由层写入）。 */
+    private String routedAgent;
+
+    /** 订单号槽位（当前句或会话上文解析，回写进轮次供排障与审计）。 */
+    private String slotOrderNo;
+
     /** 状态：PENDING/RUNNING/SUCCEEDED/FAILED/INTERRUPTED。 */
     private String status;
 
