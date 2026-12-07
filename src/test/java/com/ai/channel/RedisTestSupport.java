@@ -17,7 +17,7 @@ import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactor
  *
  * @author ai-cs-platform
  */
-final class RedisTestSupport {
+public final class RedisTestSupport {
 
     private RedisTestSupport() {
         // 工具类禁止实例化
@@ -32,7 +32,7 @@ final class RedisTestSupport {
      *
      * @return 已就绪的连接工厂（Lettuce 惰性建连，首次命令时真正握手）
      */
-    static LettuceConnectionFactory connectionFactory() {
+    public static LettuceConnectionFactory connectionFactory() {
         String addr = System.getenv().getOrDefault("AICS_TEST_REDIS", "127.0.0.1:6379");
         String[] parts = addr.split(":");
         RedisStandaloneConfiguration config =
