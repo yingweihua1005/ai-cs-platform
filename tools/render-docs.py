@@ -119,6 +119,11 @@ INPUT_GUARD_PARTS = [
     ("test-report-m5.md", "§5 自测报告（七项 E2E 真实证据 / 实现期 2 个真实缺陷 / 边界如实标注 / 实现代码清单）"),
 ]
 
+# §5 增量：守卫增强 + 内容安全（待用户确认；实现完成后在此追加 test-report-m6.md）
+GUARD_ENHANCEMENT_PARTS = [
+    ("design-guard-enhancement.md", "守卫增强 + 内容安全（现状缺口逐条证据 / 内容类目 / 复核类目化 / 多轮窗口 / 输出复检 / 红队语料评测 / 决策点 D-GM-1~4）"),
+]
+
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
 # 这样讲解内容不污染 spec.md 的契约结构，避免「四不像」。
 OVERVIEW_PARTS = [
@@ -714,6 +719,10 @@ def main():
          "R1 §5 输入守卫技术方案",
          "三级判定 · 小模型语义复核只收紧不放松 · 结构隔离 · 输出侧打码 · 多实例语义 · 决策点 D-G-1~6",
          INPUT_GUARD_PARTS),
+        ("R1-守卫增强与内容安全方案.html",
+         "R1 守卫增强 + 内容安全技术方案",
+         "内容安全类目 · 注入覆盖增强（同义改写/编码/多轮/输出侧） · 红队语料回归评测 · 决策点 D-GM-1~4",
+         GUARD_ENHANCEMENT_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",
