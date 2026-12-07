@@ -67,6 +67,8 @@ class WecomIdentityServiceTest {
     private org.springframework.context.annotation.AnnotationConfigApplicationContext ctx;
     private WecomIdentityService service;
     private com.ai.repository.ChannelIdentityRepository identityRepository;
+    private com.ai.repository.PlatformUserRepository platformUserRepository;
+    private com.ai.repository.ChannelUserBindingRepository bindingRepository;
 
     /**
      * 测试配置：手工装配与生产等价的数据访问栈。
@@ -79,7 +81,9 @@ class WecomIdentityServiceTest {
      * 因为测试类本身不会被注册为 bean。故放在 Ctx 上而不是 WecomIdentityServiceTest 上。
      */
     @TestConfiguration
-    @EnableTransactionManagement
+    // 与 Spring Boot 自动配置一致用 CGLIB（spring.aop.proxy-target-class 默认 true）：
+    // Repository 继承 IRepository 接口，JDK 代理会变成接口的代理，按具体类注入会失败。
+    @EnableTransactionManagement(proxyTargetClass = true)
     @MapperScan(basePackages = "com.ai.mapper",
             sqlSessionFactoryRef = "testSqlSessionFactory",
             annotationClass = org.apache.ibatis.annotations.Mapper.class)
@@ -181,22 +185,41 @@ class WecomIdentityServiceTest {
         ctx = new org.springframework.context.annotation.AnnotationConfigApplicationContext();
         ctx.register(Ctx.class, WecomIdentityService.class,
                 com.ai.repository.ChannelIdentityRepository.class,
-                com.ai.repository.SessionRepository.class);
+                com.ai.repository.SessionRepository.class,
+                com.ai.repository.PlatformUserRepository.class,
+                com.ai.repository.ChannelUserBindingRepository.class);
         ctx.refresh();
         service = ctx.getBean(WecomIdentityService.class);
         identityRepository = ctx.getBean(com.ai.repository.ChannelIdentityRepository.class);
+        platformUserRepository = ctx.getBean(com.ai.repository.PlatformUserRepository.class);
+        bindingRepository = ctx.getBean(com.ai.repository.ChannelUserBindingRepository.class);
         // 每个测试开始前注入租户身份：与生产渠道消费路径行为一致（拦截器从这读租户）
         TenantContext.set(TENANT_ID, "test-runner");
     }
 
     @AfterEach
     void tearDown() {
-        // 清理本测试创建的映射与会话（按 UUID 前缀识别），并清掉 ThreadLocal 防串扰
+        // 清理本测试创建的绑定、映射、会话与主账号（按 external_user_id 的 UUID 前缀识别），
+        // 并清掉 ThreadLocal 防串扰。user_id 是数字主账号，不能再用字符串前缀定位，
+        // 改由映射行的 externalUserId 前缀反查绑定行与主账号再清四张表。
         try {
             List<ChannelIdentity> rows = identityRepository.list(new LambdaQueryWrapper<ChannelIdentity>()
-                    .likeRight(ChannelIdentity::getUserId, "wecom:itest-"));
+                    .likeRight(ChannelIdentity::getExternalUserId, "itest-"));
             for (ChannelIdentity row : rows) {
+                // 先删绑定：它引用主账号，且一人一号——同一 external 的多条映射共用一个绑定
+                com.ai.entity.ChannelUserBinding binding =
+                        bindingRepository.find(WecomIdentityService.CHANNEL_WECOM, row.getExternalUserId());
+                Long mainUserId = binding != null ? binding.getUserId() : null;
+                if (binding != null) {
+                    bindingRepository.removeById(binding.getId());
+                }
                 identityRepository.removeById(row.getId());
+                if (row.getSessionId() != null) {
+                    ctx.getBean(com.ai.repository.SessionRepository.class).removeById(row.getSessionId());
+                }
+                if (mainUserId != null) {
+                    platformUserRepository.removeById(mainUserId);
+                }
             }
         } finally {
             TenantContext.clear();
@@ -210,23 +233,29 @@ class WecomIdentityServiceTest {
     }
 
     @Test
-    @DisplayName("首次接入自动建号：建映射 + 建会话，内部 userId 带渠道前缀")
+    @DisplayName("首次接入自动建号：分配数字主账号 + 建映射 + 建会话")
     void firstAccessCreatesIdentityAndSession() {
         String ext = externalUser();
 
         WecomIdentityService.ResolvedIdentity r = service.resolveOrCreate(ext, "", "single");
 
         assertNotNull(r.userId());
-        assertTrue(r.userId().startsWith("wecom:"), "内部 userId 必须带 wecom: 前缀");
+        assertTrue(r.userId().matches("\\d+"), "user_id 必须是纯数字平台主账号（查订单/MCP 验签要求）");
         assertNotNull(r.sessionId());
 
-        // 映射行真实落库且绑定该会话
+        // 主账号在 platform_user 表真实存在（不是凭空拼的字符串）
+        assertNotNull(platformUserRepository.getById(Long.valueOf(r.userId())),
+                "主账号必须在 platform_user 表有对应实体行");
+
+        // 映射行真实落库：external_user_id 只存凭证，user_id 存数字主账号
         ChannelIdentity row = identityRepository.getOne(new LambdaQueryWrapper<ChannelIdentity>()
                 .eq(ChannelIdentity::getExternalUserId, ext)
                 .eq(ChannelIdentity::getExternalChatId, ""));
         assertNotNull(row);
         assertEquals("single", row.getChatType());
+        assertEquals(r.userId(), row.getUserId());
         assertEquals(r.sessionId(), row.getSessionId());
+        assertEquals(ext, row.getExternalUserId(), "原始凭证必须保持不变");
     }
 
     @Test
@@ -304,6 +333,53 @@ class WecomIdentityServiceTest {
             // 全部线程解析到同一身份：uk 约束 + 冲突回查的真实效果
             assertEquals(1, sessionIds.size(), "并发建号必须收敛到同一会话");
             assertEquals(1, userIds.size());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @DisplayName("并发跨群首次接入：不同 chat 并发仍收敛到同一个数字主账号（绑定 uk 生效）")
+    void concurrentDifferentChatsShareOneMainAccount() throws Exception {
+        String ext = externalUser();
+        int threads = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            CountDownLatch ready = new CountDownLatch(threads);
+            CountDownLatch go = new CountDownLatch(1);
+            List<Future<WecomIdentityService.ResolvedIdentity>> futures = new java.util.ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                String chatId = "chat-concurrent-" + i;
+                futures.add(pool.submit(() -> {
+                    TenantContext.set(TENANT_ID, "cross-chat-" + Thread.currentThread().getName());
+                    ready.countDown();
+                    try {
+                        go.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(e);
+                    }
+                    try {
+                        return service.resolveOrCreate(ext, chatId, "group");
+                    } finally {
+                        TenantContext.clear();
+                    }
+                }));
+            }
+            ready.await(5, TimeUnit.SECONDS);
+            go.countDown();
+
+            java.util.Set<String> userIds = new java.util.HashSet<>();
+            java.util.Set<Long> sessionIds = new java.util.HashSet<>();
+            for (Future<WecomIdentityService.ResolvedIdentity> f : futures) {
+                WecomIdentityService.ResolvedIdentity r = f.get(10, TimeUnit.SECONDS);
+                userIds.add(r.userId());
+                sessionIds.add(r.sessionId());
+            }
+            // 一人一号：不同 chat 并发建会话，但绑定 uk 保证主账号只有一个
+            assertEquals(1, userIds.size(), "同一凭证跨群并发必须共用同一平台主账号");
+            // 多会话：每个 chat 独立 session，不能因为共用主账号而串会话
+            assertEquals(threads, sessionIds.size(), "不同群必须各自独立会话");
         } finally {
             pool.shutdownNow();
         }

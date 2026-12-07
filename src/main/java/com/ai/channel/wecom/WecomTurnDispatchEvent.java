@@ -28,7 +28,7 @@ public record WecomTurnDispatchEvent(
         /** 会话类型 single / group。 */
         String chatType,
 
-        /** 内部用户 ID（身份映射结果，wecom:{external_user_id}）。 */
+        /** 平台数字主账号 ID（身份映射结果，platform_user.id 的字符串形式）。 */
         String userId,
 
         /** 内部会话 ID（身份映射结果，续接会话）。 */

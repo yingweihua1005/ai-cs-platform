@@ -3,6 +3,7 @@ package com.ai.channel.wecom;
 import com.ai.entity.ChannelIdentity;
 import com.ai.entity.Session;
 import com.ai.repository.ChannelIdentityRepository;
+import com.ai.repository.ChannelUserBindingRepository;
 import com.ai.repository.SessionRepository;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -24,10 +25,18 @@ import org.springframework.transaction.annotation.Transactional;
  * 显式声明（StartupConfigValidator 启用时 fail-fast 校验非空且租户存在）。不做「默认租户」
  * 隐式回落：填错租户是配置事故，宁可启动失败也不静默写错租户的数据。
  *
- * <p><b>首次接入自动建号</b>（spec Scenario）：映射行不存在时创建内部 user_id
- * （格式 {@code wecom:{external_user_id}}，跨渠道可读且稳定）并新建会话，映射行
- * 携带 session_id 落库。并发首次接入的竞态由 uk 唯一约束兜底：插入冲突后回查
- * 已有行（与 TurnServiceImpl.submit 幂等键冲突回查同一模式）。
+ * <p><b>身份模型（V6 + V7 统一账号体系）</b>：{@code user_id} 是平台主账号 id（纯数字，
+ * 由 {@code platform_user} 表自增分配，与订单库 customer_user_id 同一数字空间），
+ * 不是渠道凭证的拼接。外部 userid 只作凭证留在 {@code external_user_id}，永不作业务主键。
+ * 主账号由 {@code channel_user_binding} 按「租户 + 渠道 + 凭证」唯一绑定：
+ * 同一企微人的单聊、群 A、群 B（乃至未来 App / Web）共用同一个数字主账号，
+ * 只有 session 按会话上下文隔离——与京东 unionId / 微信 unionid 同构。
+ * 这样换端、查订单/物流、MCP HMAC 验签全部用同一个数字主账号。
+ *
+ * <p><b>首次接入自动建号</b>（spec Scenario）：映射行不存在时先经绑定表解析/创建
+ * 主账号（uk 冲突由绑定 repository 回查胜者并回收孤儿号），再新建会话，
+ * 映射行携带 user_id + session_id 落库。映射行自身的 uk 冲突同样回查已有行
+ * （与 TurnServiceImpl.submit 幂等键冲突回查同一模式）。
  *
  * <p><b>会话续接</b>（spec Scenario「跨实例身份一致」）：映射状态全在 MySQL，
  * 任意实例处理同一条外部身份都查到同一行、同一 session——无 JVM 内存状态，
@@ -49,6 +58,8 @@ public class WecomIdentityService {
 
     private final ChannelIdentityRepository identityRepository;
     private final SessionRepository sessionRepository;
+    /** 渠道凭证 → 平台主账号的唯一绑定（一人一号，跨会话稳定）。 */
+    private final ChannelUserBindingRepository bindingRepository;
     private final WecomPropertiesSupplier propertiesSupplier;
 
     /**
@@ -88,8 +99,12 @@ public class WecomIdentityService {
             return new ResolvedIdentity(row.getUserId(), row.getSessionId());
         }
 
-        // 2) 首次接入：建内部用户 ID + 新会话 + 映射行（事务保证三者一致）
-        String internalUserId = internalUserIdOf(externalUserId);
+        // 2) 本会话首次接入：先经绑定表拿到「这个人」的数字主账号，再建新会话。
+        //    关键：绑定按 (channel, external_user_id) 唯一，不含 chat——单聊/群 A/群 B
+        //    会复用同一个主账号，只有 session 按 chat 隔离。绝不再用 external_user_id
+        //    拼字符串，否则查订单/MCP HMAC 验签全部失效。
+        Long mainUserId = bindingRepository.resolveOrCreate(CHANNEL_WECOM, externalUserId);
+        String internalUserId = String.valueOf(mainUserId);
         Session session = new Session();
         // session.user_id 记内部用户 ID：turn/记忆等按该 ID 关联（租户拦截器自动注入 tenant_id）
         session.setUserId(internalUserId);
@@ -120,7 +135,10 @@ public class WecomIdentityService {
             // （无映射指向，无害，靠后续清理任务回收）。
             ChannelIdentity row = waitForRacedRow(externalUserId, chatId);
             if (row != null) {
-                log.info("渠道身份映射并发建号，回查命中：external={} chat={} -> userId={} sessionId={}",
+                // 并发败者：本事务建的 session 成了孤儿（uk 冲突行属于胜者，无映射指向，
+                // 无害）。主账号不在这里回收——它由绑定表统一持有，胜者行指向的正是
+                // 同一个绑定主账号（uk 保证），本事务没有额外分配号源。
+                log.info("渠道身份映射并发建号，回查命中胜者行：external={} chat={} -> userId={} sessionId={}",
                         externalUserId, chatId, row.getUserId(), row.getSessionId());
                 return new ResolvedIdentity(row.getUserId(), row.getSessionId());
             }
@@ -195,20 +213,6 @@ public class WecomIdentityService {
     }
 
     /**
-     * 内部用户 ID 生成规则：{@code wecom:{external_user_id}}。
-     *
-     * <p>为什么带渠道前缀：turn.user_id / session.user_id / long_term_memory.user_id
-     * 是全平台共享的命名空间，HTTP 侧是账号体系的用户名；带前缀保证渠道用户
-     * 不会与真实账号撞名（外部 userid 语义由企微定义，前缀隔离两个来源）。
-     *
-     * @param externalUserId 企微 userid
-     * @return 内部用户 ID
-     */
-    static String internalUserIdOf(String externalUserId) {
-        return CHANNEL_WECOM + ":" + externalUserId;
-    }
-
-    /**
      * 渠道身份查询条件封装（tenant_id 由拦截器注入，这里只表达业务键）。
      */
     private record ChannelIdentityQuery(String externalUserId, String chatId) {
@@ -223,7 +227,7 @@ public class WecomIdentityService {
     /**
      * 解析结果：内部用户 ID + 绑定会话 ID（值对象，不可变）。
      *
-     * @param userId    内部用户 ID（wecom:{external_user_id}）
+     * @param userId    平台数字主账号 ID（platform_user.id，字符串形式，纯数字）
      * @param sessionId 绑定会话 ID（同一外部身份恒定）
      */
     public record ResolvedIdentity(String userId, Long sessionId) {
