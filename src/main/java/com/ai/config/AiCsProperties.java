@@ -299,6 +299,20 @@ public class AiCsProperties {
 
         /** 单次工具调用超时（毫秒）。超时以「工具失败结果」回喂模型，不中断整轮。 */
         private Integer timeoutMs;
+
+        /**
+         * 调用方身份令牌签名密钥（安全红线，tasks 6.4）：HMAC-SHA256(userId, secret)，
+         * 由平台在「模型 → MCP」调用边界注入 callerToken 并覆盖模型填写的任何值；
+         * MCP server 端校验签名并把数据归属过滤放进 SQL，形成双端防御。
+         * 必须显式配置（StartupConfigValidator fail-fast），生产走密钥管理系统。
+         */
+        private String callerSecret;
+
+        /**
+         * MCP 协议端点路径（可空）：base-url 通常已含 /mcp 路径；仅当 base-url 只给根地址
+         * （如 http://127.0.0.1:8081）时用它补全。McpToolkitConfig 负责去重斜杠拼接。
+         */
+        private String endpoint;
     }
 
     /**

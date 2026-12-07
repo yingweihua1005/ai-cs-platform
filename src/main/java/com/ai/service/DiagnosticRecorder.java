@@ -229,6 +229,76 @@ public class DiagnosticRecorder {
     }
 
     /**
+     * 记录工具调用诊断节点（tasks 6.5）：把本轮所有 MCP 工具调用（含失败/被中断的）
+     * 合并进 detail_json 的 {@code tools} 数组，与 guard 节点同一棵 JSON 树。
+     *
+     * <p>节点由 {@code ToolCallCollector} 从事件流采集（工具名/状态/耗时/入参/返回摘要），
+     * 入参返回摘要已在采集侧截断；本方法对字符串字段再过一遍 PII 打码（spec 6.5 判据：
+     * 落库的入参返回必须已脱敏——采集侧截断不等于打码）。
+     *
+     * <p>幂等语义：重复调用以最后一次为准（tools 数组整体覆盖），轮次收口只调一次，
+     * 属防御性重入保护。
+     *
+     * @param turnId 轮次 ID
+     * @param nodes  采集器 flush 出的工具节点列表（可为空，空则不写）
+     * @return true 写入成功；false 写入失败（已记 error，调用方无需处理）
+     */
+    public boolean recordToolNodes(long turnId, java.util.List<java.util.Map<String, Object>> nodes) {
+        if (nodes == null || nodes.isEmpty()) {
+            return true;
+        }
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            // 按 turn_id 列回查（同 recordGuardNode 的教训：主键是自增 id，不能 getById(turnId)）
+            TurnDiagnostic d = findByTurnId(turnId);
+            boolean isNew = false;
+            if (d == null) {
+                d = new TurnDiagnostic();
+                d.setTurnId(turnId);
+                d.setStatus("RUNNING");
+                d.setCreatedAt(now);
+                isNew = true;
+            }
+            ObjectNode root = parseRoot(d.getDetailJson());
+            ArrayNode tools = root.putArray("tools");
+            for (java.util.Map<String, Object> node : nodes) {
+                ObjectNode t = tools.addObject();
+                for (java.util.Map.Entry<String, Object> e : node.entrySet()) {
+                    Object v = e.getValue();
+                    if (v == null) {
+                        t.putNull(e.getKey());
+                    } else if (v instanceof Integer i) {
+                        t.put(e.getKey(), i.intValue());
+                    } else if (v instanceof Long l) {
+                        t.put(e.getKey(), l.longValue());
+                    } else if (v instanceof Double db) {
+                        t.put(e.getKey(), db.doubleValue());
+                    } else if (v instanceof Float f) {
+                        t.put(e.getKey(), f.floatValue());
+                    } else {
+                        // 字符串字段（args/result/tool/state）统一打码：工具入参/返回可能含手机号等 PII
+                        t.put(e.getKey(), PiiPatterns.mask(String.valueOf(v)));
+                    }
+                }
+            }
+            // 同 recordGuardNode 第 83 行口径：改写后的 root 必须显式回写 detail_json
+            d.setDetailJson(objectMapper.writeValueAsString(root));
+            d.setUpdatedAt(now);
+            if (isNew) {
+                diagnosticRepository.save(d);
+            } else {
+                diagnosticRepository.updateById(d);
+            }
+            return true;
+        } catch (Exception e) {
+            // 观测降级：不抛异常、不影响轮次终态，只留证据
+            log.error("工具诊断节点落库失败（不影响轮次）：turnId={} err={}",
+                    turnId, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
      * 按 turn_id 列查诊断行（实体主键是自增 id，{@code getById(turnId)} 语义错误——
      * E2E 实测会查不到已有行而走插入，撞 turn_id 唯一键 DuplicateKeyException）。
      *

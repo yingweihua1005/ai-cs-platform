@@ -74,6 +74,9 @@ public class StartupConfigValidator implements InitializingBean {
 
         // ---- MCP：工具能力的事实源，缺失即不可用 ----
         requireText(properties.getMcp().getBaseUrl(), "ai.cs.mcp.base-url", missing);
+        // 身份令牌签名密钥是安全红线（tasks 6.4）：不配密钥则「身份注入」退化为摆设，
+        // MCP server 端一律验签失败——表现为「所有订单都查不到」的静默失效，必须 fail-fast。
+        requireText(properties.getMcp().getCallerSecret(), "ai.cs.mcp.caller-secret", missing);
 
         // ---- 长期记忆（M2）：启用时 ES/embedding 配置必须齐全 ----
         // 关键：不允许「配了 enabled=true 但缺地址/密钥」却静默以无记忆模式启动；

@@ -158,9 +158,17 @@ ai:
       fallback-text: "抱歉，智能服务暂时不可用，请稍后再试。"
 
     mcp:
-      # 工具能力的事实源：启动时对它做 tools/list，不可达则启动失败（不做「无工具」静默启动）
+      # 工具能力的事实源：启动时对它做 tools/list，不可达则启动失败（不做「无工具」静默启动）。
+      # 地址变更不应要求改代码（spec tool-calling「端点变更不应要求改代码」）。
       base-url: ${AICS_MCP_BASE_URL:http://127.0.0.1:8081/mcp}
-      timeout-ms: 5000
+      # MCP 协议端点路径：base-url 已含 /mcp 时留空拼接不重复（McpToolkitConfig 归一化处理）。
+      endpoint: ${AICS_MCP_ENDPOINT:}
+      # 单工具调用超时（毫秒）：超时以「工具失败结果」回喂模型，不中断整轮（tasks 6.3）。
+      timeout-ms: 15000
+      # 调用方身份令牌签名密钥：与 mcp-test-server 的 CALLER_SECRET 严格一致。
+      # 身份注入是安全红线（tasks 6.4）：HMAC-SHA256(userId, secret)，服务端注入、模型不可伪造；
+      # MCP server 端校验签名并把归属过滤放进 SQL，双端防御。生产换强随机值并走密钥管理。
+      caller-secret: ${AICS_MCP_CALLER_SECRET:}
 
     memory:
       # 长期记忆（M2）：MySQL 事实源 + ES 派生向量索引 + OpenAI 兼容 embedding。

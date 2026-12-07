@@ -14,6 +14,10 @@ import com.ai.service.LongTermMemoryService;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.ModelUsage;
+import com.ai.service.DiagnosticRecorder;
+import com.ai.tool.IdentityGuardedTool;
+import com.ai.tool.ToolCallCollector;
+import com.ai.tool.TracedTool;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
@@ -22,7 +26,9 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.transport.ProxyConfig;
+import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.redis.RedisDistributedStore;
 import io.agentscope.extensions.redis.state.RedisAgentStateStore;
@@ -97,6 +103,12 @@ public class HarnessAgentRuntime {
 
     /** 召回 id 编解码（M2）。 */
     private final RecalledIdsCodec recalledIdsCodec;
+
+    /** MCP 客户端包装（tasks 6.1：工具清单的唯一事实源）。 */
+    private final McpClientWrapper mcpClientWrapper;
+
+    /** 诊断落库（tasks 6.5：工具节点合并进 turn_diagnostic）。 */
+    private final DiagnosticRecorder diagnosticRecorder;
 
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
@@ -191,6 +203,35 @@ public class HarnessAgentRuntime {
         Toolkit toolkit = new Toolkit();
         // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
         toolkit.registerTool(memoryTools);
+        // MCP 工具注册（tasks 6.1/6.2）：tools/list 是唯一事实源——工具名/schema/描述全部
+        // 来自 server 端返回，代码零工具名清单。注册即握手：失败抛异常 → 应用启动失败，
+        // 不做「无工具静默启动」（无工具的 Agent 会编造业务数据）。
+        try {
+            toolkit.registerMcpClient(mcpClientWrapper).block();
+        } catch (Exception e) {
+            throw new IllegalStateException("MCP 工具注册失败（endpoint="
+                    + properties.getMcp().getBaseUrl() + "）：无可用业务工具，拒绝以降级状态启动", e);
+        }
+        // schema 驱动的工具包装（tasks 6.4/6.5）：判定依据是 inputSchema.properties 是否含
+        // callerToken 字段——身份保护范围由 server 端 schema 自描述，本工程不维护工具名清单。
+        //   身份包装（内层）：注入 HMAC 签名的 callerToken，覆盖模型填写的任何值（安全红线）；
+        //   追踪包装（外层）：注入当前轮次 turnId 作 traceId，MCP server 据此做分段计时。
+        int guarded = 0;
+        for (String toolName : new java.util.LinkedHashSet<>(toolkit.getToolNames())) {
+            AgentTool original = toolkit.getTool(toolName);
+            if (original == null) {
+                continue; // 注册表竞态下的防御：跳过而非 NPE
+            }
+            AgentTool wrapped = original;
+            if (IdentityGuardedTool.needsGuard(original)) {
+                wrapped = new IdentityGuardedTool(wrapped, properties.getMcp().getCallerSecret());
+                guarded++;
+            }
+            toolkit.removeTool(toolName);
+            toolkit.registerAgentTool(new TracedTool(wrapped));
+        }
+        log.info("MCP 工具注册完成：total={} identityGuarded={}",
+                toolkit.getToolNames().size(), guarded);
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
                 embeddingClient, esLtmStore, longTermMemoryService, properties,
                 redisTemplate, recalledIdsCodec);
@@ -283,11 +324,12 @@ public class HarnessAgentRuntime {
      * @param tenantId  租户 ID
      * @param userId    用户 ID（租户内唯一）
      * @param sessionId 会话 ID（租户内唯一）
+     * @param turnId    轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
      * @param messages  对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
      * @param deltaSink 增量回调
      * @return 完整答复与计量
      */
-    public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId,
+    public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId, long turnId,
                                          List<ModelMessage> messages, Consumer<String> deltaSink) {
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
         String userKey = tenantId + ":" + userId;
@@ -295,10 +337,18 @@ public class HarnessAgentRuntime {
 
         StringBuilder full = new StringBuilder();
         String finishReason = "stop";
+        // 身份与轮次上下文（tasks 6.4/6.5 的载体）：
+        //   userId(键) = tenant:userId 复合值，供 AgentStateStore 做键隔离；
+        //   ctx.userId(纯数字) = MCP 身份契约（IdentityGuardedTool 签名用，复合值会验签失败）；
+        //   ctx.turnId = 跨进程链路追踪（TracedTool 注入 traceId）+ 工具诊断归属当前轮次。
         RuntimeContext ctx = RuntimeContext.builder()
                 .userId(userKey)
                 .sessionId(sessionKey)
                 .build();
+        ctx.put("userId", userId);
+        ctx.put("turnId", turnId);
+        // 工具诊断采集器：每轮一个实例（短生命周期对象，不跨轮共享，免疫线程池复用串轮）
+        ToolCallCollector toolCollector = new ToolCallCollector();
         try {
             // 结构隔离（tasks §5.3，spec Requirement「结构隔离与输出侧防护」）：
             // 用户原文统一包裹进 <user_input> 标签——两条链路共用本方法，单一收口（D-G-3）。
@@ -308,6 +358,8 @@ public class HarnessAgentRuntime {
             Flux<AgentEvent> events = agent.streamEvents(userMsg, ctx);
 
             for (AgentEvent event : events.toIterable()) {
+                // 工具事件先喂采集器（含 START/DELTA/RESULT_END 三段，轮次收口时 flush 落库）
+                toolCollector.onEvent(event);
                 if (event instanceof TextBlockDeltaEvent delta) {
                     String piece = delta.getDelta();
                     if (piece != null && !piece.isEmpty()) {
@@ -337,9 +389,20 @@ public class HarnessAgentRuntime {
             // 注意：中间件按纯 userId 写 key（identity.userId()），这里必须用同一格式，
             // 不能用复合 userKey（tenantId:userId），否则读不到。
             List<Long> recalled = takeRecalledIds(userId, sessionKey);
+            // 工具诊断节点落库（tasks 6.5）：含失败与被中断的节点，与守卫节点同一 JSON 树。
+            // 观测降级：落库失败只记日志，不影响轮次终态。
+            List<java.util.Map<String, Object>> toolNodes = toolCollector.flush();
+            if (!toolNodes.isEmpty()) {
+                diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+            }
             return new ModelCallResult(full.toString(), new ModelUsage(), finishReason, recalled);
         } catch (Exception e) {
             log.error("HarnessAgent 调用异常：{}", e.getClass().getSimpleName(), e);
+            // 异常收口也要落工具节点：半开调用标 INTERRUPTED，失败证据不丢失（spec 6.5）
+            List<java.util.Map<String, Object>> toolNodes = toolCollector.flush();
+            if (!toolNodes.isEmpty()) {
+                diagnosticRecorder.recordToolNodes(turnId, toolNodes);
+            }
             String fallback = properties.getModel().getFallbackText();
             deltaSink.accept(fallback);
             return new ModelCallResult(fallback, null, "FALLBACK");

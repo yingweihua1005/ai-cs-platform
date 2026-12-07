@@ -236,7 +236,7 @@ public class TurnServiceImpl implements TurnService {
             List<ModelMessage> messages = new ArrayList<>();
             messages.add(ModelMessage.user(modelInput));
             ModelCallResult result = agentRuntime.streamPrimary(
-                    tenantId, identity.getUserId(), sessionId, messages,
+                    tenantId, identity.getUserId(), sessionId, turnId, messages,
                     delta -> eventPublisher.publish(turnId, tenantId, "delta", delta));
 
             // 4) 终态：FALLBACK 表示模型全耗尽，按失败落库；否则成功

@@ -252,7 +252,7 @@ public class TurnChatServiceImpl implements TurnChatService {
             messages.add(ModelMessage.user(modelInput));
             // 调模型,流式调用 Agent，把 delta 直写 SSE 响应体，是流式的，一直流给前端
             ModelCallResult result = agentRuntime.streamPrimary(
-                    identity.getTenantId(), identity.getUserId(), sessionId, messages,
+                    identity.getTenantId(), identity.getUserId(), sessionId, turnId, messages,
                     delta -> sendDelta(emitter, turnId, seq, delta, clientGone));// ← 内容从这里出去
 
 
