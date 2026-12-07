@@ -39,6 +39,14 @@ public class TurnEventPublisher {
     private final ObjectMapper objectMapper;
 
     /**
+     * 渠道回传实现列表（可选依赖：无渠道 Bean 时 orderedStream 为空，纯 Web 部署照常启动）。
+     *
+     * <p>用 ObjectProvider 而非直接注入 List：Spring 对「零实现」的 List 注入在部分版本
+     * 会报 NoSuchBeanDefinition，ObjectProvider 天然容忍空实现；多实现时按 @Order 逐个调用。
+     */
+    private final org.springframework.beans.factory.ObjectProvider<TurnEventRelay> turnEventRelays;
+
+    /**
      * 发布一个事件：生成 seq → 落库兜底 → Pub/Sub 实时推送。
      *
      * <p>注意落库用的是 turnId 对应的身份快照（调用方传 tenantId），
@@ -86,7 +94,38 @@ public class TurnEventPublisher {
             log.warn("轮次事件发布失败（SSE 可走 DB 续读兜底）：turnId={} seq={} err={}",
                     turnId, seq, e.getClass().getSimpleName());
         }
+
+        // 4) 渠道回传：在事件唯一出口把 delta/terminal 同步给渠道层（企微）。
+        //    此处只在执行该 turn 的实例上运行（轮次租约保证单执行实例），渠道层再经 Redis
+        //    频道转发给持连接实例；单个渠道实现异常被内部吞掉，不影响轮次主链路。
+        relayToChannels(turnId, type, payload);
         return event;
+    }
+
+    /**
+     * 把轮次事件转发给所有已注册的渠道回传实现（当前为企微，未来可加飞书/钉钉）。
+     *
+     * <p>调用时机与位置：{@link #publish} 的唯一出口，每条 delta/terminal/status 都会经过。
+     * 渠道路由由各实现自行判断（如企微实现按 turnId 映射是否存在决定是否回传），core 不做
+     * 渠道识别——保持 core 对具体渠道零依赖。
+     *
+     * <p>降级：无渠道实现时 orderedStream 为空，本方法为空操作；单个实现抛异常只记 warn，
+     * 不阻断同批其他渠道，也不影响已完成的 SSE/DB 送达。
+     *
+     * @param turnId  轮次 ID
+     * @param type    事件类型（delta / status / terminal）
+     * @param payload 载荷文本（原样透传，渠道层按类型解释）
+     */
+    private void relayToChannels(long turnId, String type, String payload) {
+        turnEventRelays.orderedStream().forEach(relay -> {
+            try {
+                relay.relay(turnId, type, payload);
+            } catch (Exception e) {
+                // 渠道回传属于旁路：SSE/DB 已完成送达，渠道失败不让轮次主链路挂掉
+                log.warn("轮次事件渠道回传失败（不阻断）：turnId={} type={} relay={} err={}",
+                        turnId, type, relay.getClass().getSimpleName(), e.getClass().getSimpleName());
+            }
+        });
     }
 
     /**

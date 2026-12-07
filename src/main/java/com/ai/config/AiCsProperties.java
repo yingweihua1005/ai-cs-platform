@@ -447,6 +447,15 @@ public class AiCsProperties {
 
         /** 流式回复硬时限（毫秒）：从首次推送起必须在此时间内 finish，否则被服务端结束。 */
         private Integer streamDeadlineMs;
+
+        /**
+         * 本 Bot 绑定的租户 ID（tasks 7.4）。启用渠道时缺失即启动失败。
+         *
+         * <p>R1 单 Bot 单租户：企微渠道收到的所有消息都归属该租户。不做隐式默认租户
+         * ——填错租户写出的数据是真实事故，缺失时 fail-fast 比静默回落安全。
+         * 多租户多 Bot 的映射扩展（tenant_app 表）留 R2+。
+         */
+        private Long tenantId;
     }
 
     /**

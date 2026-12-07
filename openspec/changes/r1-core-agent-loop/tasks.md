@@ -276,28 +276,28 @@
 
 ## 7. 渠道接入（wecom-channel · 企微智能机器人长连接）
 
-- [ ] 7.1 分布式选主：Redis 租约 `aics:channel:conn:{botId}`（SET NX PX + 看门狗续期 + 释放）。
+- [x] 7.1 分布式选主：Redis 租约 `aics:channel:conn:{botId}`（SET NX PX + 看门狗续期 + 释放）。
       判据：双实例同时启动只有一个建连；待命实例不建连；主实例释放后待命实例可接管。
-- [ ] 7.2 WebSocket 客户端：连接 `wss://openws.work.weixin.qq.com` → `aibot_subscribe`（BotID+Secret）
+- [x] 7.2 WebSocket 客户端：连接 `wss://openws.work.weixin.qq.com` → `aibot_subscribe`（BotID+Secret）
       → 心跳 → 断线退避重连 → 订阅失败明确告警。**无官方 Java SDK，按协议自行实现**。
       判据：真实建连并订阅成功；断网后自动重连；订阅失败有明确错误日志而非静默。
-- [ ] 7.3 入站解析：`aibot_msg_callback`（群聊去 `@机器人` 前缀 / 单聊取 userid）、`msgid` 去重。
+- [x] 7.3 入站解析：`aibot_msg_callback`（群聊去 `@机器人` 前缀 / 单聊取 userid）、`msgid` 去重。
       判据：群聊与单聊均能正确取到提问正文；重复 `msgid` 不产生第二轮。
-- [ ] 7.4 身份映射：`channel_identity` 落库，群聊与单聊会话隔离。
+- [x] 7.4 身份映射：`channel_identity` 落库，群聊与单聊会话隔离。
       判据：同一用户在不同群得到不同会话；映射唯一约束生效。
-- [ ] 7.5 非文本消息处理：image/voice/file/video/mixed 回「暂不支持」说明。
+- [x] 7.5 非文本消息处理：image/voice/file/video/mixed 回「暂不支持」说明。
       判据：按 `req_id` 回一条说明；不抛异常、不产生悬挂流。
-- [ ] 7.6 连接实例与执行实例解耦：入站经 Kafka `aics.turn.dispatch` 分发任意实例执行；
+- [x] 7.6 连接实例与执行实例解耦：入站经 Kafka `aics.turn.dispatch` 分发任意实例执行；
       流式内容经 `aics.channel.stream.{botId}` 回传。
       判据：执行落在非持连接实例时仍能正常回推；持连接实例故障不导致全部会话失去执行能力。
-- [ ] 7.7 `req_id` / `stream.id` / `turnId` 映射存 Redis（TTL 覆盖 24 小时回复窗口）。
+- [x] 7.7 `req_id` / `stream.id` / `turnId` 映射存 Redis（TTL 覆盖 24 小时回复窗口）。
       判据：映射不存 JVM 内存；TTL 期内可反查；过期后明确失败而非错推。
-- [ ] 7.8 流式适配层：增量 `text_delta` 累加为全量 → 时间窗节流（≤30 条/分钟）→
+- [x] 7.8 流式适配层：增量 `text_delta` 累加为全量 → 时间窗节流（≤30 条/分钟）→
       `aibot_respond_msg`（`stream.id` 复用、20480 字节安全截断）。
       判据：客户端显示不出现重复/断裂文本；高频增量下不触发渠道限流；超长内容按字节安全截断。
-- [ ] 7.9 终态收口：成功 / 失败 / 守卫拦截 / 超时四条路径**都**发 `finish=true`；10 分钟看门狗强制收口。
+- [x] 7.9 终态收口：成功 / 失败 / 守卫拦截 / 超时四条路径**都**发 `finish=true`；10 分钟看门狗强制收口。
       判据：四条路径均实测收口；无永久悬挂流。
-- [ ] 7.10 反馈事件：`stream.feedback.id` 反查 `turn_id` 落 `channel_feedback`。
+- [x] 7.10 反馈事件：`stream.feedback.id` 反查 `turn_id` 落 `channel_feedback`。
       判据：真实反馈事件可反查到轮次并落库（这是 R5 评测的数据入口）。
 - [ ] 7.11 验证：真实企微群内 @机器人 提问并收到流式答复、双实例只有一条连接、主实例 kill 后备实例接管、
       重复 msgid 不产生第二轮、增量未按全量推送会显示错乱（**反向验证**）、高频增量被节流、
