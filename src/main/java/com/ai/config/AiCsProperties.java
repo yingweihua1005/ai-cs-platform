@@ -317,11 +317,64 @@ public class AiCsProperties {
         /** 参与规则匹配的最大输入长度：防 ReDoS 与失控正则成本；截断只影响判定，不影响放行内容。 */
         private Integer maxInputChars;
 
+        /**
+         * 头尾双窗的尾部窗口长度（守卫增强，design §6.2）：判定文本 = 头 max-input-chars
+         * + 省略标记 + 尾 tail-chars。堵「前面正常内容 + 尾部藏指令」逃逸——只看头部时
+         * 尾部注入永远判定不到。净化（clean）路径不受影响仍全量。
+         */
+        private Integer judgeTailChars;
+
+        /**
+         * 多轮复核窗口轮数（D-GM-4 拍板，默认 3）：仅 SUSPICIOUS 触发复核时，
+         * 取当前会话最近 N 轮用户消息摘要（每轮截 200 字）拼进复核上下文，
+         * 让「第一轮立人设、第二轮兑现」的渐进攻击在第二轮就被判 ATTACK。
+         * 只读无状态：复核请求组装是纯函数，多实例语义不变。
+         */
+        private Integer reviewContextTurns;
+
+        /** 词库版本轮询兜底间隔（毫秒，默认 60s）：Redis 广播丢失场景的收敛路径（design §8）。 */
+        private Long wordRefreshPollMs;
+
         /** 拦截时向用户推送的安全话术（落 turn.answer，轮次按 SUCCEEDED 终态收口，D-G-1）。 */
         private String blockText;
 
         /** 规则列表（运营资产）：id + action(BLOCK/SUSPICIOUS) + 正则 + 描述。 */
         private List<RuleDef> rules = new java.util.ArrayList<>();
+
+        /**
+         * 输出侧规则列表（守卫增强 D-GM-3）：只在输出复检（decideOutput）时评估，
+         * 与输入规则分离——输入侧不该因「答复含系统提示词锚点」被拦。
+         * 典型规则：output-exfil（answer 含系统提示词自查锚点 → 替换安全话术）。
+         */
+        private List<RuleDef> outputRules = new java.util.ArrayList<>();
+
+        /**
+         * 外部商用审核 API 的 SPI 配置（守卫增强，design §6.5）。
+         *
+         * <p>默认 false：不实现不启用（凭证未到位前接口不进链路，也不提供 NoOp 假实现）。
+         * enabled=true 而容器无实现 bean → 启动失败（StartupConfigValidator fail-fast），
+         * 与「不静默降级」商规一致。
+         */
+        private ExternalModeration externalModeration = new ExternalModeration();
+
+        /**
+         * 外部审核 API 配置段。
+         *
+         * <p>enabled=false 时 provider/endpoint 可为空（不校验）；true 时二者必填，
+         * 且容器必须存在 {@code ModerationClient} 实现 bean，缺一启动失败。
+         */
+        @Data
+        public static class ExternalModeration {
+
+            /** 外部审核开关：默认 false（未接入）；true 时必须有实现 bean + 完整凭证配置。 */
+            private Boolean enabled = false;
+
+            /** 供应商标识（如 aliyun-content-safety），启用时必填（SPI 路由依据）。 */
+            private String provider;
+
+            /** 审核 API 端点地址，启用时必填（缺失即启动失败，不留占位地址上线）。 */
+            private String endpoint;
+        }
 
         /**
          * 单条守卫规则定义。

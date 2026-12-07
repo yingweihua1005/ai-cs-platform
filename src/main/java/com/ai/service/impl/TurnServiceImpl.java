@@ -20,6 +20,8 @@ import com.ai.memory.RecalledIdsCodec;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.TurnRepository;
 import com.ai.service.DiagnosticRecorder;
+import com.ai.service.GuardContextAssembler;
+import com.ai.service.GuardWordLibraryService;
 import com.ai.service.SessionLease;
 import com.ai.service.TurnEventPublisher;
 import com.ai.service.TurnRateLimiter;
@@ -67,6 +69,10 @@ public class TurnServiceImpl implements TurnService {
     private final AiCsProperties properties;
     private final InputGuardService inputGuardService;
     private final DiagnosticRecorder diagnosticRecorder;
+    /** 复核多轮上下文组装器（守卫增强 D-GM-4）：SUSPICIOUS 复核附带最近 N 轮摘要。 */
+    private final GuardContextAssembler guardContextAssembler;
+    /** 词库缓存服务（守卫增强 D-GM-5）：词条命中共表落库与指标（service 层职责）。 */
+    private final GuardWordLibraryService guardWordLibraryService;
 
     @Qualifier("turnExecutor")
     private final ThreadPoolTaskExecutor turnExecutor;
@@ -195,11 +201,16 @@ public class TurnServiceImpl implements TurnService {
             turnRepository.updateById(running);
             eventPublisher.publish(turnId, tenantId, "status", ST_RUNNING);
 
-            // 2.5) 输入守卫（tasks §5）：三级判定。守卫在执行线程内做——此时 turnId 已存在、
+            // 2.5) 输入守卫（tasks §5 + 守卫增强）：三级判定。守卫在执行线程内做——此时 turnId 已存在、
             //      TenantContext 已恢复（诊断落库需要租户身份），且不阻塞 HTTP 线程。
-            GuardDecision guard = inputGuardService.decide(message);
+            //      多轮窗口（D-GM-4）：SUSPICIOUS 复核附带最近 N 轮摘要（组装在 service 层，
+            //      guard 包收 DTO；查询失败组装器内部降级为空表）
+            List<String> reviewContext = guardContextAssembler.assemble(sessionId, turnId);
+            GuardDecision guard = inputGuardService.decide(message, reviewContext);
             diagnosticRecorder.recordGuardNode(turnId, tenantId, sessionId,
                     identity.getUserId(), message, guard);
+            // 词条命中共表落库（守卫增强 D-GM-5）：跨实例聚合事实源；观测数据，失败不影响轮次
+            guardWordLibraryService.recordHits(turnId, "INPUT", guard.getHits());
             if (guard.getAction() == GuardAction.BLOCK) {
                 // 拦截终态（D-G-1 已拍板）：落 SUCCEEDED——轮次职责（安全处置）已完成；
                 // 记 FAILED 会把攻击流量混进系统故障告警，且联动 fallbackText 兜底逻辑造成语义污染。
@@ -230,11 +241,27 @@ public class TurnServiceImpl implements TurnService {
 
             // 4) 终态：FALLBACK 表示模型全耗尽，按失败落库；否则成功
             boolean success = !"FALLBACK".equals(result.getFinishReason());
+            // 输出复检（守卫增强 D-GM-3 拍板 A 案）：完整 answer 落库前过守卫——
+            // 命中（泄露锚点/内容类目）替换安全话术；复检失败放行（观测语义，design §9）。
+            // delta 已上屏内容不可撤回（D-GM-3 已知边界）：复检管落库/诊断/replay。
+            String rawAnswer = success ? result.getText() : properties.getModel().getFallbackText();
+            GuardDecision outputDecision = inputGuardService.decideOutput(rawAnswer);
+            String finalAnswer;
+            if (outputDecision.getAction() == GuardAction.BLOCK) {
+                // 输出违规：落库与终态事件用安全话术（delta 流里已上屏的违规片段如实存在，
+                // 由诊断 output_recheck 记录差异供审计）
+                finalAnswer = properties.getGuard().getBlockText();
+            } else {
+                finalAnswer = PiiPatterns.mask(rawAnswer);
+            }
+            diagnosticRecorder.recordOutputNode(turnId, tenantId, sessionId,
+                    identity.getUserId(), outputDecision, rawAnswer);
+            // 输出侧词条命中共表（hitSide=OUTPUT，与输入侧区分统计）
+            guardWordLibraryService.recordHits(turnId, "OUTPUT", outputDecision.getHits());
             Turn done = turnRepository.getById(turnId);
             done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
-            // 输出侧打码（tasks §5.3）：落库前掩码手机号/身份证/银行卡——SSE delta 过程数据
-            // 按 D-G-6 拍板不打码，落库与日志口径必须干净
-            done.setAnswer(PiiPatterns.mask(result.getText()));
+            // 输出侧落库：复检通过后打码（守卫增强后口径 = 复检 → 打码 → 落库，design §7）
+            done.setAnswer(finalAnswer);
             done.setRecalledMemoryIds(recalledIdsCodec.encode(result.getRecalledMemoryIds()));
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");

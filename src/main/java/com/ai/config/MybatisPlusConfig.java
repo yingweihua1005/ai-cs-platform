@@ -32,6 +32,14 @@ public class MybatisPlusConfig {
     private static final String WHITELIST_TENANT = "tenant";
 
     /**
+     * 白名单表集合（守卫增强 D-GM-5 追加）：敏感词库三表是<b>全局共享配置</b>——
+     * 词库/版本审计/命中共表对所有租户统一生效，无 tenant_id 列（V4 迁移的刻意设计）。
+     * 词库命中统计按类目聚合、不做租户维度切分（多实例商规：共享配置不落租户过滤）。
+     */
+    private static final java.util.Set<String> TENANT_IGNORE_TABLES = java.util.Set.of(
+            "tenant", "guard_word", "guard_word_version", "guard_word_hit");
+
+    /**
      * 注册 MyBatis-Plus 插件链。
      *
      * <p>租户拦截器放最前：先改写 SQL 加租户条件，再交给后续插件（分页等）处理，
@@ -60,10 +68,10 @@ public class MybatisPlusConfig {
                 return "tenant_id";
             }
 
-            /** 白名单表判断：tenant 表不加条件。 */
+            /** 白名单表判断：tenant 主数据与守卫词库三表（全局共享配置）不加租户条件。 */
             @Override
             public boolean ignoreTable(String tableName) {
-                return WHITELIST_TENANT.equalsIgnoreCase(tableName);
+                return TENANT_IGNORE_TABLES.contains(tableName.toLowerCase(java.util.Locale.ROOT));
             }
         }));
         return interceptor;

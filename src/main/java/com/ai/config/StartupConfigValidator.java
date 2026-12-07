@@ -49,6 +49,14 @@ public class StartupConfigValidator implements InitializingBean {
     private final EsLtmStore esLtmStore;
 
     /**
+     * 外部审核 SPI 的延迟查找（守卫增强 §6.5）：enabled=true 时容器必须存在实现 bean。
+     * 用 ObjectProvider 而非直接注入——默认无实现 bean，直接注入会启动失败，本字段使命
+     * 恰恰是「判定实现是否存在」。
+     */
+    private final org.springframework.beans.factory.ObjectProvider<com.ai.guard.ModerationClient>
+            moderationClientProvider;
+
+    /**
      * 容器初始化完成后执行校验；收集全部缺失项一次性报出，而不是遇到第一个就退出。
      *
      * <p>一次性报出的原因：运维排障时希望一次看到所有缺什么，而不是改一个启动一次、
@@ -191,6 +199,35 @@ public class StartupConfigValidator implements InitializingBean {
                     missing.add(prefix + ".pattern（正则编译失败：" + e.getClass().getSimpleName() + "）");
                 }
             }
+        }
+        // 输出侧规则（守卫增强 D-GM-3）：与输入规则同款校验，fail-fast 语义一致
+        for (int i = 0; i < guard.getOutputRules().size(); i++) {
+            AiCsProperties.Guard.RuleDef def = guard.getOutputRules().get(i);
+            String prefix = "ai.cs.guard.output-rules[" + i + "]";
+            requireText(def.getId(), prefix + ".id", missing);
+            requireText(def.getPattern(), prefix + ".pattern", missing);
+            if (def.getAction() == null || (!"BLOCK".equals(def.getAction())
+                    && !"SUSPICIOUS".equals(def.getAction()))) {
+                missing.add(prefix + ".action（须为 BLOCK 或 SUSPICIOUS）");
+            }
+            if (!isBlank(def.getPattern())) {
+                try {
+                    java.util.regex.Pattern.compile(def.getPattern());
+                } catch (Exception e) {
+                    missing.add(prefix + ".pattern（正则编译失败：" + e.getClass().getSimpleName() + "）");
+                }
+            }
+        }
+        // 外部审核 SPI（守卫增强 §6.5）：enabled=true 时必须同时具备实现 bean 与完整配置——
+        // 缺一启动失败。这是「不静默降级」商规的落点：绝不允许「开关开了却没接通」的假就绪。
+        AiCsProperties.Guard.ExternalModeration ext = guard.getExternalModeration();
+        if (Boolean.TRUE.equals(ext.getEnabled())) {
+            if (moderationClientProvider.getIfAvailable() == null) {
+                missing.add("ai.cs.guard.external-moderation.enabled=true 但容器无 ModerationClient "
+                        + "实现 bean（凭证到位后按 provider 写真实实现类，不允许 NoOp 假实现）");
+            }
+            requireText(ext.getProvider(), "ai.cs.guard.external-moderation.provider", missing);
+            requireText(ext.getEndpoint(), "ai.cs.guard.external-moderation.endpoint", missing);
         }
     }
 

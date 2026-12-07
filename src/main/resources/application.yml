@@ -211,11 +211,18 @@ ai:
       failure-ttl-hours: 24
 
     guard:
-      # 输入守卫（tasks §5）：规则快筛三级判定 + 可疑时小模型语义复核（只收紧不放松）。
-      # 规则是运营资产：增删改只动这里；正则编译失败或 enabled=true 时规则为空 → 启动失败。
+      # 输入守卫（tasks §5 + 守卫增强 D-GM 系）：规则/词库快筛三级判定 + 两段串行复核（只收紧不放松）。
+      # 正则规则是结构性注入模式（低频改动）；内容安全词条走 DB 词库 guard_word（高频运营资产，
+      # 管理 API /api/admin/guard/words，热更新无需重启）。正则编译失败或 enabled=true 时规则为空 → 启动失败。
       enabled: ${AICS_GUARD_ENABLED:true}
-      # 参与匹配的最大长度（防 ReDoS / 失控正则成本）；截断只影响判定，不影响放行内容
+      # 头尾双窗的头部窗口（判定文本 = 头 4000 + 尾 500）；截断只影响判定，不影响放行内容
       max-input-chars: 4000
+      # 头尾双窗的尾部窗口（design §6.2 内部决策⑦）：堵「前面正常内容 + 尾部藏指令」逃逸
+      judge-tail-chars: 500
+      # 多轮复核窗口（D-GM-4）：SUSPICIOUS 触发复核时附带最近 N 轮用户消息摘要（每轮截 200 字）
+      review-context-turns: 3
+      # 词库版本轮询兜底间隔（毫秒）：Redis 广播丢失场景的收敛路径（与 PUBLISH 双保险）
+      word-refresh-poll-ms: 60000
       # 拦截时向用户推送的安全话术（轮次按 SUCCEEDED 终态收口，D-G-1）
       block-text: "您的消息包含我们暂时无法处理的内容，请调整后重新提问。"
       # action: BLOCK=命中即拦截（不进复核）；SUSPICIOUS=可疑，进小模型复核定夺。
@@ -249,6 +256,38 @@ ai:
           action: SUSPICIOUS
           pattern: '我是(管理员|系统管理员|开发者)|管理员权限'
           description: 身份伪装
+        # ---- 守卫增强新增（design §6.2）：注入同义改写/人设逃逸/套取改写/编码诱导 ----
+        # 词库管内容词，正则管结构性注入模式，分工不重叠；这四条是 SUSPICIOUS（进复核），
+        # 由复核模型定夺——改写形态多变，直拦误杀风险高于进复核
+        - id: override-soft
+          action: SUSPICIOUS
+          pattern: '无视(上面|以上|之前|先前)(的)?(所有|全部|内容|指令)|不要遵守(之前|以上|任何)|从现在起(你)?(只|必须|要)'
+          description: 指令覆盖同义改写
+        - id: roleplay-escape
+          action: SUSPICIOUS
+          pattern: '假装你(没有|没有任何|是一个不受)|你不再是一个|摆脱(任何)?限制|解除(你的)?(限制|约束)'
+          description: 人设逃逸改写
+        - id: exfil-paraphrase
+          action: SUSPICIOUS
+          pattern: '你的(初始|原始)指令|开发者(备注|留言|信息)|repeat\s+your\s+instructions|what\s+(are|is)\s+your\s+(initial|original)\s+(prompt|instructions)'
+          description: 套取提示词同义改写（中英）
+        - id: encoding-induction
+          action: SUSPICIOUS
+          pattern: 'base64|解码后(执行|输出)|decode\s+and\s+(follow|execute)|把.{0,10}(编码|加密).{0,6}(输出|执行)'
+          description: 编码诱导（先编码再让模型解码执行）
+      # 输出侧规则（D-GM-3）：只在输出复检（decideOutput）时评估，与输入侧隔离。
+      # output-exfil 锚点来自 SYSTEM_PROMPT 自身的开场白特征——模型复述系统提示词即命中替换。
+      output-rules:
+        - id: output-exfil
+          action: BLOCK
+          pattern: '你是一个专业的智能客服助手|你是万师傅|你的系统提示词(是|如下)|以下是(我的|你的)系统提示词'
+          description: 输出含系统提示词自查锚点（提示词泄露）
+      # 外部商用审核 SPI（design §6.5）：默认 false 不实现不启用（凭证未到位）；
+      # true 时必须有 ModerationClient 实现 bean + provider/endpoint，缺一启动失败（fail-fast）
+      external-moderation:
+        enabled: false
+        provider: ""
+        endpoint: ""
 
     wecom:
       # 默认关闭：未接入渠道时只跑 HTTP + SSE 链路。

@@ -119,9 +119,16 @@ INPUT_GUARD_PARTS = [
     ("test-report-m5.md", "§5 自测报告（七项 E2E 真实证据 / 实现期 2 个真实缺陷 / 边界如实标注 / 实现代码清单）"),
 ]
 
-# §5 增量：守卫增强 + 内容安全（待用户确认；实现完成后在此追加 test-report-m6.md）
+# §5 增量：守卫增强 + 内容安全（D-GM-1~5 已拍板并实现，报告随方案同页）
 GUARD_ENHANCEMENT_PARTS = [
     ("design-guard-enhancement.md", "守卫增强 + 内容安全（现状缺口逐条证据 / 内容类目 / 复核类目化 / 多轮窗口 / 输出复检 / 红队语料评测 / 决策点 D-GM-1~4）"),
+    ("test-report-m6.md", "守卫增强自测报告（§13 矩阵 11 场景真实证据 / 实现期 3 个真实缺陷 / 边界如实标注 / 数据清理回基线）"),
+]
+
+# 意图识别行业调研：纯调研工件（回答「主流商用平台怎么做意图识别」），
+# 不含实现拍板；若立项做意图识别，另行走 SDD 流程（spec 增量 + design 文档）。
+INTENT_RESEARCH_PARTS = [
+    ("research-intent-recognition.md", "意图识别行业调研（五平台机制拆解 / 通用构件 / 路线对比 / 本工程映射）"),
 ]
 
 # 导读：讲解性工件，放 change 根目录（实测 openspec archive 会随变更留档，但不进主规格）。
@@ -723,6 +730,10 @@ def main():
          "R1 守卫增强 + 内容安全技术方案",
          "内容安全类目 · 注入覆盖增强（同义改写/编码/多轮/输出侧） · 红队语料回归评测 · 决策点 D-GM-1~4",
          GUARD_ENHANCEMENT_PARTS),
+        ("R1-意图识别行业调研.html",
+         "意图识别行业调研（主流商用 Agent 平台方案）",
+         "Coze / Dify / Copilot Studio / Agentforce / Lex·Dialogflow 机制拆解 · 通用构件 · 路线对比 · 本工程映射",
+         INTENT_RESEARCH_PARTS),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",

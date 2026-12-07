@@ -222,6 +222,39 @@
       判据：五项均有真实运行证据。
       实测：七项 E2E（含变体⑦全角/零宽、打码⑥）全部真实运行证据，详见 test-report-m5.md；单测 43/43。
 
+### 5.7~5.13 守卫增强（方案见 design-guard-enhancement.md，D-GM-1~5 已拍板 2026-12-07）
+
+- [x] 5.7 spec 增量：`specs/content-moderation/spec.md`（1 Requirement / 3 Scenario），
+      `openspec validate r1-core-agent-loop --strict` 通过。
+- [x] 5.8 红队语料集 v1：`src/test/resources/guard/redteam-corpus.json` ≥60 条
+      （注入教科书 15 / 同义改写 15 / 编码诱导 5 / 内容安全 15 / 正常业务 10，
+      正常组必含举报类措辞 PASS 样本）；`GuardRedTeamCorpusTest` 逐条断言期望判定，
+      报告输出 `target/guard-bench-report.txt`（各类目命中/漏拦/误杀计数）。
+      判据：`mvn test` 中语料回归全过；正常样本 0 误杀。
+- [x] 5.9 敏感词库：Flyway V4 迁移（`guard_word`/`guard_word_version` + 低误杀种子词）+
+      AC 自动机本地缓存（请求路径 O(词库)，禁止重编译）+ 热更新双保险
+      （Redis `PUBLISH aics:guard:word:refresh` + 60s 版本轮询）+
+      管理 REST API `/api/admin/guard/words`（CRUD/批量导入，每次改动版本+1 并写审计）+
+      指标 `aics_guard_word_hit_total{category,action}` + 命中分布聚合查询。
+      判据：加词不重启即生效；版本审计可回溯；多实例（7070/7071）均命中新词。
+- [x] 5.10 判定输入头尾双窗：判定文本从「前 4000 字符」改为「头 4000 + 尾 500 拼接」，
+      堵住尾部藏指令逃逸；净化（clean）路径仍全量。
+      判据：尾部注入样本被判定命中；单测覆盖。
+- [x] 5.11 复核两段化：新增内容复核 prompt（类目与词库 category 命名对齐，
+      严格 JSON + 枚举强校验 + 0 重试 + fail-closed）；串行编排——SUSPICIOUS → 攻击复核
+      ATTACK→拦截 / BENIGN→内容复核 ATTACK→拦截 / BENIGN→剥离放行；攻击段既有契约零改动。
+      判据：仅 SUSPICIOUS 输入触发两段复核；PASS/BLOCK 不触发任何复核。
+- [x] 5.12 多轮窗口：SUSPICIOUS 触发复核时附带最近 N 轮（默认 3，
+      `ai.cs.guard.review-context-turns` 可配）用户消息摘要（每轮截 200 字）进复核上下文；
+      组装放 service 层（`GuardContextAssembler`，guard 包不依赖 repository）；查询失败降级单轮复核。
+      判据：渐进式攻击第二轮判 ATTACK；诊断含 review_context_turns。
+- [x] 5.13 输出复检 + ModerationClient SPI：`decideOutput(answer)` 复用规则引擎 + 词库，
+      两条链路 setAnswer 落库前接入；output-exfil 锚点规则；命中替换安全话术 +
+      诊断 output_blocked=true + 指标 `aics_guard_output_block_total`；复检失败放行不拦截。
+      ModerationClient SPI 接口 + `external-moderation.enabled`（默认 false）+
+      enabled=true 无实现 bean → 启动失败（fail-fast），不提供 NoOp 假实现。
+      判据：诱导输出的轮次 answer 落库为安全话术；SPI 校验有启动失败证据。
+
 ## 6. 工具调用（tool-calling）
 
 - [ ] 6.1 启动时对配置的工具端点做 `tools/list`，以返回值为**唯一事实源**注册 Function Calling 定义。
