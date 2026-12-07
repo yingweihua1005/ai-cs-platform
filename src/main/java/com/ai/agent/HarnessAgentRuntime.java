@@ -254,7 +254,10 @@ public class HarnessAgentRuntime {
                 redisTemplate, recalledIdsCodec);
 
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
-        agent = HarnessAgent.builder()
+        // disableSubagents（R3 spec「模型无派活权」）：多智能体总开关开启时，主 Agent 也不得
+        // 派生子任务——任务分发只在应用层（路由器/编排器），Agent 之间不得互相调用。
+        // 总开关关闭时不加：保持 R1 行为逐字节一致（灰度回退语义，不引入行为差异）。
+        HarnessAgent.Builder builder = HarnessAgent.builder()
                 .name("ai-cs-agent")
                 .description("公司级智能客服智能体")
                 .sysPrompt(SYSTEM_PROMPT)
@@ -269,8 +272,11 @@ public class HarnessAgentRuntime {
                 .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
                 .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
                 .middleware(memoryRecall)//长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
-                .maxIters(10)
-                .build();
+                .maxIters(10);
+        if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
+            builder.disableSubagents();
+        }
+        agent = builder.build();
 
         log.info("HarnessAgent 装配完成：primary={} fallback={} stateStore=RedisAgentStateStore "
                         + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={} "

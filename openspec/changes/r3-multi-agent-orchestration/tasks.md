@@ -44,25 +44,25 @@
 
 ## 3. 领域 Agent 注册（agent-orchestration 前半）
 
-- [ ] 3.1 `DomainAgentRegistry`：按 yml domains（server 级绑定）构建领域 HarnessAgent
+- [x] 3.1 `DomainAgentRegistry`：按 yml domains（server 级绑定）构建领域 HarnessAgent
       （专属 sysPrompt + 所绑 server 动态全量工具 + maxIters=6 + 共享 stateStore/filesystem
       + disableSubagents）。
       判据：启动日志逐 Agent 打印绑定 client 与注册工具数；order-agent 工具集=main-mcp
       tools/list 全量（exclude-tools 过滤后）。
-- [ ] 3.2 多 server 配置形态：`ai.cs.mcp.clients[]` 列表（替代单数）+ 领域按 client id
+- [x] 3.2 多 server 配置形态：`ai.cs.mcp.clients[]` 列表（替代单数）+ 领域按 client id
       绑定（AT：域绑 server 工具动态注册 / 新增领域零代码变更）。
       判据：clients 配置两个真实 client 时两份 tools/list 均注册成功（可用同一 server
       配两个 id 验证）；domains 加新条目重启后新 Agent 构建且无需改代码。
 - [ ] 3.3 动态注册工具保留身份注入与追踪包装（AT：动态注册工具保留身份注入）。
       判据：领域 Agent 真实调 get_order 的请求含服务端签名 callerToken；MCP server 日志
       端身份校验通过；模型伪造 callerToken 被覆盖（沿用 §6 测试手法）。
-- [ ] 3.4 fail-fast 锚连接：所绑 server 不可达 → 启动失败；exclude-tools 引用不存在
+- [x] 3.4 fail-fast 锚连接：所绑 server 不可达 → 启动失败；exclude-tools 引用不存在
       工具名 → 仅 WARN 不失败（AT：所绑 server 不可达启动失败 / 排除清单引用缺失工具仅告警）。
       判据：改错 base-url → 启动异常指向该地址；exclude 加不存在名 → 启动成功且日志有 WARN。
-- [ ] 3.5 工具动态跟随验证：server 侧加一个测试工具 → 平台重启后领域 Agent 工具集自动
+- [x] 3.5 工具动态跟随验证：server 侧加一个测试工具 → 平台重启后领域 Agent 工具集自动
       含新工具，配置零变更（AT：域绑 server 工具动态注册）。
       判据：重启日志新工具出现且无配置文件 diff。
-- [ ] 3.6 主 Agent 绑全部 server + 兜底角色确认。
+- [x] 3.6 主 Agent 绑全部 server + 兜底角色确认。
       判据：主 Agent 工具数=全部 client tools/list 之和+memory 工具；单标签 GENERAL 轮直答正常。
 
 ## 4. 路由与单标签链路

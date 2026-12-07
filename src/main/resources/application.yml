@@ -376,6 +376,7 @@ ai:
         # 缺订单号时订单/物流分支的澄清话术（{tag} 会替换为意图标签）
         order-clarify-text: "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。"
       # 领域路由映射（D-R3-1：绑 server 连接，不绑工具名；工具集=所绑 server tools/list 动态全量）
+      # exclude-tools 仅禁用语义（引用不存在工具只 WARN 不失败——server 有权单边增删工具）
       domains:
         - id: order
           tags: [ORDER]
