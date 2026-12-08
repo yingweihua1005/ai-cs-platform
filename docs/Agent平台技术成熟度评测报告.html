@@ -82,7 +82,7 @@
     <div class="kpi"><div class="big" style="color:#854F0B;">65</div><div class="lbl">平台配套组（权重 29）</div></div>
     <div class="kpi"><div class="big" style="color:#8C3A3F;">3 项</div><div class="lbl">P0 练习优先级缺口</div></div>
   </div>
-  <p><strong>结论一句话：</strong>作为练习工业级 Agent 开发的载体，这套系统的<strong>核心 Agent 技术栈已达「可用且工程扎实」水平（82 分）</strong>——会话闭环、Redis 租约/槽位/乐观版本保证的并发一致性、三层记忆工程、MCP 动态工具发现与身份注入、双向护栏、三道压缩守卫、多智能体编排与墙钟并集计时，都是真实代码、真实中间件、有测试闭环，放到主流 Agent 平台里也不落下风。短板集中在<strong>「让 Agent 效果可量化、可复现、可迭代」的平台配套层</strong>：分布式 trace 与金标集评测门禁缺失（55 分）、多渠道统一抽象缺失（60 分）、Prompt 版本与灰度治理缺失。这三项正是后续把练习推向成熟平台最值得补的方向。</p>
+  <p><strong>结论一句话：</strong>作为练习工业级 Agent 开发的载体，这套系统的<strong>核心 Agent 技术栈已达「可用且工程扎实」水平（82 分）</strong>——会话闭环、Redis 租约/槽位/乐观版本保证的并发一致性、三层存储记忆体系（MySQL 事实源 + ES 向量索引 + Redis 工作记忆）、MCP 动态工具发现与身份注入、双向护栏、三道压缩守卫、多智能体编排与墙钟并集计时，都是真实代码、真实中间件、有测试闭环，放到主流 Agent 平台里也不落下风。短板集中在<strong>「让 Agent 效果可量化、可复现、可迭代」的平台配套层</strong>：分布式 trace 与金标集评测门禁缺失（55 分）、多渠道统一抽象缺失（60 分）、Prompt 版本与灰度治理缺失。这三项正是后续把练习推向成熟平台最值得补的方向。</p>
   <ul>
     <li><strong>最强项：并发与多实例一致性（90）</strong>——Redis SETNX 租约带 token 校验释放、租户并发槽位、幂等重放、AgentState 乐观版本、定时任务抢锁单实例、进程内零全局状态，这些细节很多「成熟 Agent 平台」都没做对。</li>
     <li><strong>次强项：上下文工程与记忆（84）</strong>——短期 stateStore、长期 MySQL+ES 两段式、三道压缩守卫、会话蒸馏，对照 Mem0/Zep/Letta 的机制不落下风；缺的是时效遗忘与多路召回。</li>
