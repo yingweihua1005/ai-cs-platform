@@ -102,10 +102,33 @@
       （完成备注 2026-12-06 核对：`TurnExecutorConfig` 有界池 + AbortPolicy，全工程无 `Executors.` 调用；
       拒绝时两条链路均按「租约→限流槽→turn FAILED」逆序回滚并返回明确错误。）
       （待补：队列真实打满的压测触发未做，归入 12.3 容量压测覆盖。）
-- [ ] 2.6 SSE 端点 `GET /api/turns/{turnId}/events?after=N`：续读、心跳、终态、超时收尾。
+- [x] 2.6 SSE 端点 `GET /api/turns/{turnId}/events?after=N`：续读、心跳、终态、超时收尾。
       判据：`after=N` 只补发 seq>N 的事件；15s 心跳可观测；收到 `turn_finished` 后连接正常收尾。
-      （进度备注 2026-12-06：续读/终态/超时收尾已实现并验证；**15s 心跳未实现**，任务保持未完成，
-      合并式端点上线后长连接静默期同样需要它。）
+      完成备注（2026-12-09，方案 6 项决策全按推荐）：续读/终态/超时收尾此前已实现验证；
+      本次补齐唯一缺口 15s 心跳——新增 `SseHeartbeat`（共享单例 2 线程调度池，命名 daemon 线程，
+      与 @Scheduled 全局池隔离）：per-connection `scheduleWithFixedDelay` 发送
+      `event: heartbeat`（TurnEvent seq=0/type=heartbeat/payload 空，间隔读
+      `ai.cs.capacity.sse-heartbeat-ms`，配置早已存在且有启动校验）。三条边界（方案拍板②A）：
+      心跳**不占业务 seq**（seq=0 不推进前端 maxSeq 游标，不污染 after=N 补漏语义）、
+      **不落 turn_event**（断线续读不会重放心跳）、**不走 Redis Pub/Sub**（连接级本地行为，
+      天然多实例安全零共享态）。发送失败=对端断开，任务抛异常自抑制（JDK 固定延迟任务
+      抛异常仅停本任务），连接清理由既有 onCompletion/onError 收口负责。
+      覆盖两条链路（拍板③A）：分离式 TurnStreamServiceImpl（emitter 建成即挂，terminal/完成/
+      超时/异常四路取消）+ 合并式 TurnChatServiceImpl（三回调统一取消；所有收口路径必经
+      complete()→onCompletion，一处埋点全覆盖；幂等重放分支毫秒级完成不挂心跳属合理边界）。
+      验证：SseHeartbeatTest 5/5（周期发送/取消后停跳/发送异常自抑制仅 1 次/seq=0 不推进游标
+      与业务 delta 对比/配置校验属启动范畴）；全量单测 215 个全绿；E2E（7071 实例，
+      启动参数临时缩短心跳为 2s）：①静默保活——订阅终态轮次 30s 观察窗收到 14 个 heartbeat 帧
+      （30/2=15 减首个延迟，计数吻合），帧格式 `{"turnId":292,"seq":0,"type":"heartbeat"}`
+      正确；②实时收口——订阅生成中轮次，模型生成初期静默窗口出现 2 个 heartbeat（delta 间隙），
+      terminal 为最后一个业务帧，其后零心跳（terminal→complete→onCompletion 取消生效），
+      turn 294 终态 SUCCEEDED；生产间隔 15s 由配置值保证（验证用启动参数覆盖，未改配置文件）。
+      测试数据已清理（turn 292~294 及 turn_event/diagnostic/session/Redis token keys/seq key，
+      7071 实例已停止端口释放）。
+      边界如实标注：不做对端存活检测与僵死连接主动清理（拍板⑤A，需客户端回显协议超出范围）；
+      超时发合成终态保持现状（拍板⑥B，spec 提及但属另一议题不借心跳扩大改动）；
+      SSE 超时 10min 与心跳 15s 语义分离不混用。
+      详见 docs/R1-2.6-SSE心跳-方案.html。
 - [x] 2.6a 合并式端点 `POST /api/turns/stream`（2026-12-06 用户追加，Coze/Dify stream 风格）：
       一个请求完成「提交 + 流式应答」。**独立 service 链路**（`TurnChatService`/`TurnChatServiceImpl`，
       用户拍板两条链路分开实现）：执行与连接生命周期绑定，delta 直写响应体——

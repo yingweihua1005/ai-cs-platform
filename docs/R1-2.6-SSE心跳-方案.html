@@ -74,7 +74,7 @@
 </nav>
 <main>
 <header>
-  <h1>R1 · 2.6 SSE 15s 心跳<span class="badge">方案待确认 · 未改代码</span></h1>
+  <h1>R1 · 2.6 SSE 15s 心跳<span class="badge">已实施 · 2026-12-09</span></h1>
   <div class="sub">续读 / 终态 / 超时收尾均已实现并验证，本阶段只补上唯一缺口：15s 心跳保活。两条链路（分离式 + 合并式）都覆盖。</div>
 </header>
 
@@ -200,16 +200,16 @@ data: {"turnId":285,"seq":0,"type":"heartbeat","payload":""}
 <div class="tw"><table>
 <thead><tr><th>#</th><th>决策点</th><th>选项</th><th>我的推荐</th><th>你的决定</th></tr></thead>
 <tbody>
-<tr><td>①</td><td>心跳帧格式</td><td>A. <code>event: heartbeat</code> + TurnEvent(seq=0)<br>B. SSE 注释帧 <code>: ping</code></td><td><b>A</b>——复用已预留 type，前端零改动、观测性强</td><td>待定</td></tr>
-<tr><td>②</td><td>是否占业务 seq / 落库 / 走 PubSub</td><td>A. 全部不碰（纯本地）<br>B. 复用业务通道</td><td><b>A</b>——避免污染续读游标（§3.1 三条后果）</td><td>待定</td></tr>
-<tr><td>③</td><td>覆盖范围</td><td>A. 两条链路都加<br>B. 只加分离式</td><td><b>A</b>——tasks 备注明确点名合并式静默期也需要</td><td>待定</td></tr>
-<tr><td>④</td><td>定时器基建</td><td>A. 共享单例池<br>B. 每条连接新建池</td><td><b>A</b>——高并发下省线程，与 @Scheduled 全局池隔离</td><td>待定</td></tr>
-<tr><td>⑤</td><td>对端存活检测 / 僵死清理</td><td>A. 本阶段不做<br>B. 做 N 次无响应断连</td><td><b>A</b>——需客户端回显协议，超出范围</td><td>待定</td></tr>
-<tr><td>⑥</td><td>超时发合成终态（spec 提及，现未实现）</td><td>A. 顺手一起补<br>B. 保持现状，另开任务</td><td><b>B</b>——不借心跳之名扩大改动，守住范围</td><td>待定</td></tr>
+<tr><td>①</td><td>心跳帧格式</td><td>A. <code>event: heartbeat</code> + TurnEvent(seq=0)<br>B. SSE 注释帧 <code>: ping</code></td><td><b>A</b>——复用已预留 type，前端零改动、观测性强</td><td>按推荐确认（2026-12-09）</td></tr>
+<tr><td>②</td><td>是否占业务 seq / 落库 / 走 PubSub</td><td>A. 全部不碰（纯本地）<br>B. 复用业务通道</td><td><b>A</b>——避免污染续读游标（§3.1 三条后果）</td><td>按推荐确认（2026-12-09）</td></tr>
+<tr><td>③</td><td>覆盖范围</td><td>A. 两条链路都加<br>B. 只加分离式</td><td><b>A</b>——tasks 备注明确点名合并式静默期也需要</td><td>按推荐确认（2026-12-09）</td></tr>
+<tr><td>④</td><td>定时器基建</td><td>A. 共享单例池<br>B. 每条连接新建池</td><td><b>A</b>——高并发下省线程，与 @Scheduled 全局池隔离</td><td>按推荐确认（2026-12-09）</td></tr>
+<tr><td>⑤</td><td>对端存活检测 / 僵死清理</td><td>A. 本阶段不做<br>B. 做 N 次无响应断连</td><td><b>A</b>——需客户端回显协议，超出范围</td><td>按推荐确认（2026-12-09）</td></tr>
+<tr><td>⑥</td><td>超时发合成终态（spec 提及，现未实现）</td><td>A. 顺手一起补<br>B. 保持现状，另开任务</td><td><b>B</b>——不借心跳之名扩大改动，守住范围</td><td>按推荐确认（2026-12-09）</td></tr>
 </tbody></table></div>
 
 <footer>
-状态：方案待用户拍板，未改任何实现代码 / 未勾选 tasks。<br>
+状态：已实施（2026-12-09）。6 项决策全按推荐确认 → 实现（SseHeartbeat + 两条链路挂载）→ 验证（单测 5/5、全量 215 绿、E2E 静默保活 14 帧/30s + 实时 terminal 后零心跳）→ 勾选 2.6 → 双门禁 → 提交。测试数据已清理。<br>
 关联：tasks 2.6 · spec <code>streaming-sse/spec.md</code>「事件持久化与心跳」· design.md §SSE（心跳 15s）。
 </footer>
 </main>

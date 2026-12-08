@@ -25,6 +25,7 @@ import com.ai.service.GuardContextAssembler;
 import com.ai.service.GuardWordLibraryService;
 import com.ai.service.SessionLease;
 import com.ai.service.TurnCancelService;
+import com.ai.service.SseHeartbeat;
 import com.ai.service.TokenUsageService;
 import com.ai.service.TurnChatService;
 import com.ai.service.TurnRateLimiter;
@@ -93,6 +94,8 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final TokenUsageService tokenUsageService;
     /** 轮次取消服务（tasks 2.10）：取消终态收口时清理 turn 级取消标志。 */
     private final TurnCancelService turnCancelService;
+    /** SSE 心跳（tasks 2.6）：连接级保活帧，模型生成静默期防代理掐断。 */
+    private final SseHeartbeat sseHeartbeat;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
     @Qualifier("turnExecutor")
@@ -201,10 +204,22 @@ public class TurnChatServiceImpl implements TurnChatService {
         String traceId = TraceContext.currentTraceId();
         TenantContext.Identity snapshot = new TenantContext.Identity(tenantId, userId);
         AtomicBoolean clientGone = new AtomicBoolean(false);
-        emitter.onCompletion(() -> clientGone.set(true));
-        emitter.onError(e -> clientGone.set(true));//  // 推送出错（典型：对端断开）
+        // 心跳（tasks 2.6）：连接建成即挂保活帧。本链路所有收口路径（正常/拦截/寒暄/
+        // 槽位门/取消/混合/异常）最终都调 emitter.complete() 或对端断开，二者必然触发
+        // 下方 onCompletion/onError/onTimeout 之一——三回调统一取消心跳即全覆盖，
+        // 无需在每个 complete() 点重复埋点。
+        java.util.concurrent.ScheduledFuture<?> heartbeatFuture = sseHeartbeat.start(emitter, turnId);
+        emitter.onCompletion(() -> {
+            clientGone.set(true);
+            sseHeartbeat.cancel(heartbeatFuture);
+        });
+        emitter.onError(e -> {
+            clientGone.set(true);
+            sseHeartbeat.cancel(heartbeatFuture);
+        });//  // 推送出错（典型：对端断开）
         emitter.onTimeout(() -> {
             clientGone.set(true);
+            sseHeartbeat.cancel(heartbeatFuture);
             emitter.complete();
         });
         try {
