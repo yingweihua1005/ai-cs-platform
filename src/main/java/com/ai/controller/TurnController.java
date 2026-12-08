@@ -4,7 +4,7 @@ import com.ai.common.ApiResponse;
 import com.ai.dto.TurnCancelResponse;
 import com.ai.dto.TurnSubmitRequest;
 import com.ai.dto.TurnSubmitResponse;
-import com.ai.entity.Turn;
+import com.ai.dto.TurnView;
 import com.ai.service.TurnCancelService;
 import com.ai.service.TurnChatService;
 import com.ai.service.TurnService;
@@ -69,9 +69,10 @@ public class TurnController {
 
     /**
      * 查询轮次终态（SSE 断线兜底）。归属校验在 service 层，跨租户一律 404。
+     * 返回 {@link TurnView} 只读视图（tasks 0.12：entity 不出 service 层）。
      */
     @GetMapping("/{turnId}")
-    public ResponseEntity<ApiResponse<Turn>> getTurn(@PathVariable Long turnId) {
+    public ResponseEntity<ApiResponse<TurnView>> getTurn(@PathVariable Long turnId) {
         return ResponseEntity.ok(ApiResponse.success(turnStreamService.getTurn(turnId)));
     }
 

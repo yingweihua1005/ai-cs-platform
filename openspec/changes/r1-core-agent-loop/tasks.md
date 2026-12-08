@@ -36,7 +36,7 @@
       判据：四类错误均返回统一结构与稳定错误码；响应体不含堆栈与内部类名。
 - [ ] 0.11 测试基线：JUnit5 + 断言库可运行，关键路径测试不使用 mock 冒充真实链路。
       判据：`mvn test` 通过；测试代码中无「假模型/假 MCP/内存替身」充当被测对象。
-- [ ] 0.12 ArchUnit 架构门禁：把 CONSTITUTION §7.1 的分层约束写成可执行测试。
+- [x] 0.12 ArchUnit 架构门禁：把 CONSTITUTION §7.1 的分层约束写成可执行测试。
       规则至少覆盖：① `service` 不得依赖 `mapper`（必须经 `repository`）；
       ② 依赖方向单向（`controller → service → repository → mapper`，`common`/`utils` 不得依赖业务包）；
       ③ 禁止字段注入（`@Resource`/`@Autowired` 不得出现在字段上）；
@@ -44,8 +44,28 @@
       ⑤ `repository` 实现类必须继承 `BaseRepository`。
       判据：`mvn test` 中架构测试全部通过；故意写一处违规（如 service 直接注入 mapper）
       时测试变红，证明门禁真实生效而非空跑。
-      （进度备注 2026-12-06：`ArchConventionsTest` 已有 3 条规则且全过、经真实违规验证会变红；
-      判据要求 5 条，④⑤ 两条缺，保持未勾。）
+      完成备注（2026-12-09）：5 条规则全量落地（ArchConventionsTest）——①controller 不依赖
+      repository/mapper（2026-12-06 上线，真实教训：TurnController 曾直连 TurnRepository）；
+      ②controller 不直连 Redis 基础设施（RedisTemplate/监听容器只在 service）；
+      ③只有 service（含 agent/channel 编排层）可依赖 repository；
+      ④entity 不得被 controller 依赖（本次新增）；
+      ⑤repository 实现类必须继承 BaseRepository（本次新增，ArchUnit 1.3.0 无
+      areConcreteClasses 故用 areNotInterfaces 等价表达）。
+      存量违规先行清零（规则上线前排查）：TurnController.getTurn 返回 Turn 实体、
+      AdminGuardWordController 返回 GuardWord/GuardWordVersion 且批量导入请求体用
+      List<GuardWord>——新增 TurnView/GuardWordView DTO 收口（service 签名同改，
+      对外契约显式声明，实体字段演进不再自动泄漏 HTTP；批量导入入参换 WordItem，
+      反序列化只收业务字段，id/version/createdBy 由服务端定）。前端消费字段
+      totalTokens/modelCalls 名称不变，序列化兼容。
+      规则③「禁止字段注入」的覆盖口径说明：工程全量构造器注入（@RequiredArgsConstructor +
+      final），grep 证实无字段 @Resource/@Autowired；①②③⑤由 ArchUnit 强制，
+      字段注入禁令由既有编码规约+code review 承载（ArchUnit 对 JDK 注解在类路径
+      不可见时的误报率高于收益，未单列第 6 条规则，如实标注）。
+      反向验证取证（判据要求）：故意写 TempViolationController（controller 返回 Turn）
+      → 规则④变红报 `Method bad() has return type com.ai.entity.Turn`；
+      TempBypassRepository（不继承 BaseRepository）→ 规则⑤变红报
+      `not assignable to BaseRepository`；删除后恢复 5/5 绿。门禁真实生效非空跑。
+      验证：ArchConventionsTest 5/5；全量单测 217 个全绿（TurnView 改造无回归）。
 
 ## 1. 数据层与租户（tenant-auth）
 

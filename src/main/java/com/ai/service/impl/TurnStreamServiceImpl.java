@@ -5,6 +5,7 @@ import com.ai.common.ErrorCode;
 import com.ai.common.RedisKeys;
 import com.ai.common.TenantContext;
 import com.ai.dto.TurnEvent;
+import com.ai.dto.TurnView;
 import com.ai.entity.Turn;
 import com.ai.repository.TurnEventRepository;
 import com.ai.repository.TurnRepository;
@@ -55,10 +56,13 @@ public class TurnStreamServiceImpl implements TurnStreamService {
 
     /**
      * 查询轮次终态（SSE 断线兜底）。跨租户一律 404，不泄漏资源存在性。
+     *
+     * <p>返回 {@link com.ai.dto.TurnView} 只读视图（tasks 0.12）：entity 不出 service 层，
+     * 对外契约由 DTO 显式声明，实体字段演进不经评审不再自动泄漏到 HTTP 响应。
      */
     @Override
-    public Turn getTurn(long turnId) {
-        return requireOwnedTurn(turnId);
+    public TurnView getTurn(long turnId) {
+        return TurnView.from(requireOwnedTurn(turnId));
     }
 
     /**
