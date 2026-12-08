@@ -51,6 +51,7 @@
     <div class="composer">
       <div class="inner">
         <textarea id="question" placeholder="输入你的问题，回车发送…"></textarea>
+        <button id="cancelBtn" style="display:none">停止</button>
         <button class="primary" id="sendBtn">发送</button>
       </div>
     </div>
@@ -74,6 +75,8 @@
 
   // 当前会话 ID：null 表示下一轮新建会话；多轮记忆靠它复用同一会话槽。
   var sessionId = sessionStorage.getItem('aics_session') || null;
+  // tasks 2.10：当前在途轮次 ID（null=无在途）。停止按钮据此广播取消。
+  var activeTurnId = null;
   var who = localStorage.getItem('aics_who') || '';
 
   /**
@@ -135,6 +138,32 @@
   }
 
   /**
+   * 在 assistant 气泡下展示本轮 token 用量（tasks 3.4）。
+   *
+   * <p>终态后读 GET /api/turns/{id} 的四个汇总列，格式化为「N tokens · M 次调用」。
+   * 只展示 token（用户拍板第 5 项选 A），金额列 cost_micro_cny 本阶段留空不显示。
+   * 用 answer.metaShown 防重复：断线续读可能多次收到 terminal，meta 只加一次。
+   * 计量展示是旁路——读失败静默忽略，绝不影响对话主流程。
+   */
+  function showTokenUsage(turnId, answer) {
+    if (answer.metaShown) { return; }
+    answer.metaShown = true;
+    authFetch('/api/turns/' + turnId).then(function (resp) {
+      return resp.ok ? resp.json() : null;
+    }).then(function (j) {
+      if (!j || !j.data) { return; }
+      var total = j.data.totalTokens || 0;
+      var calls = j.data.modelCalls || 0;
+      if (!total && !calls) { return; }
+      var $meta = $('<div class="msg-meta"></div>').text(
+        total.toLocaleString('en-US') + ' tokens · ' + calls + ' 次调用');
+      answer.content.closest('.msg').find('.bubble').after($meta);
+      var box = $('#messages')[0];
+      box.scrollTop = box.scrollHeight;
+    }).catch(function () { /* 旁路失败静默：计量展示不阻断对话 */ });
+  }
+
+  /**
    * 订阅轮次事件流（SSE 风格 fetch 流式读）：delta 增量追加，terminal 收口并取消订阅。
    * 断线后续读从已收最大 seq 发起（after=maxSeq），避免重复追加（tasks 10.5）。
    */
@@ -172,6 +201,21 @@
                 box.scrollTop = box.scrollHeight;
               } else if (ev.type === 'terminal') {
                 if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
+                // tasks 2.10：轮次收口——清在途态、隐藏停止按钮、恢复发送。
+                // INTERRUPTED 由用户主动取消触发，气泡下加"已取消"标记。
+                if (activeTurnId === turnId) { activeTurnId = null; }
+                $('#cancelBtn').hide();
+                $('#sendBtn').prop('disabled', false);
+                try {
+                  var payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload;
+                  if (payload && payload.status === 'INTERRUPTED') {
+                    $('<div class="msg-meta cancelled"></div>').text('已取消').insertAfter(
+                      answer.content.closest('.msg').find('.bubble'));
+                  }
+                } catch (e) { /* terminal payload 非 JSON 时忽略 */ }
+                // token 展示（tasks 3.4）：终态后读轮次四列，在气泡下加一行 meta。
+                // 独立 fetch，失败静默——计量展示是旁路，不影响对话主流程。
+                showTokenUsage(turnId, answer);
                 // 面板开着就刷新，让「本轮命中」标记跟着最新一轮更新。
                 if ($('#memoryPanel').hasClass('open')) { loadMemory().catch(function () {}); }
                 return reader.cancel();
@@ -215,13 +259,35 @@
       sessionId = String(res.j.data.sessionId);
       sessionStorage.setItem('aics_session', sessionId);
       refreshSessionHint();
+      // tasks 2.10：记录当前轮次并显示"停止"按钮；取消端点凭此 turnId 广播。
+      activeTurnId = res.j.data.turnId;
+      $('#cancelBtn').show();
       return subscribe(res.j.data.turnId, answer);
     }).catch(function (e) {
       if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
       answer.content.text('出错：' + e.message + '\n（你的输入已保留，可重试）');
       $('#question').val(text);
     }).finally(function () {
-      $('#sendBtn').prop('disabled', false);
+      // 只有轮次已收口（terminal 或失败）才恢复发送；取消后立即恢复由 stopActiveTurn 处理。
+      if (!activeTurnId) { $('#sendBtn').prop('disabled', false); }
+    });
+  }
+
+  /**
+   * 停止当前轮次（tasks 2.10）：POST /api/turns/{id}/cancel。
+   *
+   * <p>后端同步返回 202（协作式中断需到下一个 checkpoint 才生效），真正的终态由
+   * SSE terminal(status=INTERRUPTED) 收口。这里立即隐藏停止按钮并解除发送禁用，
+   * 让用户可以继续下一轮——不必等 SDK 跑完中断检查点。
+   */
+  function stopActiveTurn() {
+    if (!activeTurnId) { return; }
+    var turnId = activeTurnId;
+    activeTurnId = null;
+    $('#cancelBtn').hide();
+    $('#sendBtn').prop('disabled', false);
+    authFetch('/api/turns/' + turnId + '/cancel', { method: 'POST' }).catch(function () {
+      /* 取消失败静默：用户可再次发送；后端终态仍会由订阅收口 */
     });
   }
 
@@ -307,6 +373,7 @@
   });
 
   $('#sendBtn').on('click', send);
+  $('#cancelBtn').on('click', stopActiveTurn);
   $('#question').on('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
   });

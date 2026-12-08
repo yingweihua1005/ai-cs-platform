@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-cs-platform 能力分享 · R1 核心闭环 + R3 意图路由与多智能体</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+  --purple: #6b4fa1;
+  --purple-bg: #f0ebf9;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv2 { margin-top: 10px; }
+.toc .lv2 > a { font-weight: 600; color: #1f2329; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+h2 {
+  font-size: 21px; font-weight: 700; color: #1f2329; margin: 44px 0 14px;
+  padding-bottom: 8px; border-bottom: 2px solid #e6f1fb;
+}
+h3 { font-size: 17px; font-weight: 600; color: #1f2329; margin: 30px 0 10px; }
+h4 { font-size: 15px; font-weight: 600; color: #1f2329; margin: 22px 0 8px; }
+p { margin: 0 0 12px; color: #1f2329; }
+ul, ol { margin: 0 0 12px; padding-left: 22px; color: #1f2329; }
+li { margin: 3px 0; }
+strong { color: #1f2329; }
+code {
+  font-family: "SF Mono", Menlo, Consolas, "PingFang SC", monospace;
+  font-size: 12.5px; background: #f2f4f7; color: #0c447c;
+  padding: 1px 6px; border-radius: 4px;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #dfe3e8; border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.7;
+  color: #1f2329; margin: 0 0 14px;
+}
+pre code { background: none; padding: 0; color: #1f2329; }
+table { border-collapse: collapse; width: 100%; margin: 0 0 16px; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #f7f8fa; color: #1f2329; font-weight: 600; white-space: nowrap; }
+td { color: #1f2329; }
+.callout {
+  background: #e6f1fb; border: 1px solid #b9d4ee; border-left: 4px solid #185fa5;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 16px; font-size: 13.5px;
+  color: #0c447c; line-height: 1.7;
+}
+.warn {
+  background: #fdf0e6; border: 1px solid #f0c89b; border-left: 4px solid #d9730d;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 16px; font-size: 13.5px;
+  color: #5c3a06; line-height: 1.7;
+}
+.tag {
+  display: inline-block; font-size: 11.5px; font-weight: 600; padding: 1px 9px;
+  border-radius: 10px; margin-right: 6px; vertical-align: 1px;
+}
+.tag-r1 { background: #e1f5ee; color: #0f6e56; }
+.tag-r3 { background: #f0ebf9; color: #6b4fa1; }
+.fig-panel {
+  background: #f7f8fa; border: 1px solid #dfe3e8; border-radius: 10px;
+  padding: 18px 16px 8px; margin: 0 0 18px;
+}
+.fig-caption { font-size: 12.5px; color: #6b7280; text-align: center; padding: 8px 0 10px; }
+.kv { font-size: 13.5px; color: #4a515b; }
+.kv b { color: #1f2329; }
+@media (max-width: 980px) {
+  .sidebar { display: none; }
+  .main { padding: 20px 18px 60px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+  <div class="sidebar-title">目录</div>
+  <ul class="toc">
+    <li class="lv2"><a href="#s1">1 平台全景</a></li>
+    <li class="lv3"><a href="#s1-1">1.1 一段话定位</a></li>
+    <li class="lv3"><a href="#s1-2">1.2 架构总图</a></li>
+    <li class="lv2"><a href="#s2">2 R1 核心闭环能力</a></li>
+    <li class="lv3"><a href="#s2-1">2.1 轮次与流式</a></li>
+    <li class="lv3"><a href="#s2-2">2.2 模型网关</a></li>
+    <li class="lv3"><a href="#s2-3">2.3 上下文与记忆</a></li>
+    <li class="lv3"><a href="#s2-4">2.4 输入守卫</a></li>
+    <li class="lv3"><a href="#s2-5">2.5 工具调用（MCP）</a></li>
+    <li class="lv3"><a href="#s2-6">2.6 企微渠道接入</a></li>
+    <li class="lv2"><a href="#s3">3 R3 意图路由与多智能体</a></li>
+    <li class="lv3"><a href="#s3-1">3.1 意图与槽位解析链</a></li>
+    <li class="lv3"><a href="#s3-2">3.2 路由决策与槽位门</a></li>
+    <li class="lv3"><a href="#s3-3">3.3 混合意图并行编排</a></li>
+    <li class="lv3"><a href="#s3-4">3.4 灰度与回退</a></li>
+    <li class="lv2"><a href="#s4">4 一条消息的完整旅程</a></li>
+    <li class="lv2"><a href="#s5">5 横切设计原则</a></li>
+    <li class="lv2"><a href="#s6">6 当前进度与边界</a></li>
+    <li class="lv3"><a href="#s6-1">6.1 任务进度</a></li>
+    <li class="lv3"><a href="#s6-2">6.2 已知边界</a></li>
+    <li class="lv2"><a href="#s7">7 代码地图</a></li>
+  </ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">ai-cs-platform 能力分享<br>R1 核心闭环 + R3 意图路由与多智能体</h1>
+<div class="doc-meta">2026-12-08 · 面向研发团队 · 所有能力均以已合入 main 的实现为准（R3 于 2026-12-08 归档合并）</div>
+
+<h2 id="s1">1 平台全景</h2>
+
+<h3 id="s1-1">1.1 一段话定位</h3>
+<p>ai-cs-platform 是基于 <strong>AgentScope Java SDK</strong> 构建的工业级智能客服平台（端口 7070，JDK 21 + Spring Boot 3 + MySQL + Redis + Kafka），目标形态是「<strong>多智能体派活</strong>」：代码负责意图识别、槽位门控与路由，模型只在领域内做推理，工具全部通过 MCP 调用。平台按规格驱动开发（SDD）推进：11 个 spec / 51 条 requirement / 157 个 scenario，R1 建核心闭环，R3 加意图路由与多智能体编排，每项能力都有真实运行证据。</p>
+<div class="callout"><b>研发最重要的三个事实</b>：① 跨请求状态全部在 MySQL / Redis / Kafka，进程内不持有需要全局一致的状态，任意实例可处理任意请求；② 花钱之前先过代码判定——守卫、寒暄短路、槽位门都在启动模型之前收口；③ 每个旁路失败都有降级终点（意图是增强不是门禁），任何观测组件失败不阻断轮次。</div>
+
+<h3 id="s1-2">1.2 架构总图</h3>
+<div class="fig-panel">
+<svg viewBox="0 0 960 620" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>平台架构总图</title>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="20" y="16" width="920" height="588" rx="14" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+<text x="40" y="44" font-size="15" font-weight="700" fill="#1f2329">ai-cs-platform 架构总览</text>
+
+<rect x="40" y="64" width="200" height="120" rx="10" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="140" y="90" text-anchor="middle" font-size="13.5" font-weight="600" fill="#0c447c">渠道接入层</text>
+<text x="140" y="114" text-anchor="middle" font-size="12" fill="#444441">HTTP API（同步 / SSE 流式）</text>
+<text x="140" y="136" text-anchor="middle" font-size="12" fill="#444441">企微智能机器人（WebSocket 长连接）</text>
+<text x="140" y="158" text-anchor="middle" font-size="12" fill="#444441">入站 Kafka 分发 · 执行实例无关</text>
+
+<rect x="268" y="64" width="200" height="120" rx="10" fill="#e1f5ee" stroke="#0f6e56" stroke-width="1"/>
+<text x="368" y="90" text-anchor="middle" font-size="13.5" font-weight="600" fill="#085041">轮次处理层</text>
+<text x="368" y="114" text-anchor="middle" font-size="12" fill="#444441">输入守卫（三级判定）</text>
+<text x="368" y="136" text-anchor="middle" font-size="12" fill="#444441">意图路由 + 槽位门（R3）</text>
+<text x="368" y="158" text-anchor="middle" font-size="12" fill="#444441">有界执行池 · 会话租约 · 幂等键</text>
+
+<rect x="496" y="64" width="200" height="120" rx="10" fill="#f0ebf9" stroke="#6b4fa1" stroke-width="1"/>
+<text x="596" y="90" text-anchor="middle" font-size="13.5" font-weight="600" fill="#4a3570">智能体层</text>
+<text x="596" y="114" text-anchor="middle" font-size="12" fill="#444441">主 Agent（全量工具）</text>
+<text x="596" y="136" text-anchor="middle" font-size="12" fill="#444441">领域 Agent ×3（order / ticket / geo）</text>
+<text x="596" y="158" text-anchor="middle" font-size="12" fill="#444441">混合意图并行编排器</text>
+
+<rect x="724" y="64" width="200" height="120" rx="10" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="824" y="90" text-anchor="middle" font-size="13.5" font-weight="600" fill="#5c3a06">上下文与记忆层</text>
+<text x="824" y="114" text-anchor="middle" font-size="12" fill="#444441">短期上下文 · 收益守卫压缩</text>
+<text x="824" y="136" text-anchor="middle" font-size="12" fill="#444441">长期记忆召回（ES 检索）</text>
+<text x="824" y="158" text-anchor="middle" font-size="12" fill="#444441">会话关闭异步蒸馏</text>
+
+<line x1="240" y1="124" x2="266" y2="124" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah)"/>
+<line x1="468" y1="124" x2="494" y2="124" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah)"/>
+<line x1="696" y1="124" x2="722" y2="124" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah)"/>
+
+<rect x="40" y="236" width="440" height="120" rx="10" fill="#ffffff" stroke="#dfe3e8" stroke-width="1"/>
+<text x="60" y="264" font-size="13.5" font-weight="600" fill="#1f2329">模型网关（OpenAI 兼容）</text>
+<text x="60" y="290" font-size="12" fill="#444441">主模型 /chat/completions：Agent 推理（流式 + function tools）</text>
+<text x="60" y="312" font-size="12" fill="#444441">小模型 /chat/completions：守卫复核 · 意图补判 · 槽位抽取 · 会话摘要</text>
+<text x="60" y="334" font-size="12" fill="#444441">主模型全失效时降级小模型，再失效给兜底话术</text>
+
+<rect x="508" y="236" width="416" height="120" rx="10" fill="#ffffff" stroke="#dfe3e8" stroke-width="1"/>
+<text x="528" y="264" font-size="13.5" font-weight="600" fill="#1f2329">MCP 工具层（Streamable HTTP · JSON-RPC）</text>
+<text x="528" y="290" font-size="12" fill="#444441">启动时 tools/list 为唯一事实源，动态注册 Function Calling 定义</text>
+<text x="528" y="312" font-size="12" fill="#444441">身份注入 HMAC-SHA256(userId, secret)：服务端校验 + 数据归属过滤</text>
+<text x="528" y="334" font-size="12" fill="#444441">单工具 15s 超时预算，超时以失败结果回喂模型不中断轮次</text>
+
+<rect x="40" y="392" width="884" height="100" rx="10" fill="#ffffff" stroke="#dfe3e8" stroke-width="1"/>
+<text x="60" y="420" font-size="13.5" font-weight="600" fill="#1f2329">可观测与事件</text>
+<text x="60" y="446" font-size="12" fill="#444441">turn / turn_event(seq) / turn_diagnostic 落库先于发布 · SSE 断线可回放 · Micrometer 指标 + Prometheus 抓取</text>
+<text x="60" y="468" font-size="12" fill="#444441">诊断树按 traceId 串全链路：guard / intent / route / subtasks / timing / tool 节点，观测失败不阻断轮次</text>
+
+<rect x="40" y="524" width="884" height="64" rx="10" fill="#f2f4f7" stroke="#dfe3e8" stroke-width="1"/>
+<text x="60" y="550" font-size="13.5" font-weight="600" fill="#1f2329">共享存储（全部跨请求状态在此，进程内无全局状态）</text>
+<text x="60" y="574" font-size="12" fill="#444441">MySQL：轮次 / 事件 / 诊断 / 记忆 / 渠道映射　　Redis：会话租约 · 幂等 · 限流 · 渠道连接选主 · 限流配额　　Kafka：轮次分发 · 流式回传</text>
+</svg>
+</div>
+<div class="fig-caption">图 1 · 平台架构总览：渠道接入 → 轮次处理 → 智能体 → 上下文记忆 → 模型与工具，状态全部沉到共享存储</div>
+
+<h2 id="s2">2 R1 核心闭环能力</h2>
+<p>R1（r1-core-agent-loop）建立商用级 Agent 最小闭环：从用户消息进入，到守卫、路由、模型推理、工具调用、流式答复、事件落库的完整链路。以下按模块列出已交付并验证的能力。</p>
+
+<h3 id="s2-1">2.1 轮次与流式（chat-turn / streaming-sse）</h3>
+<h4>sessionId：会话窗口，不是登录会话</h4>
+<p>平台上所有轮次（turn）都挂在某个 session 下。<b>session 是业务上的「一次连续对话窗口」</b>：用户开一个对话开始提问，到点「新会话」或关闭为止，中间全部一问一答同属一个 session。它<b>与登录态完全无关</b>——平台不做登录会话管理，没有 cookie / JSESSIONID 语义；同一个登录用户可以同时开多个互不干扰的对话窗口（多个 session），一个 session 内的各轮请求也可以落在不同实例上处理。<code>Session.java</code> 的类注释专门写着「注意类名与 JDK HttpSession 无关，import 时不要混淆」——这是设计时就刻意标注的易混点。</p>
+
+<div class="fig-panel">
+<svg viewBox="0 0 960 250" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>session 会话窗口概念图</title>
+<defs>
+<marker id="ahs" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="20" y="16" width="920" height="218" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+
+<rect x="40" y="56" width="184" height="56" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="132" y="78" text-anchor="middle" font-size="12" font-weight="600" fill="#0c447c">创建：首轮 sessionId=null</text>
+<text x="132" y="98" text-anchor="middle" font-size="11" fill="#444441">服务端新建 session（ACTIVE）返回 id</text>
+<line x1="224" y1="84" x2="252" y2="84" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahs)"/>
+
+<rect x="256" y="44" width="420" height="80" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="466" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0c447c">session 窗口（ACTIVE · MySQL session 表）</text>
+<rect x="272" y="78" width="60" height="26" rx="5" fill="#ffffff" stroke="#185fa5" stroke-width="1"/>
+<text x="302" y="95" text-anchor="middle" font-size="10.5" fill="#444441">turn 1</text>
+<rect x="340" y="78" width="60" height="26" rx="5" fill="#ffffff" stroke="#185fa5" stroke-width="1"/>
+<text x="370" y="95" text-anchor="middle" font-size="10.5" fill="#444441">turn 2</text>
+<rect x="408" y="78" width="60" height="26" rx="5" fill="#ffffff" stroke="#185fa5" stroke-width="1"/>
+<text x="438" y="95" text-anchor="middle" font-size="10.5" fill="#444441">turn 3</text>
+<text x="492" y="95" text-anchor="middle" font-size="11" fill="#6b7280">…</text>
+<rect x="540" y="78" width="60" height="26" rx="5" fill="#ffffff" stroke="#185fa5" stroke-width="1"/>
+<text x="570" y="95" text-anchor="middle" font-size="10.5" fill="#444441">turn N</text>
+<text x="466" y="140" text-anchor="middle" font-size="11" fill="#6b7280">每轮 = 一次独立 HTTP 请求 · 最近 N 轮注入上下文（短期记忆）· 槽位兜底查最近 5 轮用户消息</text>
+
+<rect x="700" y="44" width="240" height="80" rx="8" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="820" y="70" text-anchor="middle" font-size="12" font-weight="600" fill="#5c3a06">close 端点：置 CLOSED + closed_at</text>
+<text x="820" y="90" text-anchor="middle" font-size="11" fill="#5c3a06">只置终态不蒸馏，蒸馏异步消费</text>
+<text x="820" y="108" text-anchor="middle" font-size="11" fill="#5c3a06">重复关闭幂等</text>
+<line x1="676" y1="84" x2="696" y2="84" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahs)"/>
+
+<path d="M820 124 V150 H456 V164" fill="none" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahs)"/>
+
+<rect x="40" y="168" width="420" height="52" rx="8" fill="#e1f5ee" stroke="#0f6e56" stroke-width="1"/>
+<text x="250" y="190" text-anchor="middle" font-size="12" font-weight="600" fill="#085041">关闭后异步蒸馏：session_summary（幂等）+ 0~3 条长期记忆</text>
+<text x="250" y="208" text-anchor="middle" font-size="11" fill="#085041">分布式锁选主，多实例只有一个执行；失败只告警不伤在线轮次</text>
+
+<rect x="492" y="168" width="448" height="52" rx="8" fill="#f0ebf9" stroke="#6b4fa1" stroke-width="1"/>
+<text x="716" y="190" text-anchor="middle" font-size="12" font-weight="600" fill="#4a3570">渠道隔离：channel_identity（外部 userid + 群 chatid → sessionId）</text>
+<text x="716" y="208" text-anchor="middle" font-size="11" fill="#4a3570">同一用户在不同群的对话 = 不同 session，互不串扰</text>
+</svg>
+</div>
+<div class="fig-caption">图 2 · session = 会话窗口：创建 → 多轮对话（每轮独立请求）→ 显式关闭 → 异步蒸馏</div>
+
+<table>
+<tr><th style="width:120px">维度</th><th>本平台的 session</th><th>Java HttpSession</th></tr>
+<tr><td><b>本质</b></td><td>业务对话窗口：一次连续对话的容器，所有 turn 挂在它下面</td><td>容器管理的登录会话（JSESSIONID / cookie）</td></tr>
+<tr><td><b>与登录的关系</b></td><td>无关——不承载认证；身份由 TenantContext（租户 + 用户）随每次请求显式传递，session 只回答「这轮对话属于哪串对话」</td><td>就是登录态的载体，登录成功即创建</td></tr>
+<tr><td><b>存储位置</b></td><td>MySQL <code>session</code> 表——普通 DB 实体，任意实例天然可见，多实例无需粘性会话</td><td>容器内存；多实例部署需要粘性会话或 Spring Session 外部化</td></tr>
+<tr><td><b>生命周期</b></td><td>显式创建 + 显式关闭（ACTIVE → CLOSED），关了就不再往里写轮次</td><td>不活动超时自动失效（典型默认 30 分钟）</td></tr>
+<tr><td><b>关闭后动作</b></td><td>置终态即返回；蒸馏由异步任务统一消费（触发与计算解耦）</td><td>仅失效清理</td></tr>
+</table>
+
+<ul>
+<li><b>创建</b>：首次提交轮次 <code>sessionId</code> 传 null，服务端新建 session（ACTIVE）并在响应返回 id；非 null 时校验归属（租户 + 用户），防越权写别人的会话。</li>
+<li><b>关闭</b>：前端「新会话」按钮调 <code>POST /api/session/{sessionId}/close</code>，只置 CLOSED + closed_at，不直接蒸馏；重复关闭幂等返回 false。</li>
+<li><b>渠道侧隔离</b>：企微渠道经 <code>channel_identity</code> 表把外部 userid + 群 chatid 映射到内部 sessionId——同一用户在不同群的对话天然是不同 session，互不串扰。</li>
+</ul>
+
+<table>
+<tr><th style="width:180px">能力</th><th>实现要点</th></tr>
+<tr><td><b>幂等提交</b></td><td><code>POST /api/turns</code> 携带幂等键，数据库唯一约束兜底；重复提交不产生重复轮次（E2E 双实例验证：同 turnId 两台实例只跑一轮）。</td></tr>
+<tr><td><b>会话租约</b></td><td>Redis <code>SET NX PX</code> 获取、终态释放、TTL 兜底自愈；进程被 kill 后租约到期自动恢复，不产生死锁会话。注意：租约是「同一 session 同时只允许一个轮次执行」的并发互斥锁，不是 session 的存活机制——session 的生命周期只有显式创建 / 显式关闭两个动作。</td></tr>
+<tr><td><b>事件落库先于发布</b></td><td><code>turn</code> + <code>turn_event(seq)</code> 两表，seq 全局唯一；SSE 订阅断线重连后从 DB 补拉，事件不丢失。</td></tr>
+<tr><td><b>有界执行池</b></td><td>有界线程池 + 有界队列 + 明确拒绝策略；超容量返回明确错误而不是无限堆积。</td></tr>
+<tr><td><b>双端点</b></td><td>同步 <code>POST /api/turns</code> 一次性返回；合并式流式 <code>POST /api/turns/stream</code>（SSE），提交与订阅同一请求内完成。</td></tr>
+</table>
+
+<h3 id="s2-2">2.2 模型网关（model-gateway）</h3>
+<ul>
+<li><b>OpenAI 兼容流式客户端</b>：主模型与小模型共用一套实现、配置区分实例（主模型负责 Agent 推理；小模型预算 512 token / 超时 1.5s，服务守卫复核、意图补判、槽位抽取、会话摘要等同步旁路）。</li>
+<li><b>降级链</b>：主模型全部不可达 → 降级小模型 → 仍不可达 → 兜底话术，轮次不悬挂。</li>
+<li><b>密钥红线</b>：API key 只走环境变量（<code>.env</code>，gitignore 排除），Java 对象加 <code>@ToString.Exclude</code>，日志与诊断永不出现明文。</li>
+</ul>
+
+<h3 id="s2-3">2.3 上下文与记忆（context-memory）</h3>
+<p>记忆系统按「记得多久、怎么写、怎么读」分成四层，各自独立实现、独立降级——任何一层故障都不影响主对话（记忆是增强不是阻断）：</p>
+
+<div class="fig-panel">
+<svg viewBox="0 0 960 420" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>记忆四层流水线</title>
+<defs>
+<marker id="ahm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="20" y="16" width="920" height="390" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+
+<rect x="44" y="40" width="420" height="150" rx="10" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="64" y="66" font-size="13.5" font-weight="700" fill="#0c447c">短期记忆（轮内工作区）</text>
+<text x="64" y="92" font-size="12" fill="#444441">每轮从 Redis load agent_state 恢复历史消息</text>
+<text x="64" y="114" font-size="12" fill="#444441">token 超预算 → 收益守卫压缩（三道守卫）</text>
+<text x="64" y="136" font-size="12" fill="#444441">注入在 &lt;user_input&gt; 标签外，模型无法伪造用户原话</text>
+<text x="64" y="158" font-size="12" fill="#444441">守卫不过 → 原上下文保留，下轮重试（不写入坏摘要）</text>
+
+<rect x="496" y="40" width="420" height="150" rx="10" fill="#e1f5ee" stroke="#0f6e56" stroke-width="1"/>
+<text x="516" y="66" font-size="13.5" font-weight="700" fill="#085041">长期记忆写入（M2 写路径）</text>
+<text x="516" y="92" font-size="12" fill="#444441">入口①模型主动 memory_save 工具 · 入口②会话蒸馏</text>
+<text x="516" y="114" font-size="12" fill="#444441">PII 正则硬过滤（命中即拒写）→ MySQL 落库（PENDING）</text>
+<text x="516" y="136" font-size="12" fill="#444441">→ embedding 向量化 → ES 派生索引 → 状态推进 DONE</text>
+<text x="516" y="158" font-size="12" fill="#444441">embed/ES 失败不回滚 MySQL，补偿任务重试（记忆不丢）</text>
+
+<rect x="44" y="230" width="420" height="150" rx="10" fill="#f0ebf9" stroke="#6b4fa1" stroke-width="1"/>
+<text x="64" y="256" font-size="13.5" font-weight="700" fill="#4a3570">长期记忆召回（每轮推理前）</text>
+<text x="64" y="282" font-size="12" fill="#444441">最后一条用户消息 → embed → ES kNN 近邻检索</text>
+<text x="64" y="304" font-size="12" fill="#444441">命中拼入系统提示词装配区（synthetic 消息，不进 user_input）</text>
+<text x="64" y="326" font-size="12" fill="#444441">命中 id 经 Redis 短 TTL 键传给落库与面板（跨线程跨实例）</text>
+<text x="64" y="348" font-size="12" fill="#444441">ES/embed 任一失败 → 本轮不注入，对话照常（WARN + 指标）</text>
+
+<rect x="496" y="230" width="420" height="150" rx="10" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="516" y="256" font-size="13.5" font-weight="700" fill="#5c3a06">会话蒸馏（M3，会话关闭后异步）</text>
+<text x="516" y="282" font-size="12" fill="#444441">定时扫描（分布式锁选主，多实例只有一个执行）</text>
+<text x="516" y="304" font-size="12" fill="#444441">小模型提纯整段对话 → session_summary（uk(session_id) 幂等）</text>
+<text x="516" y="326" font-size="12" fill="#444441">+ 0~3 条长期记忆（复用 M2 写路径，PII 过滤同样生效）</text>
+<text x="516" y="348" font-size="12" fill="#444441">蒸馏失败只告警，不影响任何在线轮次</text>
+
+<line x1="254" y1="190" x2="254" y2="228" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm)"/>
+<text x="266" y="214" font-size="11.5" fill="#6b7280">压缩后仍保留</text>
+<line x1="706" y1="190" x2="706" y2="228" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm)"/>
+<text x="718" y="214" font-size="11.5" fill="#6b7280">写入的记忆供召回</text>
+</svg>
+</div>
+<div class="fig-caption">图 3 · 记忆四层流水线：短期管轮内、长期管跨会话、蒸馏负责「会话结束时沉淀」</div>
+
+<h4>短期记忆：怎么接到每轮提问上、怎么防失控</h4>
+<ul>
+<li><b>载体</b>：会话状态（agent_state，含完整消息历史与压缩产物）由 SDK 的 <code>RedisAgentStateStore</code> 持久化在 Redis——key 结构 <code>aics:agent:session:{sessionId}:agent_state</code>，另附 <code>:ver</code> 乐观版本号（防并发写互相覆盖）与 <code>_keys</code> 索引 Set。状态不落进程内存，多 Pod 任意实例都能接续同一会话。</li>
+<li><b>加载原理（短期记忆如何加到每轮提问上）</b>：<b>SDK 每轮推理前从 Redis load 一次 agent_state</b>，把消息历史恢复成本轮上下文；平台侧再把本轮用户原文（<code>&lt;user_input&gt;</code> 包裹）作为新的 userMsg 传入，SDK 将其追加在历史之后一起送模型——「接着上文」正是这样成立的。推理结束整份状态 save 回 Redis（读长度 → 增量 append），下一轮再 load，形成闭环。</li>
+<li><b>读多少</b>：load 回来的是该会话已压缩后的全部消息；压缩保留最近 8k token 原文、更早折叠为摘要——最近对话永远逐字保留，指代接续靠它。</li>
+<li><b>压缩有三道守卫</b>（GuardedCompactionMiddleware）：SDK 的压缩中间件在摘要失败时会用占位串照常提交、且不校验「摘要是否真比原文短」——这是主流框架公认的反模式。本平台在提交点前插三道守卫：G1 摘要非空非占位串、G2 压缩后 token 确实收缩达到阈值、G3 该会话连续失败未熔断；<b>任一不过就不提交压缩，原上下文完整保留</b>（原文从未被改，无需还原），下轮自动重试。失败计数在 Redis，跨实例一致。</li>
+<li><b>并行分支隔离</b>：混合轮多分支并行时用 <code>sessionId:mix:{tag}</code> 独立会话键——RedisAgentStateStore 的保存是「读长度 → 增量 append」，共用主键会互相覆盖，同一句用户消息还会被各分支各 append 一份。</li>
+</ul>
+
+<h4>长期记忆写入：两个入口一条路径</h4>
+<ul>
+<li><b>入口</b>：① 模型推理中主动调用 <code>memory_save</code> 工具（如用户说「以后都发到杭州」）；② 会话关闭后蒸馏产出。两个入口汇合到同一条写路径（LongTermMemoryService）。</li>
+<li><b>写路径五步</b>：PII 正则硬过滤（手机号/身份证/订单号/银行卡，命中即拒写并告警）→ MySQL 落库（PENDING，事实源）→ embedding 向量化 → ES 派生索引（_id=memory_id 幂等）→ 状态推进 DONE。</li>
+<li><b>事实源优先</b>：embed 或 ES 失败<b>绝不回滚 MySQL</b>——记忆已落库就不丢，留 PENDING 由补偿任务（MemoryCompensationJob）重试。ES 挂了记忆还在，这是商用要求。</li>
+</ul>
+
+<h4>长期记忆召回：每轮推理前注入</h4>
+<ul>
+<li>MemoryRecallMiddleware（order=3，位于压缩守卫之后）取最后一条用户消息 → embedding → ES kNN 检索 → 命中记忆拼入<b>系统提示词装配区</b>（synthetic 消息形态，与用户输入结构隔离）。</li>
+<li>命中 id 经 Redis 短 TTL 键跨线程跨实例传给诊断落库，供「这轮注入了哪些记忆」审计。</li>
+<li><b>降级红线</b>：embed / ES / DB 任一失败，本轮不注入、对话照常——记忆子系统故障绝不传染主对话。</li>
+</ul>
+
+<p><b>关键机制：两段式取数。</b>召回不是「从 ES 取正文」，而是 ES 只回答「哪几条相关」（返回 <code>memory_id</code> 列表），正文再回 MySQL 按 id 取——<code>long_term_memory</code> 表是<b>唯一事实源</b>，ES 只是可按事实源随时全量重建的派生索引。查询侧用 <code>source</code> 投影只取 <code>memory_id</code> 一个字段，正文压根不随命中返回：</p>
+
+<div class="fig-panel">
+<svg viewBox="0 0 960 440" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>长期记忆两段式取数</title>
+<defs>
+<marker id="ahm2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="20" y="14" width="920" height="412" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+<text x="480" y="46" text-anchor="middle" font-size="14" font-weight="700" fill="#0c447c">长期记忆是两段式取数：ES 负责「找哪几条」，MySQL 负责「正文内容」</text>
+
+<rect x="40" y="62" width="880" height="40" rx="8" fill="#f2f4f7" stroke="#dfe3e8" stroke-width="1"/>
+<text x="480" y="87" text-anchor="middle" font-size="12.5" fill="#444441">用户问题 → embed 向量化 → ES kNN 语义召回（字面不同也能命中）</text>
+
+<rect x="40" y="120" width="400" height="110" rx="10" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="60" y="146" font-size="13" font-weight="700" fill="#5c3a06">① ES 索引 aics-ltm-v1</text>
+<text x="60" y="172" font-size="11.5" fill="#5c3a06">kNN top-5；租户/用户/ACTIVE/未过期过滤全下推</text>
+<text x="60" y="194" font-size="11.5" fill="#5c3a06">EsLtmStore.search()：查询只投影 memory_id</text>
+<text x="60" y="216" font-size="11.5" fill="#5c3a06">→ 正文不随命中返回，只拿回 id 列表</text>
+
+<line x1="440" y1="175" x2="486" y2="175" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm2)"/>
+<text x="463" y="166" text-anchor="middle" font-size="11" fill="#6b7280">ids</text>
+
+<rect x="492" y="120" width="428" height="110" rx="10" fill="#e1f5ee" stroke="#0f6e56" stroke-width="1"/>
+<text x="512" y="146" font-size="13" font-weight="700" fill="#085041">② MySQL long_term_memory（唯一事实源）</text>
+<text x="512" y="172" font-size="11.5" fill="#085041">按 id 批量取整行，content 即正文</text>
+<text x="512" y="194" font-size="11.5" fill="#085041">LongTermMemoryService.getByIds()</text>
+<text x="512" y="216" font-size="11.5" fill="#085041">租户拦截器兜底：跨租户的 id 取不到</text>
+
+<line x1="706" y1="230" x2="706" y2="252" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm2)"/>
+<text x="718" y="246" font-size="11" fill="#6b7280">render(m) 取 m.getContent()</text>
+
+<rect x="40" y="258" width="880" height="56" rx="10" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="480" y="282" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0c447c">③ 拼成 &lt;long_term_memory&gt; 块 → 独立 synthetic 消息 → messages.add()</text>
+<text x="480" y="302" text-anchor="middle" font-size="11.5" fill="#0c447c">metadata SYNTHETIC=true，注入在 &lt;user_input&gt; 标签外；与用户原话结构隔离，模型不可伪造</text>
+
+<rect x="40" y="330" width="880" height="82" rx="10" fill="#f2f4f7" stroke="#dfe3e8" stroke-width="1"/>
+<text x="60" y="354" font-size="11.5" fill="#444441">ES 文档实际存：向量 + 四类过滤元数据 + content 派生副本；但召回只读 id，正文一律以 MySQL 为准（副本不参与回答）</text>
+<text x="60" y="376" font-size="11.5" fill="#444441">ES 索引可按事实源全量重建（_id=memory_id 幂等 upsert）；重建期间召回临时退化，但数据一条不丢</text>
+<text x="60" y="398" font-size="11.5" fill="#444441">降级：embed / ES / DB 任一失败 → 本轮不注入（WARN + 指标计数），对话照常</text>
+</svg>
+</div>
+<div class="fig-caption">图 4 · 长期记忆两段式取数：ES 定位「哪几条」（只回 id），MySQL 供正文（唯一事实源）</div>
+
+<p>为什么必须两段式，而不是把正文一起塞进 ES 直接返回：<b>① 事实源唯一</b>——记忆的增删改只动 MySQL，ES 是派生视图，重建/换索引/调 embedding 模型都可以全量重刷，正文不会因为 ES 故障而丢；<b>② 副本不参与回答</b>——ES 里的 content 字段只作写路径同步副本（供将来全文/混合检索预留），召回读路径只取 id，即使 ES 副本与 MySQL 短暂不一致也不影响回答正确性；<b>③ 索引瘦身</b>——召回查询只投影 <code>memory_id</code>，命中结果的网络传输量与 ES 侧 IO 都按「id 级」而不是「正文级」计。</p>
+
+<p>执行时机上还有一个常被合并成一句话的点：<b>ES 每轮必查，MySQL 只在 ES 命中时才查</b>——这是两个不同的动作。embedding 不做缓存，每轮真实调一次；召回结果同样不缓存，因为它随当前问题变化，缓存会召回过期答案（主流 Mem0 / Zep 也是每轮 embed + search）：</p>
+
+<div class="fig-panel">
+<svg viewBox="0 0 960 456" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>召回执行时机与短路</title>
+<defs>
+<marker id="ahm3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="20" y="14" width="920" height="428" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+<text x="480" y="44" text-anchor="middle" font-size="14" font-weight="700" fill="#0c447c">不完全是：ES 每轮都查，MySQL 命中才查</text>
+
+<rect x="300" y="57" width="12" height="12" rx="3" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="318" y="67" font-size="11.5" fill="#444441">每轮必跑</text>
+<rect x="408" y="57" width="12" height="12" rx="3" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="426" y="67" font-size="11.5" fill="#444441">有命中才跑</text>
+<rect x="532" y="57" width="12" height="12" rx="3" fill="#f2f4f7" stroke="#b8c0c9" stroke-width="1"/>
+<text x="550" y="67" font-size="11.5" fill="#444441">无命中直接放行</text>
+
+<rect x="40" y="84" width="880" height="44" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="480" y="111" text-anchor="middle" font-size="12.5" fill="#0c447c">① embed 用户问题 → HTTP 调用 embedding 模型（无缓存，每轮真实调用）</text>
+
+<line x1="480" y1="128" x2="480" y2="144" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm3)"/>
+
+<rect x="40" y="146" width="880" height="44" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="480" y="173" text-anchor="middle" font-size="12.5" fill="#0c447c">② ES kNN 召回 topK=5 → 拿 memory_id 列表（每轮必跑）</text>
+
+<line x1="270" y1="190" x2="270" y2="220" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm3)"/>
+<text x="258" y="208" text-anchor="end" font-size="11" fill="#6b7280">ids 空</text>
+<line x1="706" y1="190" x2="706" y2="220" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ahm3)"/>
+<text x="718" y="208" font-size="11" fill="#6b7280">ids 非空</text>
+
+<rect x="40" y="222" width="420" height="76" rx="8" fill="#f2f4f7" stroke="#b8c0c9" stroke-width="1"/>
+<text x="60" y="250" font-size="13" font-weight="700" fill="#444441">不查 MySQL</text>
+<text x="60" y="274" font-size="11.5" fill="#444441">写空 id 到 Redis（短 TTL）→ 直接放行</text>
+
+<rect x="492" y="222" width="428" height="76" rx="8" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="512" y="250" font-size="13" font-weight="700" fill="#5c3a06">③ 按 ids 查 MySQL</text>
+<text x="512" y="274" font-size="11.5" fill="#5c3a06">long_term_memory 取正文 → 拼块注入</text>
+
+<rect x="40" y="318" width="880" height="44" rx="8" fill="#f2f4f7" stroke="#dfe3e8" stroke-width="1"/>
+<text x="480" y="345" text-anchor="middle" font-size="12" fill="#444441">onReasoning 在每个推理步骤触发：有工具调用时，一轮对话可能跑多次 embed + ES</text>
+
+<rect x="40" y="376" width="880" height="44" rx="8" fill="#e1f5ee" stroke="#0f6e56" stroke-width="1"/>
+<text x="480" y="403" text-anchor="middle" font-size="12" fill="#085041">不缓存注入结果：召回随当前问题变化，主流 Mem0 / Zep 同样是每轮 embed + search</text>
+</svg>
+</div>
+<div class="fig-caption">图 5 · 召回的执行时机与短路：蓝=每轮必跑，琥珀=有命中才跑，灰=无命中直接放行</div>
+
+<h4>会话蒸馏：会话关闭后的异步沉淀</h4>
+<ul>
+<li>定时扫描（Redis 分布式锁选主 + token 一致的释放脚本，多实例只有一个执行），扫描已关闭且未蒸馏的会话。</li>
+<li>小模型把整段对话提纯为 <code>session_summary</code>（结构化摘要）+ 0~3 条「值得长期记住的稳定事实」——记忆条数有硬上限，蒸馏 prompt 输出超限直接抛错，宁少勿滥。</li>
+<li><b>幂等基石</b>：<code>session_summary.uk(session_id)</code> 唯一约束——先落 PENDING 占位再写记忆，重复触发不会产出双份摘要；蒸馏失败只告警，不影响任何在线轮次。</li>
+<li><b>边界（当前阶段）</b>：摘要与记忆只落库，尚不注入后续会话的上下文（消费留给下一阶段）；当前生效的跨会话记忆来自 memory_save 工具写入的路径。</li>
+</ul>
+
+<h3 id="s2-4">2.4 输入守卫（input-guard）</h3>
+<ul>
+<li><b>三级判定</b>：规则组确定性快筛 → 放行（PASS）/ 可疑（SUSPICIOUS）/ 拦截（BLOCK）；可疑才调小模型语义复核，<b>只收紧不放松</b>——复核失败保守降级按快筛结论处理。</li>
+<li><b>拦截终态</b>：BLOCK 直接产出安全话术终态，不进入主模型，轮次状态 SUCCEEDED（轮次职责 = 给出安全答复）。</li>
+<li><b>净化放行</b>：SANITIZE 剥离危险片段后放行净化文本；<code>turn.user_message</code> 始终存原文，审计不丢事实。</li>
+<li><b>输出复检</b>：<code>decideOutput(answer)</code> 对完整答复落库前复检（复用规则引擎 + 词库），ModerationClient SPI 可接外部审核服务；复检失败仅告警不拦截。</li>
+<li><b>运营资产化</b>：敏感词库走 Flyway V4 迁移（<code>guard_word</code> / <code>guard_word_version</code>）+ 低误杀种子词；红队语料集 v1 共 60+ 条注入用例进测试资源，每次回归必跑。</li>
+<li><b>多轮窗口</b>：复核时附带最近 3 轮上下文，识别跨轮构造的注入攻击。</li>
+</ul>
+
+<h3 id="s2-5">2.5 工具调用（tool-calling · MCP）</h3>
+<ul>
+<li><b>唯一事实源</b>：启动时对配置的 MCP 端点做 <code>tools/list</code>，以返回值动态注册 Function Calling 定义——代码不维护工具清单，server 单边增删工具平台自动跟随；端点不可达 fail-fast 启动失败。</li>
+<li><b>身份注入（安全红线）</b>：平台注入 <code>{tenantId, userId}</code>，HMAC-SHA256 签名随工具调用发出；MCP server 端校验签名并把数据归属过滤放进 SQL——<b>模型填的标识一律覆盖，模型不可伪造身份</b>，双端防御。</li>
+<li><b>超时预算</b>：单工具 15s 超时，超时以「工具失败结果」回喂模型继续推理，不中断整轮。</li>
+<li><b>诊断节点</b>：每次工具调用落 tool 节点（名称 / 参数 / 结果 / 耗时），出向作用域用 ScopeHandle + try-with-resources 保证线程池复用不串轮。</li>
+</ul>
+
+<h3 id="s2-6">2.6 企微渠道接入（wecom-channel）</h3>
+<p>无官方 Java SDK，按企微智能机器人协议自行实现长连接接入：</p>
+<ul>
+<li><b>分布式选主</b>：Redis 租约 <code>aics:channel:conn:{botId}</code>（SET NX PX + 看门狗续期），双实例只有一个建连，主实例故障待命实例自动接管。</li>
+<li><b>WebSocket 客户端</b>：连接 <code>wss://openws.work.weixin.qq.com</code> → <code>aibot_subscribe</code>（BotID + Secret）→ 心跳 → 断线退避重连。</li>
+<li><b>入站处理</b>：<code>aibot_msg_callback</code> 解析（群聊去 @机器人 前缀 / 单聊取 userid）、msgid 去重、image/voice/file/video/mixed 非文本回「暂不支持」说明；身份映射 <code>channel_identity</code> 落库，群聊与单聊会话天然隔离。</li>
+<li><b>连接与执行解耦</b>：入站经 Kafka <code>aics.turn.dispatch</code> 分发到任意实例执行，流式内容经 <code>aics.channel.stream.{botId}</code> 回传——持连接实例故障不导致全部会话失去执行能力。</li>
+<li><b>流式适配</b>：增量 text_delta 累加为全量 → 时间窗节流（≤30 条/分钟，防触发渠道限流）→ <code>aibot_respond_msg</code>（stream.id 复用、20480 字节安全截断）。</li>
+<li><b>终态收口</b>：成功 / 失败 / 守卫拦截 / 超时四条路径都发 <code>finish=true</code>；10 分钟看门狗强制收口，无永久悬挂流。反馈事件反查 turn_id 落 <code>channel_feedback</code>（后续评测的数据入口）。</li>
+</ul>
+
+<h2 id="s3">3 R3 意图路由与多智能体</h2>
+<p>R3（r3-multi-agent-orchestration）于 2026-12-08 归档合并：36/36 任务完成，18 条 requirement 合入主规格。核心思路是「<b>派活由代码决定，模型只在领域内干活</b>」——用规则和正则把意图、槽位这些「路由需要的事实」先拿到代码手里，主模型只在自己领域内做推理。</p>
+
+<h3 id="s3-1">3.1 意图与槽位解析链（六步，按序执行）</h3>
+<div class="fig-panel">
+<svg viewBox="0 0 960 300" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>意图与槽位六步解析链</title>
+<defs>
+<marker id="ah2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<rect x="20" y="18" width="440" height="264" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+<text x="40" y="46" font-size="14" font-weight="700" fill="#1f2329">解析链（IntentOrchestrationService.resolve）</text>
+<rect x="40" y="62" width="400" height="30" rx="6" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="56" y="82" font-size="12" fill="#0c447c">① 规则分类：yml 关键词表多标签 + 当前句订单号正则（零模型调用）</text>
+<rect x="40" y="100" width="400" height="30" rx="6" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="56" y="120" font-size="12" fill="#0c447c">② 上下文兜底：当前句无号 → 查 turn 表最近 5 轮重跑正则（标 CONTEXT）</text>
+<rect x="40" y="138" width="400" height="30" rx="6" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="56" y="158" font-size="12" fill="#5c3a06">③ 寒暄安全线：仅 GENERAL + 无槽位 + 白名单 → 模板话术零模型短路</text>
+<rect x="40" y="176" width="400" height="30" rx="6" fill="#f0ebf9" stroke="#6b4fa1" stroke-width="1"/>
+<text x="56" y="196" font-size="12" fill="#4a3570">④ 小模型补判：规则零命中 + 指代词/极短句 → 近况摘要+当前句出标签</text>
+<rect x="40" y="214" width="400" height="30" rx="6" fill="#f0ebf9" stroke="#6b4fa1" stroke-width="1"/>
+<text x="56" y="234" font-size="12" fill="#4a3570">⑤ 城市弱格式抽取：GEO/WEATHER 轮才调小模型，失败回退空槽位</text>
+<rect x="40" y="252" width="400" height="24" rx="6" fill="#e1f5ee" stroke="#0f6e56" stroke-width="1"/>
+<text x="56" y="269" font-size="12" fill="#085041">⑥ 诊断落库：intent / route / intent_ctx 节点（失败不阻断轮次）</text>
+
+<rect x="500" y="18" width="440" height="120" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+<text x="520" y="46" font-size="14" font-weight="700" fill="#1f2329">产物：IntentResult（唯一真相源）</text>
+<text x="520" y="72" font-size="12" fill="#444441">tags（有序标签）+ orderNo + orderNoSrc（CURRENT/CONTEXT/NONE）</text>
+<text x="520" y="94" font-size="12" fill="#444441">+ city + ctxResolved —— record 不可变值对象</text>
+<text x="520" y="118" font-size="12" fill="#444441">路由、门控、落库、诊断全部消费这一个对象，无双真相源</text>
+
+<rect x="500" y="162" width="440" height="120" rx="12" fill="#f7f8fa" stroke="#dfe3e8" stroke-width="1"/>
+<text x="520" y="190" font-size="14" font-weight="700" fill="#1f2329">强格式 / 弱格式分工</text>
+<text x="520" y="216" font-size="12" fill="#444441">订单号（强格式）：正则唯一权威，LLM 结果不得覆盖——错一位就查错单</text>
+<text x="520" y="238" font-size="12" fill="#444441">城市（弱格式）：LLM 优先（「上海那边天气」正则抓不住），失败回退空槽位</text>
+<text x="520" y="262" font-size="12" fill="#444441">工具选择跟着数据形态走，不迷信某一侧</text>
+</svg>
+</div>
+<div class="fig-caption">图 6 · 意图与槽位六步解析链：每步都有失败降级终点，旁路永不阻断主链路</div>
+
+<p><b>槽位的存储与复用</b>（团队最常问的三个问题）：</p>
+<ul>
+<li><b>存哪</b>：运行时槽位是栈上 record（活一轮）；跨轮事实在 turn 表（<code>user_message</code> 原文）；每轮落 <code>turn.intent / slot_order_no</code> 列 + 诊断 JSON（来源枚举可审计）。Redis 一份不放——槽位不是高频热路径，不需要 TTL。</li>
+<li><b>怎么复用</b>：重算式——每轮现场查 turn 表最近 5 轮用户消息重跑正则，最新命中胜出。用户改口新号自动生效（零失效代码），多实例天然一致（查同一张表）。</li>
+<li><b>谁消费</b>：槽位门（拦截在花钱之前）、寒暄安全线（有槽位不许短路）、混合轮分支门（按分支拦）、审计 SQL（每轮为什么这么路由可查）。</li>
+</ul>
+
+<h3 id="s3-2">3.2 路由决策与槽位门（decideRoute）</h3>
+<ul>
+<li><b>单标签直达</b>：ORDER → order-agent、TICKET → ticket-agent、GEO/WEATHER → geo-agent（一个领域可承接多标签）；无映射标签走主 Agent。领域 Agent 只绑自己 server 的工具集，系统提示词聚焦本域。</li>
+<li><b>槽位门</b>：ORDER/LOGISTICS 标签 + 本轮与会话上文均无订单号 + 非列表意图 → 确定性澄清话术直接收口（SUCCEEDED），不启动 Agent、零模型调用、零 MCP 调用——实测 elapsedMs = 1ms。</li>
+<li><b>两个放行例外</b>（fail-open 分层）：①「查我的订单」类列表意图按登录身份查，无需订单号；② 句中有疑似 ID token（新格式/花式写法）放行让模型自己读号——误放行最坏是一次「查无此号」，硬拦最坏是把给了号的用户挡在门外，两害取其轻。</li>
+</ul>
+
+<h3 id="s3-3">3.3 混合意图并行编排（MixedIntentOrchestrator）</h3>
+<p>「查下订单 ORD-xxx 的物流，顺便问下上海天气」——规则分类打出 ORDER + WEATHER 双标签：</p>
+<ul>
+<li>每个标签一个分支<b>并行执行</b>（CompletableFuture + 独立执行池），单轮上限 3 分支；每分支独立 15s 超时，超时以降级话术参与汇总。</li>
+<li><b>槽位门按分支拦</b>：缺号只拦 ORDER 分支，WEATHER 分支照常执行——与单标签整轮拦截同一套判据，粒度到分支。</li>
+<li><b>分支五态</b>：success / gated / empty / timeout / error（<code>statusOf</code> 单一事实源），每分支落 subtask 诊断节点 + subtask_finished 事件。</li>
+<li><b>汇总确定性</b>：模板拼接、无 LLM 润色——汇总文本可回归测试；汇总后再过一次输出守卫才收口。</li>
+</ul>
+
+<h3 id="s3-4">3.4 灰度与回退</h3>
+<ul>
+<li><b>总开关</b> <code>ai.cs.agent.multi-agent.enabled</code>（默认 false）：关闭时整段跳过意图识别与编排，行为与 R1 单 Agent 逐字节一致——可随时灰度回退。</li>
+<li><b>混合编排子开关</b> <code>mixed-intent-enabled</code>：关闭时多标签轮由主 Agent 单循环串行（回退行为），开启才走并行编排。</li>
+<li><b>多实例语义</b>：意图层无状态（上下文从 turn 表读、补判是无状态单轮调用），任意实例处理任意轮次；E2E 实测 A 实例给号、B 实例补判兜底成功。</li>
+</ul>
+
+<h2 id="s4">4 一条消息的完整旅程</h2>
+<div class="fig-panel">
+<svg viewBox="0 0 960 940" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+<title>轮次处理顺序图</title>
+<defs>
+<marker id="ah3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+<path d="M2 1L8 5L2 9" fill="none" stroke="#5a6572" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</marker>
+</defs>
+<text x="20" y="24" font-size="14" font-weight="700" fill="#1f2329">顺序图：从 HTTP 入口到答复返回（类与方法级，含记忆中间件）</text>
+<text x="20" y="44" font-size="11.5" fill="#6b7280">实线 = 同步调用 · 虚线 = 返回 · 〔〕= 条件分支 · 琥珀色 = 提前出口（零模型）</text>
+
+<rect x="30" y="58" width="130" height="46" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="95" y="77" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0c447c">TurnServiceImpl</text>
+<text x="95" y="94" text-anchor="middle" font-size="10" fill="#444441">轮次编排层</text>
+<rect x="180" y="58" width="150" height="46" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="255" y="77" text-anchor="middle" font-size="12" font-weight="600" fill="#0c447c">InputGuardService</text>
+<text x="255" y="94" text-anchor="middle" font-size="10" fill="#444441">guard 包</text>
+<rect x="350" y="58" width="160" height="46" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="430" y="77" text-anchor="middle" font-size="12" font-weight="600" fill="#0c447c">IntentOrchService</text>
+<text x="430" y="94" text-anchor="middle" font-size="10" fill="#444441">agent/intent 包</text>
+<rect x="530" y="58" width="140" height="46" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="600" y="77" text-anchor="middle" font-size="12" font-weight="600" fill="#0c447c">Agent 中间件链</text>
+<text x="600" y="94" text-anchor="middle" font-size="10" fill="#444441">压缩 → 记忆召回</text>
+<rect x="690" y="58" width="110" height="46" rx="8" fill="#e6f1fb" stroke="#185fa5" stroke-width="1"/>
+<text x="745" y="77" text-anchor="middle" font-size="12" font-weight="600" fill="#0c447c">Agent 执行</text>
+<text x="745" y="94" text-anchor="middle" font-size="10" fill="#444441">Runtime/Orchestrator</text>
+<rect x="20" y="118" width="80" height="42" rx="8" fill="#f2f4f7" stroke="#5a6572" stroke-width="1"/>
+<text x="60" y="137" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2329">MySQL</text>
+<text x="60" y="152" text-anchor="middle" font-size="9.5" fill="#444441">turn·事件·记忆</text>
+<rect x="110" y="118" width="70" height="42" rx="8" fill="#f2f4f7" stroke="#5a6572" stroke-width="1"/>
+<text x="145" y="137" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2329">ES</text>
+<text x="145" y="152" text-anchor="middle" font-size="9.5" fill="#444441">记忆检索</text>
+<rect x="190" y="118" width="110" height="42" rx="8" fill="#f2f4f7" stroke="#5a6572" stroke-width="1"/>
+<text x="245" y="137" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2329">ModelGateway</text>
+<text x="245" y="152" text-anchor="middle" font-size="9.5" fill="#444441">主/小/embedding</text>
+<rect x="310" y="118" width="90" height="42" rx="8" fill="#f2f4f7" stroke="#5a6572" stroke-width="1"/>
+<text x="355" y="137" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2329">MCP</text>
+<text x="355" y="152" text-anchor="middle" font-size="9.5" fill="#444441">tools/call</text>
+<rect x="410" y="118" width="110" height="42" rx="8" fill="#f2f4f7" stroke="#5a6572" stroke-width="1"/>
+<text x="465" y="137" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2329">Kafka/Redis</text>
+<text x="465" y="152" text-anchor="middle" font-size="9.5" fill="#444441">事件/租约/限流</text>
+<rect x="530" y="118" width="110" height="42" rx="8" fill="#faeeda" stroke="#854f0b" stroke-width="1"/>
+<text x="585" y="137" text-anchor="middle" font-size="12" font-weight="600" fill="#5c3a06">蒸馏任务</text>
+<text x="585" y="152" text-anchor="middle" font-size="9.5" fill="#5c3a06">会话关闭后</text>
+
+<line x1="95" y1="104" x2="95" y2="900" stroke="#dfe3e8" stroke-width="1"/>
+<line x1="255" y1="104" x2="255" y2="900" stroke="#dfe3e8" stroke-width="1"/>
+<line x1="430" y1="104" x2="430" y2="900" stroke="#dfe3e8" stroke-width="1"/>
+<line x1="600" y1="104" x2="600" y2="900" stroke="#dfe3e8" stroke-width="1"/>
+<line x1="745" y1="104" x2="745" y2="900" stroke="#dfe3e8" stroke-width="1"/>
+
+<rect x="10" y="172" width="940" height="4" rx="2" fill="#e6f1fb"/>
+<text x="16" y="192" font-size="12" font-weight="700" fill="#0c447c">1 建轮</text>
+<line x1="95" y1="208" x2="58" y2="208" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="76" y="201" text-anchor="middle" font-size="11" fill="#1f2329">createTurn()</text>
+
+<rect x="10" y="224" width="940" height="4" rx="2" fill="#e6f1fb"/>
+<text x="16" y="244" font-size="12" font-weight="700" fill="#0c447c">2 输入守卫</text>
+<line x1="95" y1="260" x2="253" y2="260" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="175" y="253" text-anchor="middle" font-size="11" fill="#1f2329">decide(userText)</text>
+<line x1="255" y1="280" x2="247" y2="280" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="380" y="273" font-size="11" fill="#1f2329">〔SUSPICIOUS〕callSmall() 复核（1.5s 超时，失败保守降级）</text>
+<line x1="255" y1="300" x2="97" y2="300" stroke="#8a94a0" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#ah3)"/>
+<text x="175" y="293" text-anchor="middle" font-size="11" fill="#6b7280">GuardDecision（PASS / SANITIZE / BLOCK）</text>
+<line x1="95" y1="320" x2="58" y2="320" stroke="#d9730d" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="300" y="313" font-size="11" fill="#8a4b08">〔BLOCK〕安全话术终态 —— 提前出口 ① 零模型</text>
+
+<rect x="10" y="338" width="940" height="4" rx="2" fill="#e6f1fb"/>
+<text x="16" y="358" font-size="12" font-weight="700" fill="#0c447c">3 意图与槽位解析（multi-agent 开启时；关闭则整段跳过回退 R1）</text>
+<line x1="95" y1="374" x2="428" y2="374" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="262" y="367" text-anchor="middle" font-size="11" fill="#1f2329">resolve()</text>
+<line x1="430" y1="394" x2="58" y2="394" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="245" y="387" text-anchor="middle" font-size="11" fill="#1f2329">SlotResolver：查 turn 表最近 5 轮 user_message 兜底订单号（正则，零模型）</text>
+<line x1="430" y1="414" x2="247" y2="414" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="340" y="407" text-anchor="middle" font-size="11" fill="#1f2329">〔零命中短句 / GEO·WEATHER〕callSmall() 补判 · 抽城市</text>
+<line x1="430" y1="434" x2="97" y2="434" stroke="#8a94a0" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#ah3)"/>
+<text x="262" y="427" text-anchor="middle" font-size="11" fill="#6b7280">IntentResult（tags + orderNo + orderNoSrc + city）</text>
+
+<rect x="10" y="452" width="940" height="4" rx="2" fill="#e6f1fb"/>
+<text x="16" y="472" font-size="12" font-weight="700" fill="#0c447c">4 路由决策</text>
+<line x1="95" y1="488" x2="428" y2="488" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="262" y="481" text-anchor="middle" font-size="11" fill="#1f2329">decideRoute() → DomainAgentRegistry.byTag() 领域映射</text>
+<line x1="430" y1="508" x2="97" y2="508" stroke="#8a94a0" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#ah3)"/>
+<text x="262" y="501" text-anchor="middle" font-size="11" fill="#6b7280">RoutingDecision（领域 Agent / 主 Agent / 混合）</text>
+<line x1="95" y1="528" x2="58" y2="528" stroke="#d9730d" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="300" y="521" font-size="11" fill="#8a4b08">〔ORDER/LOGISTICS 缺号〕澄清话术终态 —— 提前出口 ② 零模型 1ms</text>
+
+<rect x="10" y="546" width="940" height="4" rx="2" fill="#e1f5ee"/>
+<text x="16" y="566" font-size="12" font-weight="700" fill="#0f6e56">5 Agent 中间件链（每轮推理前，order 1→2→3 依次执行）</text>
+<line x1="95" y1="582" x2="598" y2="582" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="350" y="575" text-anchor="middle" font-size="11" fill="#1f2329">调用 Agent（携带守卫后消息 + IntentResult）</text>
+<line x1="600" y1="602" x2="58" y2="602" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="330" y="595" text-anchor="middle" font-size="11" fill="#1f2329">〔order=2〕GuardedCompaction：token 超预算 → 小模型摘要 → 三守卫（非空/真收缩/未熔断），不过则原文保留</text>
+<line x1="600" y1="626" x2="108" y2="626" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<line x1="600" y1="626" x2="143" y2="626" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="360" y="619" text-anchor="middle" font-size="11" fill="#1f2329">〔order=3〕长期记忆召回：embed 当前消息 → ES kNN top-k=5 → 命中拼入系统提示词</text>
+<line x1="600" y1="648" x2="97" y2="648" stroke="#8a94a0" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#ah3)"/>
+<text x="350" y="641" text-anchor="middle" font-size="11" fill="#6b7280">任一失败仅告警不阻断：压缩失败原文保留 / 记忆失败本轮不注入</text>
+
+<rect x="10" y="666" width="940" height="4" rx="2" fill="#e6f1fb"/>
+<text x="16" y="686" font-size="12" font-weight="700" fill="#0c447c">6 Agent 执行</text>
+<line x1="600" y1="702" x2="743" y2="702" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="672" y="695" text-anchor="middle" font-size="11" fill="#1f2329">next() 进入执行</text>
+<line x1="745" y1="722" x2="247" y2="722" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="496" y="715" text-anchor="middle" font-size="11" fill="#1f2329">call() 主模型推理（多轮循环：推理 → 工具 → 再推理）</text>
+<line x1="745" y1="742" x2="353" y2="742" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="549" y="735" text-anchor="middle" font-size="11" fill="#1f2329">MCP tools/call（JSON-RPC，HMAC 身份注入）</text>
+<line x1="745" y1="764" x2="247" y2="764" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="496" y="757" text-anchor="middle" font-size="11" fill="#1f2329">〔模型调用 memory_save 工具〕PII 过滤 → MySQL PENDING → embed → ES</text>
+<line x1="745" y1="786" x2="97" y2="786" stroke="#8a94a0" stroke-width="1" stroke-dasharray="5 4" marker-end="url(#ah3)"/>
+<text x="420" y="779" text-anchor="middle" font-size="11" fill="#6b7280">答复文本（混合轮 = MixedIntentOrchestrator 各分支模板拼接）</text>
+
+<rect x="10" y="804" width="940" height="4" rx="2" fill="#e6f1fb"/>
+<text x="16" y="824" font-size="12" font-weight="700" fill="#0c447c">7 收口</text>
+<line x1="95" y1="840" x2="253" y2="840" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="175" y="833" text-anchor="middle" font-size="11" fill="#1f2329">decideOutput(answer)</text>
+<line x1="95" y1="860" x2="58" y2="860" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="76" y="853" text-anchor="middle" font-size="11" fill="#1f2329">终态落库</text>
+<line x1="95" y1="880" x2="513" y2="880" stroke="#5a6572" stroke-width="1.5" marker-end="url(#ah3)"/>
+<text x="300" y="873" text-anchor="middle" font-size="11" fill="#1f2329">turn_event 先落库再发布（Kafka/SSE 可回放）</text>
+
+<rect x="10" y="896" width="940" height="4" rx="2" fill="#faeeda"/>
+<text x="16" y="918" font-size="12" font-weight="700" fill="#5c3a06">8 会话关闭后（异步，不在本轮链路上）：蒸馏任务定时扫描（分布式锁选主）→ 小模型提纯 → session_summary（幂等）+ 0~3 条长期记忆复用 M2 写路径</text>
+</svg>
+</div>
+<div class="fig-caption">图 7 · 一条消息的完整旅程：八阶段（含 Agent 中间件链的压缩与记忆召回）、两个零模型提前出口（寒暄短路在阶段 3 内部直接返回）、五类出向调用</div>
+<div class="callout"><b>全链路出向调用</b>：MySQL（轮次 / 事件 / 诊断 / 记忆）· 小模型 /chat/completions（守卫复核 · 补判 · 抽城市 · 压缩摘要 · 蒸馏）· 主模型 /chat/completions（Agent 推理）· embedding /embeddings（记忆向量化与召回）· MCP 工具 JSON-RPC。ES（kNN 记忆检索）与 Kafka/Redis（事件 / 租约 / 限流）为基础设施出向。</div>
+
+<h2 id="s5">5 横切设计原则</h2>
+<table>
+<tr><th style="width:170px">原则</th><th>在本平台的落地</th></tr>
+<tr><td><b>多实例无状态</b></td><td>会话租约、幂等键、限流配额、渠道连接选主全在 Redis；轮次、事件、诊断、记忆、渠道映射全在 MySQL / Kafka；跨实例轮次分发走 Kafka。E2E 以双实例（7070 / 7071）验证：跨实例凭证、上下文兜底、幂等、任意实例处理任意请求全部通过。</td></tr>
+<tr><td><b>fail-fast / fail-closed</b></td><td>关键配置缺失（模型地址 / MCP 端点 / 密钥）启动即失败；共享存储不可达拒绝服务不自愈假象；非关键依赖（诊断落库、记忆召回、蒸馏）降级必须带告警，禁止静默降级成「无模型无工具也能跑」。</td></tr>
+<tr><td><b>无替身红线</b></td><td>不用硬编码假数据、模拟模型、假 MCP、内存 Map 冒充数据库；E2E 全部真实调用（真实模型、真实 MCP server、真实双实例），环境阻塞就停下如实报告。</td></tr>
+<tr><td><b>花钱之前先判定</b></td><td>守卫 BLOCK、寒暄短路、槽位门三个提前出口都在启动模型之前收口；小模型调用全部有触发门（可疑才复核 / 零命中短句才补判 / GEO·WEATHER 才抽城市），寒暄轮不白烧任何模型调用。</td></tr>
+<tr><td><b>确定性优先</b></td><td>规则命中即终判（零模型）；澄清话术是确定性模板（可回归）；汇总文本模板拼接（无 LLM 润色）；强格式槽位正则唯一权威。模型只承担「规则做不到的语义理解」。</td></tr>
+<tr><td><b>全程可审计</b></td><td>turn 表记意图 / 路由 / 槽位落库快照；诊断树按 traceId 串 guard / intent / route / subtasks / tool 节点；每轮「为什么这么路由、为什么澄清」都有 SQL 可查的事实。</td></tr>
+</table>
+
+<h2 id="s6">6 当前进度与边界</h2>
+
+<h3 id="s6-1">6.1 任务进度</h3>
+<table>
+<tr><th>变更</th><th style="width:180px">状态</th><th>说明</th></tr>
+<tr><td><b>R3 意图路由与多智能体编排</b></td><td>36/36 完成 · 已归档合入 main</td><td>18 条 requirement 合入主规格（agent-orchestration 10 + intent-routing 8）；E2E 覆盖单标签直达、混合并行、槽位兜底、关开关回退对照、双实例五项验证。</td></tr>
+<tr><td><b>R1 上下文与记忆</b></td><td>6/6 完成</td><td>短期上下文、收益守卫压缩、长期记忆召回、会话蒸馏全部交付。</td></tr>
+<tr><td><b>R1 输入守卫</b></td><td>13/13 完成</td><td>三级判定、复核、输出复检、红队语料、词库运营化全部交付。</td></tr>
+<tr><td><b>R1 工具调用</b></td><td>6/6 完成</td><td>MCP 接入、身份注入、超时预算、诊断节点全部交付。</td></tr>
+<tr><td><b>R1 企微渠道</b></td><td>10/11 完成</td><td>代码全部交付；剩 7.11 真实企微群 E2E 验证项。</td></tr>
+<tr><td><b>R1 其余组</b></td><td>进行中（46/114）</td><td>轮次与 SSE、模型网关核心已通（幂等 / 租约 / 事件 / 执行池 / 流式端点 / 流式客户端）；可观测基线、多实例 HA 专项、网页控制台、横切门禁、总 E2E 报告待做。</td></tr>
+</table>
+
+<h3 id="s6-2">6.2 已知边界（如实声明）</h3>
+<ul>
+<li>无号混合轮的 TICKET 分支在模型慢响应（17s &gt; 15s 预算）时实测出现两次超时降级——属模型响应慢而非编排缺陷，已记入 R3 测试报告已知边界。</li>
+<li>城市槽位 LLM 抽取失败时静默回退空槽位，无 WARN 日志——待改进项（下个迭代补观测）。</li>
+<li>压缩后指代接续（压缩摘要中保留指代词的场景）未复现——压缩产物当前无指代词，属「原文无事实」而非缺陷。</li>
+<li>企微渠道 7.11（真实群内九项 E2E）待执行——需要真实企微环境配合。</li>
+</ul>
+
+<h2 id="s7">7 代码地图</h2>
+<table>
+<tr><th style="width:260px">包 / 目录</th><th>职责</th></tr>
+<tr><td><code>com.ai.controller</code></td><td>HTTP 入口：轮次提交 / 查询 / SSE 订阅。</td></tr>
+<tr><td><code>com.ai.service.impl</code></td><td>轮次主链路编排（TurnServiceImpl / TurnChatServiceImpl）：守卫 → 意图 → 路由 → 执行 → 收口的串联层。</td></tr>
+<tr><td><code>com.ai.guard</code></td><td>输入守卫：规则引擎、三级判定、复核、输出复检。</td></tr>
+<tr><td><code>com.ai.agent.intent</code></td><td>R3 意图路由：IntentRouter（规则）/ SlotResolver（上下文兜底）/ ContextIntentResolver（补判）/ SlotExtractor（弱格式抽取）/ IntentOrchestrationService（编排入口）。</td></tr>
+<tr><td><code>com.ai.agent</code></td><td>Agent 执行：HarnessAgentRuntime（主/领域 Agent 运行时）、MixedIntentOrchestrator（混合并行编排）、DomainAgentRegistry（领域映射）。</td></tr>
+<tr><td><code>com.ai.memory</code></td><td>上下文与记忆：召回中间件、收益守卫压缩、会话蒸馏任务、ES 长期记忆存储。</td></tr>
+<tr><td><code>com.ai.channel.wecom</code></td><td>企微渠道：连接租约、WebSocket 客户端、入站解析、流式回传。</td></tr>
+<tr><td><code>com.ai.service</code></td><td>模型网关（ModelGateway）、会话租约、限流、事件发布、诊断记录。</td></tr>
+<tr><td><code>openspec/</code></td><td>规格事实源：specs/ 主规格 + changes/ 变更目录；<code>openspec validate --all --strict</code> 为 SDD 门禁。</td></tr>
+<tr><td><code>docs/</code></td><td>需求 / 技术方案 / 回归报告等 HTML 文档（tools/render-docs.py 单向生成）。</td></tr>
+</table>
+
+<hr style="margin: 40px 0 20px; border: none; border-top: 1px solid #dfe3e8;">
+<p class="kv">本文档所述能力均以 main 分支已合入实现为准；规格事实源 <code>openspec/specs/</code>，进度事实源 <code>openspec/changes/r1-core-agent-loop/tasks.md</code>。</p>
+</main>
+</div>
+</body>
+</html>

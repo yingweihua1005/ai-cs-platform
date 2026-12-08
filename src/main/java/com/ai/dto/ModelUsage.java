@@ -22,4 +22,22 @@ public class ModelUsage {
 
     /** 合计 token 数。 */
     private Long totalTokens;
+
+    /*
+     * ── 扩展字段（tasks 3.4）────────────────────────────────────────────
+     * 前三个字段兼容旧 ModelGateway 的 OpenAI usage 解析口径（prompt_tokens 等）；
+     * 下面四个对应 AgentScope SDK ChatUsage 的细分 token，进诊断明细供对账排障。
+     * 全部可空：供应商不返回细分项时留 null，不伪造数字。
+     */
+    /** 命中缓存的输入 token（cached_tokens）。 */
+    private Long cachedTokens;
+
+    /** 推理过程消耗的 token（reasoning_tokens）。 */
+    private Long reasoningTokens;
+
+    /** 工具定义Prompt token（tool_use_prompt_tokens）。 */
+    private Long toolUsePromptTokens;
+
+    /** 缓存创建 token（cache_creation_tokens）。 */
+    private Long cacheCreationTokens;
 }

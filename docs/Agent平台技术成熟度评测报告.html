@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 平台技术成熟度评测报告 · ai-cs-platform</title>
+<style>
+  :root{
+    --blue:#185FA5; --blue-bg:#E6F1FB; --teal:#0F6E56; --teal-bg:#E1F5EE;
+    --amber:#854F0B; --amber-bg:#FAEEDA; --red:#8C3A3F; --red-bg:#FBECEC;
+    --ink:#1F2937; --ink2:#444441; --ink3:#6B7785; --line:#E2E8EF; --bg:#F7F9FC;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);line-height:1.65;font-size:14px;}
+  .wrap{max-width:1120px;margin:0 auto;padding:32px 22px 80px;}
+  .hero{background:linear-gradient(135deg,#0C447C 0%,#185FA5 100%);border-radius:16px;padding:30px 34px;color:#fff;}
+  .hero h1{margin:0 0 8px;font-size:26px;letter-spacing:.3px;}
+  .hero .sub{margin:0;color:#D6E7F7;font-size:14px;}
+  .hero .meta{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;}
+  .chip{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:999px;padding:5px 13px;color:#F2F7FC;font-size:12px;}
+  .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px 26px;margin:18px 0;}
+  h2{font-size:19px;color:#0C447C;margin:0 0 14px;padding-bottom:9px;border-bottom:2px solid var(--blue-bg);}
+  h3{font-size:16px;color:#085041;margin:22px 0 10px;}
+  p{margin:8px 0;}
+  code{background:#F1F4F8;border:1px solid var(--E2E8EF);border-radius:4px;padding:1px 5px;font-size:12px;color:#0C447C;}
+  table{width:100%;border-collapse:collapse;margin:12px 0 6px;font-size:13px;}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top;}
+  th{background:#F1F4F8;color:var(--ink2);font-weight:600;}
+  td.num{text-align:center;font-variant-numeric:tabular-nums;}
+  .tag{display:inline-block;border-radius:5px;padding:1px 8px;font-size:11px;font-weight:600;}
+  .t-ok,.t-strong{background:var(--teal-bg);color:var(--teal);}
+  .t-mid{background:var(--amber-bg);color:var(--amber);}
+  .t-weak{background:var(--red-bg);color:var(--red);}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0;}
+  .kpi{border:1px solid var(--line);border-radius:12px;padding:16px 18px;background:#fff;}
+  .kpi .big{font-size:30px;font-weight:700;line-height:1;}
+  .kpi .lbl{color:var(--ink3);font-size:12px;margin-top:6px;}
+  .note{border-left:4px solid var(--blue);background:var(--blue-bg);border-radius:0 8px 8px 0;padding:12px 16px;margin:14px 0;color:#0C447C;}
+  .warn{border-left:4px solid var(--amber);background:var(--amber-bg);border-radius:0 8px 8px 0;padding:12px 16px;margin:14px 0;color:var(--amber);}
+  .scorebar{width:110px;height:9px;background:#EDF1F6;border-radius:5px;overflow:hidden;}
+  .scorebar i{display:block;height:100%;border-radius:5px;}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--ink3);margin:8px 0;}
+  .legend span b{color:var(--ink2);}
+  .small{font-size:12px;color:var(--ink3);}
+  .foot{color:var(--ink3);font-size:12px;text-align:center;padding-top:18px;}
+  ul{margin:8px 0 8px 0;padding-left:22px;}
+  li{margin:6px 0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="hero">
+  <h1>Agent 平台技术成熟度评测报告</h1>
+  <p class="sub">评测对象：<code style="background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.3);">ai-cs-platform</code>（AgentScope Java 2.0.4 · JDK 21）｜用客服场景练习 Agent 开发的个人项目｜评测日期：2026-12-08</p>
+  <div class="meta">
+    <span class="chip">口径：主流 Agent 平台技术成熟度（非商用客服系统）</span>
+    <span class="chip">评测基线：main @ 0229966（最全主线）</span>
+    <span class="chip">方法：代码逐层核查 + SDK 源码核对 + 行业技术对标</span>
+    <span class="chip">本次未改实现代码</span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>〇、口径声明（先读这一节）</h2>
+  <div class="note">
+    <strong>这个项目是个人练习</strong>——用客服场景练习工业级 Agent 开发，目标不是做一个线上商用客服系统，也不是评价它的商业完备度。因此本报告<strong>不按「客服系统」标准评判</strong>，明确排除以下两类：
+  </div>
+  <ul>
+    <li><strong>坐席 / 运营类功能不计入</strong>：转人工、坐席工作台、排队技能组、质检、报表、满意度看板、工单等，本就不在练习范围内，不作为缺口扣分。</li>
+    <li><strong>RAG / 知识库不计入本平台</strong>：知识库是独立的平台（8083），不是本工程的职责。本工程没有接 RAG <strong>不算扣分项</strong>；对标 Agent 平台能力时也不因此降分。</li>
+  </ul>
+  <p>评测聚焦<strong>主流 Agent 平台的核心技术能力</strong>：Agent 运行时与会话闭环、上下文工程与记忆、工具编排与 MCP、意图路由与多智能体、护栏安全、并发一致性、可观测与评测、模型网关韧性、接入与身份、配置治理。对标 LangGraph / AutoGen / Dify / Coze / AgentScope 等成熟 Agent 平台，以及 Mem0 / Zep / Letta 等记忆系统。</p>
+  <p class="small">与另一份《商用智能客服平台综合完备度评测报告》的关系：那份按「线上商用客服系统」口径，含坐席运营与 RAG 维度，综合 63 分；本报告按「Agent 平台技术成熟度」口径，综合 77 分。两者尺度不同，不可直接比较，本报告为当前有效口径。</p>
+</div>
+
+<div class="card">
+  <h2>一、执行摘要</h2>
+  <div class="kpis">
+    <div class="kpi"><div class="big" style="color:#0C447C;">77</div><div class="lbl">综合技术成熟度 / 100</div></div>
+    <div class="kpi"><div class="big" style="color:#0F6E56;">82</div><div class="lbl">核心 Agent 能力组（权重 71）</div></div>
+    <div class="kpi"><div class="big" style="color:#854F0B;">65</div><div class="lbl">平台配套组（权重 29）</div></div>
+    <div class="kpi"><div class="big" style="color:#8C3A3F;">3 项</div><div class="lbl">P0 练习优先级缺口</div></div>
+  </div>
+  <p><strong>结论一句话：</strong>作为练习工业级 Agent 开发的载体，这套系统的<strong>核心 Agent 技术栈已达「可用且工程扎实」水平（82 分）</strong>——会话闭环、Redis 租约/槽位/乐观版本保证的并发一致性、三层记忆工程、MCP 动态工具发现与身份注入、双向护栏、三道压缩守卫、多智能体编排与墙钟并集计时，都是真实代码、真实中间件、有测试闭环，放到主流 Agent 平台里也不落下风。短板集中在<strong>「让 Agent 效果可量化、可复现、可迭代」的平台配套层</strong>：分布式 trace 与金标集评测门禁缺失（55 分）、多渠道统一抽象缺失（60 分）、Prompt 版本与灰度治理缺失。这三项正是后续把练习推向成熟平台最值得补的方向。</p>
+  <ul>
+    <li><strong>最强项：并发与多实例一致性（90）</strong>——Redis SETNX 租约带 token 校验释放、租户并发槽位、幂等重放、AgentState 乐观版本、定时任务抢锁单实例、进程内零全局状态，这些细节很多「成熟 Agent 平台」都没做对。</li>
+    <li><strong>次强项：上下文工程与记忆（84）</strong>——短期 stateStore、长期 MySQL+ES 两段式、三道压缩守卫、会话蒸馏，对照 Mem0/Zep/Letta 的机制不落下风；缺的是时效遗忘与多路召回。</li>
+    <li><strong>最需要补：可观测与评测（55）</strong>——有计数器和诊断表，但没有分布式 trace、prompt 版本快照、金标集与 CI 门禁。「改了 prompt/换模型后效果有没有变差」目前无法用数据回答，这是 Agent 平台迭代的核心闭环缺口。</li>
+  </ul>
+</div>
+
+<div class="card">
+  <h2>二、评分体系与维度定义</h2>
+  <p>从主流 Agent 平台的技术构成出发设 10 个维度，权重合计 100。每维度 0–100 打分：<span class="tag t-ok">≥85 成熟</span> <span class="tag t-mid">60–84 可用有缺口</span> <span class="tag t-weak">&lt;60 未成体系</span>。加权求和为综合分；组内小计按组内权重归一化。</p>
+  <p class="small">维度取舍说明：原「知识库 RAG」「坐席运营」「接入治理合规中的商用凭证/审计」按本次口径剔除；把「网关韧性」中的模型层单独列为「模型网关」，把「配置 fail-fast + 注释/架构门禁」并入「配置治理」。全部维度都是 Agent 平台技术维度，无一为客服业务功能。</p>
+</div>
+
+<div class="card">
+  <h2>三、评分总表</h2>
+  <table>
+    <thead><tr><th style="width:30px;">#</th><th>Agent 平台维度</th><th style="width:52px;">权重</th><th style="width:52px;">得分</th><th style="width:56px;">加权</th><th style="width:120px;">可视化</th><th>一句话依据</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Agent 运行时与会话闭环</td><td class="num">12</td><td class="num">82</td><td class="num">9.84</td><td><div class="scorebar"><i style="width:82%;background:#185FA5;"></i></div></td><td>HarnessAgent + 合并/分离双链路 + 幂等重放齐全；缺 Pod 重启恢复与 interrupt/resume</td></tr>
+      <tr><td>2</td><td>上下文工程与记忆体系</td><td class="num">14</td><td class="num">84</td><td class="num">11.76</td><td><div class="scorebar"><i style="width:84%;background:#0F6E56;"></i></div></td><td>短期 stateStore + 长期 MySQL/ES + 三道守卫 + 蒸馏；单路召回、无时效遗忘</td></tr>
+      <tr><td>3</td><td>工具编排与 MCP 集成</td><td class="num">12</td><td class="num">76</td><td class="num">9.12</td><td><div class="scorebar"><i style="width:76%;background:#185FA5;"></i></div></td><td>tools/list 动态发现 + 身份签名 + tag 收窄；无写类工具审批与工具审计</td></tr>
+      <tr><td>4</td><td>意图路由与多智能体编排</td><td class="num">12</td><td class="num">80</td><td class="num">9.60</td><td><div class="scorebar"><i style="width:80%;background:#185FA5;"></i></div></td><td>关键词+小模型+槽位门+领域 Agent+并行混合编排；mixed 默认关、无在线纠偏</td></tr>
+      <tr><td>5</td><td>护栏、安全与 PII</td><td class="num">10</td><td class="num">78</td><td class="num">7.80</td><td><div class="scorebar"><i style="width:78%;background:#854F0B;"></i></div></td><td>双向 LLM 复核 + 版本化词库 + 标签防逃逸 + PII 脱敏；无租户级策略</td></tr>
+      <tr><td>6</td><td>并发一致性与多实例</td><td class="num">11</td><td class="num">90</td><td class="num">9.90</td><td><div class="scorebar"><i style="width:90%;background:#0F6E56;"></i></div></td><td>租约/槽位/乐观版本/抢锁全覆盖，进程内零全局态</td></tr>
+      <tr style="background:#E6F1FB;"><td></td><td><strong>核心 Agent 能力组</strong></td><td class="num"><strong>71</strong></td><td class="num">—</td><td class="num"><strong>58.02</strong></td><td colspan="2"><strong>组内归一化 = 58.02 / 71 = 81.7 ≈ 82</strong></td></tr>
+      <tr><td>7</td><td>可观测、诊断与评测</td><td class="num">12</td><td class="num">55</td><td class="num">6.60</td><td><div class="scorebar"><i style="width:55%;background:#854F0B;"></i></div></td><td>计数器+诊断表+红队语料；无 trace / 金标集 / CI 门禁</td></tr>
+      <tr><td>8</td><td>模型网关与韧性</td><td class="num">8</td><td class="num">82</td><td class="num">6.56</td><td><div class="scorebar"><i style="width:82%;background:#185FA5;"></i></div></td><td>重试/降级/诚实兜底；resilience4j 引入未用、熔断未落地</td></tr>
+      <tr><td>9</td><td>接入与身份体系</td><td class="num">6</td><td class="num">60</td><td class="num">3.60</td><td><div class="scorebar"><i style="width:60%;background:#854F0B;"></i></div></td><td>企微全链路 + 数字主账号绑定；仅单渠道、无统一 Channel 抽象</td></tr>
+      <tr><td>10</td><td>配置治理与工程规范</td><td class="num">3</td><td class="num">70</td><td class="num">2.10</td><td><div class="scorebar"><i style="width:70%;background:#854F0B;"></i></div></td><td>fail-fast + 注释规范 + 架构守卫测试；无 Prompt Registry/灰度</td></tr>
+      <tr style="background:#E6F1FB;"><td></td><td><strong>平台配套组</strong></td><td class="num"><strong>29</strong></td><td class="num">—</td><td class="num"><strong>18.86</strong></td><td colspan="2"><strong>组内归一化 = 18.86 / 29 = 65.0</strong></td></tr>
+      <tr style="background:#0C447C;color:#fff;"><td></td><td><strong>综合（权重和 100）</strong></td><td class="num"><strong>100</strong></td><td class="num">—</td><td class="num"><strong>76.88 ≈ 77</strong></td><td colspan="2"><strong>核心 Agent 82 · 平台配套 65</strong></td></tr>
+    </tbody>
+  </table>
+  <div class="legend"><span><b>读法：</b>核心 Agent 能力是练习的主战场，已达可用扎实；配套组是「迭代效率」层，分数低不代表跑不起来，而是「改了之后效果好不好」缺少数据闭环。</span></div>
+</div>
+
+<div class="card">
+  <h2>四、能力雷达图</h2>
+  <svg viewBox="0 0 680 430" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;">
+    <rect x="0" y="0" width="680" height="430" fill="#FFFFFF"/>
+    <polygon points="340.0,168.8 361.3,175.7 374.5,193.8 374.5,216.2 361.3,234.3 340.0,241.2 318.7,234.3 305.5,216.2 305.5,193.8 318.7,175.7" fill="none" stroke="#D8E1EA" stroke-width="1"/>
+    <polygon points="340.0,132.5 382.6,146.3 409.0,182.6 409.0,227.4 382.6,263.7 340.0,277.5 297.4,263.7 271.0,227.4 271.0,182.6 297.4,146.3" fill="none" stroke="#D8E1EA" stroke-width="1"/>
+    <polygon points="340.0,96.2 403.9,117.0 443.4,171.4 443.4,238.6 403.9,293.0 340.0,313.8 276.1,293.0 236.6,238.6 236.6,171.4 276.1,117.0" fill="none" stroke="#D8E1EA" stroke-width="1"/>
+    <polygon points="340.0,60.0 425.2,87.7 477.9,160.2 477.9,249.8 425.2,322.3 340.0,350.0 254.8,322.3 202.1,249.8 202.1,160.2 254.8,87.7" fill="none" stroke="#B8C7D6" stroke-width="1.5"/>
+    <line x1="340" y1="205" x2="340" y2="60" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="425.2" y2="87.7" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="477.9" y2="160.2" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="477.9" y2="249.8" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="425.2" y2="322.3" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="340" y2="350" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="254.8" y2="322.3" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="202.1" y2="249.8" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="202.1" y2="160.2" stroke="#D8E1EA" stroke-width="1"/>
+    <line x1="340" y1="205" x2="254.8" y2="87.7" stroke="#D8E1EA" stroke-width="1"/>
+    <polygon points="340.0,86.1 411.6,106.5 444.8,170.9 450.3,240.8 406.5,296.5 340.0,335.5 293.1,269.5 226.9,241.7 257.3,178.1 280.3,122.9" fill="#185FA5" fill-opacity="0.22" stroke="#185FA5" stroke-width="2"/>
+    <circle cx="340.0" cy="86.1" r="3.5" fill="#185FA5"/>
+    <circle cx="411.6" cy="106.5" r="3.5" fill="#185FA5"/>
+    <circle cx="444.8" cy="170.9" r="3.5" fill="#185FA5"/>
+    <circle cx="450.3" cy="240.8" r="3.5" fill="#185FA5"/>
+    <circle cx="406.5" cy="296.5" r="3.5" fill="#185FA5"/>
+    <circle cx="340.0" cy="335.5" r="3.5" fill="#185FA5"/>
+    <circle cx="293.1" cy="269.5" r="3.5" fill="#185FA5"/>
+    <circle cx="226.9" cy="241.7" r="3.5" fill="#185FA5"/>
+    <circle cx="257.3" cy="178.1" r="3.5" fill="#185FA5"/>
+    <circle cx="280.3" cy="122.9" r="3.5" fill="#185FA5"/>
+    <text x="340" y="26" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0C447C">运行时闭环 82</text>
+    <text x="450" y="58" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0F6E56">上下文记忆 84</text>
+    <text x="522" y="150" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0C447C">工具MCP 76</text>
+    <text x="522" y="262" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0C447C">意图多智能体 80</text>
+    <text x="450" y="352" text-anchor="middle" font-size="12.5" font-weight="600" fill="#854F0B">护栏安全 78</text>
+    <text x="340" y="386" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0F6E56">并发一致 90</text>
+    <text x="228" y="352" text-anchor="middle" font-size="12.5" font-weight="600" fill="#854F0B">可观测评测 55</text>
+    <text x="162" y="262" text-anchor="middle" font-size="12.5" font-weight="600" fill="#0C447C">模型网关 82</text>
+    <text x="162" y="150" text-anchor="middle" font-size="12.5" font-weight="600" fill="#854F0B">接入身份 60</text>
+    <text x="228" y="58" text-anchor="middle" font-size="12.5" font-weight="600" fill="#854F0B">配置治理 70</text>
+    <text x="24" y="418" font-size="11" fill="#6B7785">环线由内到外 = 25 / 50 / 75 / 100 分；蓝线为本平台实测</text>
+  </svg>
+</div>
+
+<div class="card">
+  <h2>五、逐维核查（证据 + 缺口，均引自 main）</h2>
+
+  <h3>① Agent 运行时与会话闭环 — 82 分</h3>
+  <p><strong>证据：</strong><code>TurnController.stream()</code>（合并式 SSE）+ <code>TurnService</code>（分离式提交/事件补读）双链路；<code>TurnChatServiceImpl.executeBound()</code> 在线程池走守卫/意图/路由/模型/终态复检完整闭环；幂等键重放已终态轮次；<code>SessionLease</code> 租约保证同会话串行；<code>HarnessAgentRuntime.streamAgent():452</code> 唯一用户消息包装后交 SDK。</p>
+  <p><strong>扣分：</strong>Pod 重启后 RUNNING 轮次不能恢复（无 checkpoint 续跑）；SDK 的 <code>interrupt/resume</code> 未用，无运行中暂停/人工介入；分离式的 SSE 断线靠事件表补读，非原生 Last-Event-ID 续传。</p>
+
+  <h3>② 上下文工程与记忆体系 — 84 分</h3>
+  <p><strong>证据：</strong>短期 <code>RedisAgentStateStore</code>（<code>HarnessAgentRuntime.java:159-162</code> 构建、<code>:267</code> 注入，带 <code>:ver</code> 乐观版本，每轮 load/save 整段 context）；长期两段式取数——<code>EmbeddingClient</code> 向量化 → <code>EsLtmStore.search()</code> kNN 召回 id → <code>LongTermMemoryService.getByIds()</code> 回 MySQL 取正文，<code>MemoryRecallMiddleware.onReasoning()</code> 每轮尝试注入；<code>GuardedCompactionMiddleware.java:105/:148/:204</code> 三道守卫（摘要有效 G1 / 收缩比 G2 / Redis 连续失败 G3）控制上下文膨胀；<code>SessionDistillationService</code> 会话蒸馏落 <code>session_summary</code>。</p>
+  <p><strong>扣分：</strong>召回为单路向量，无 BM25/关键词混合与重排；无记忆时效衰减与遗忘曲线；embed 每轮真实调用无缓存（主要延迟源）；蒸馏摘要目前只落库不注入（消费留后续）。对标 Mem0/Zep/Letta，机制齐全但缺多路与时效维度。</p>
+
+  <h3>③ 工具编排与 MCP 集成 — 76 分</h3>
+  <p><strong>证据：</strong><code>McpClientRegistry</code>/<code>McpToolkitConfig</code> 从 MCP <code>tools/list</code> 动态发现，工具名与 schema 唯一事实源在服务端；<code>IdentityGuardedTool</code> 注入用户身份签名；<code>TracedTool</code> 采集工具诊断；<code>DomainAgentRegistry</code> 按 tag 分组 + <code>excludeTools</code> 收窄解空间；<code>maxIters=10</code> 防工具循环；<code>IdentityGuardedTool.needsGuard()</code> 只对写类工具加签。</p>
+  <p><strong>扣分：</strong>无工具级权限引擎（SDK <code>PermissionEngine</code> 未用），写类工具缺二次确认与人机审批；无工具调用审计与按工具的成功率/延迟统计；工具错误回传模型的策略较简单。对标 Dify/Coze 的可视化工具编排是产品层差异，代码层能力不弱。</p>
+
+  <h3>④ 意图路由与多智能体编排 — 80 分</h3>
+  <p><strong>证据：</strong><code>IntentOrchestrationService</code> + <code>ContextIntentResolver</code>（小模型上下文补判）+ <code>SlotResolver</code>（最近 N 轮提槽位）+ <code>SlotExtractor</code> 澄清门 + <code>ChitchatShortcutter</code> 寒暄短路；<code>DomainAgentRegistry</code> 按 tag 路由到独立领域 Agent；<code>MixedIntentOrchestrator</code> 并行分支、超时降级、结果合并，<code>IntervalUnion</code> 给墙钟并集与累计双口径，<code>DiagnosticRecorder</code> 落库。</p>
+  <p><strong>扣分：</strong><code>mixed-intent-enabled</code> 默认 <code>false</code>，混合能力未默认开放；无语义向量分类与置信度校准；领域 Agent 无独立效果评测、路由错了无在线纠偏；SDK 的 subagent 派活能力被有意关闭（单一执行体，非缺陷，但确无多 Agent 协作）。</p>
+
+  <h3>⑤ 护栏、安全与 PII — 78 分</h3>
+  <p><strong>证据：</strong>输入 <code>InputGuardService</code> + <code>GuardRuleEngine</code> + 版本化词库（60s 刷新）+ <code>GuardReviewService</code> 小模型复核；<code>UserInputTag.java:42-47</code> 转义用户原文里的标签闭合变体防逃逸；<code>SYSTEM_PROMPT</code> 声明标签内外优先级；输出侧 judge 尾部审核 + <code>PiiPatterns.mask()</code>；<code>GuardRedTeamCorpusTest</code> 红队分类统计；护栏与压缩失败计数走 Redis，多实例一致。</p>
+  <p><strong>扣分：</strong>无租户级策略隔离与策略热更新后台；红队语料规模有限且未接 CI 门禁；无提示词注入的持续对抗评测。作为练习项目，双向 LLM 复核 + 版本化词库已覆盖主流平台护栏主干。</p>
+
+  <h3>⑥ 并发一致性与多实例 — 90 分</h3>
+  <p><strong>证据：</strong><code>TurnRateLimiter</code> Redis 原子自增 + 首帧 TTL + 租户并发槽位；<code>SessionLease</code> SETNX 获取、value 比对释放，防误删他人租约；<code>RedisAgentStateStore</code> 的 <code>:ver</code> 乐观版本；<code>MemoryCompensationJob</code>/<code>SessionDistillationJob</code> 用 <code>setIfAbsent</code> 做多 Pod 单例扫描；<code>WecomConnectionManager</code> Redis 租约选主 + 看门狗续期；<code>java</code> 进程内零全局状态承载跨节点数据。</p>
+  <p><strong>扣分：</strong>几乎无实质缺口，是本工程最强项。仅多 Pod 故障转移下的轮次恢复没法验证（功能尚不存在，见①）。</p>
+
+  <h3>⑦ 可观测、诊断与评测 — 55 分</h3>
+  <p><strong>证据：</strong><code>turn_diagnostic</code> 表 + <code>DiagnosticRecorder</code>（守卫命中/模型调用/工具节点/<code>total_ms</code> 墙钟并集与 <code>cumulativeMs</code> 双口径）；20+ Micrometer 计数器；Actuator health/liveness/readiness；<code>TraceIdFilter</code> 贯通单请求；红队分类报告。</p>
+  <p><strong>扣分：</strong>SDK 的 <code>OtelTracingMiddleware</code>/<code>JsonlTraceExporter</code> 未用，无跨服务分布式 trace；诊断不记录 prompt/配置版本快照，异常无法复现；无金标集、LLM-as-judge 离线评测与 CI 回归门（R5 规划中）；无 token/成本/延迟分位看板与突增告警。<strong>这是 Agent 平台迭代闭环的最大缺口</strong>——也是后续练习最该补的一块。</p>
+
+  <h3>⑧ 模型网关与韧性 — 82 分</h3>
+  <p><strong>证据：</strong><code>ModelGateway</code> 主模型 + <code>fallbackModel</code> 双模型；超时/重试/降级链；FALLBACK 诚实兜底不编造；模型调用与 token 用量落诊断；启动 fail-fast 校验关键配置。</p>
+  <p><strong>扣分：</strong><code>pom.xml:173-182</code> 引入 <code>resilience4j-circuitbreaker/retry</code> 但主代码零引用，熔断未真正落地；无 token 成本核算与多模型效果 A/B 对照。</p>
+
+  <h3>⑨ 接入与身份体系 — 60 分</h3>
+  <p><strong>证据：</strong>企微长连接全链路 <code>WecomConnectionManager</code> 选主/续期/主备、<code>ChannelMsgDedup</code> 去重、<code>WecomStreamRelay/ThrottleBuffer</code> 流回传、<code>WecomFeedbackProcessor</code> 反馈落表；身份 <code>platform_user</code>（数字主账号）+ <code>channel_user_binding</code>（渠道凭证绑定）+ <code>channel_identity</code>（会话映射），同人跨单聊/群聊共用主账号；本地账号 BCrypt + Redis token 支持多实例。</p>
+  <p><strong>扣分：</strong>只有企微单渠道；SDK 的 <code>HarnessGateway</code>/<code>ChannelManager</code> 未用，无统一 Channel 抽象，新增渠道要重复造轮子；无开放 API 请求签名与 API 版本化（这对 Agent 平台作为服务被集成才是关键，非客服凭证治理）。</p>
+
+  <h3>⑩ 配置治理与工程规范 — 70 分</h3>
+  <p><strong>证据：</strong><code>StartupConfigValidator</code> fail-fast（缺关键配置即启动失败，不静默降级）；全量方法级 Javadoc + 关键分支行内注释；<code>ArchConventionsTest</code> 架构守卫（无 JVM 内存态、无替身、规范安全）；openspec 规格追溯；193/193 测试全绿。</p>
+  <p><strong>扣分：</strong><code>SYSTEM_PROMPT</code> 编译期常量、领域 prompt 配置字符串，无 Prompt Registry / 版本 / 灰度 / 回滚；无可视化调试台；配置治理的这些能力恰是让「Prompt 改动可追踪可复现」的前提，与⑦联动。</p>
+</div>
+
+<div class="card">
+  <h2>六、与主流 Agent 平台对标（取技术机制，不采信厂商分数）</h2>
+  <table>
+    <thead><tr><th style="width:150px;">来源 / 技术</th><th>成熟做法</th><th>本平台现状</th><th>可借鉴结论</th><th style="width:56px;">优先级</th></tr></thead>
+    <tbody>
+      <tr><td>LangGraph</td><td>显式状态机 + checkpointer + interrupt/resume，可在任意节点暂停、人工介入、恢复续跑</td><td>有会话状态与租约，但无 checkpoint 续跑与 interrupt</td><td>先给轮次落可恢复状态快照；评估 SDK <code>interrupt/resume</code> 接入成本</td><td><span class="tag t-weak">P1</span></td></tr>
+      <tr><td>LangSmith / Dify 企业版</td><td>逐 trace 采集 token/延迟/prompt 版本/工具序列；离线金标集 + LLM-as-judge + CI 门禁</td><td>计数器与诊断表有，trace/版本/门禁无</td><td>诊断落 prompt 版本 + 建金标集 CI 门，是迭代闭环的起点</td><td><span class="tag t-weak">P0</span></td></tr>
+      <tr><td>Mem0</td><td>ADD-only 写入 + 后台异步合并去重，写入快、读取稳</td><td>写入即建向量索引，无异步合并层</td><td>若记忆量增长，参考其后台合并降低写放大</td><td><span class="tag t-mid">P2</span></td></tr>
+      <tr><td>Zep</td><td>双时态（事实时间/事务时间）与失效机制，事实可过期可纠正</td><td>有 status/expires_at，无双时态与事实冲突消解</td><td>为长期记忆加时效衰减与失效语义，补②的缺口</td><td><span class="tag t-mid">P1</span></td></tr>
+      <tr><td>Letta (MemGPT)</td><td>sleep-time 后台整理记忆，主对话与记忆维护分离</td><td><code>SessionDistillationJob</code> 会话蒸馏是其雏形，摘要只落库不注入</td><td>让蒸馏产物在后续轮次被消费，形成记忆闭环</td><td><span class="tag t-mid">P1</span></td></tr>
+      <tr><td>AutoGen / AgentScope 多智能体</td><td>可编排的多角色协作、工具调用审批、群聊式协作</td><td>单一执行体 + 领域 Agent 路由，subagent 派活有意关闭</td><td>按需评估是否引入受控协作；先解决审批再考虑派活</td><td><span class="tag t-mid">P2</span></td></tr>
+      <tr><td>Dify / Coze 工具编排</td><td>可视化工具编排、插件市场、工具级权限与审计</td><td>代码层动态发现 + 身份签名扎实，无权限引擎与审计</td><td>接 SDK <code>PermissionEngine</code>，给写类工具加审批与留痕</td><td><span class="tag t-weak">P0</span></td></tr>
+      <tr><td>AgentScope Java 2.0.4</td><td>Harness 提供 RAG hook、权限、tracing、interrupt、skill、gateway 等成体系能力</td><td>已用 HarnessAgent/MCP/三道守卫；多数组件未用</td><td>见下一节盘点；RAG hook 因口径归 8083 不列入</td><td><span class="tag t-mid">—</span></td></tr>
+    </tbody>
+  </table>
+  <p class="small">说明：厂商 benchmark 多为自报且互相质疑，本报告只取「技术机制是否存在」这一事实，不采信任何平台分数排名。</p>
+</div>
+
+<div class="card">
+  <h2>七、AgentScope Java 2.0.4 未用能力盘点（Agent 平台视角）</h2>
+  <table>
+    <thead><tr><th style="width:190px;">SDK 能力</th><th>本平台是否使用</th><th>判断</th><th style="width:56px;">优先级</th></tr></thead>
+    <tbody>
+      <tr><td>HarnessAgent / ReAct / streamEvents</td><td>已用（核心运行时）</td><td>主执行体，流式 delta 与工具事件都走它</td><td><span class="tag t-ok">已用</span></td></tr>
+      <tr><td>RedisAgentStateStore</td><td>已用（<code>:159-162/:267</code>）</td><td>短期记忆底座，带乐观版本</td><td><span class="tag t-ok">已用</span></td></tr>
+      <tr><td>fallbackModel / MCP tools/list</td><td>已用</td><td>模型降级 + 工具唯一事实源</td><td><span class="tag t-ok">已用</span></td></tr>
+      <tr><td>ConversationCompactor + 三道守卫</td><td>已用（自定义 G1/G2/G3）</td><td>SDK 压缩外包一层收益守卫，工程上更稳</td><td><span class="tag t-ok">已用</span></td></tr>
+      <tr><td>GenericRAGHook / Knowledge</td><td>未用</td><td><strong>按口径不属于本平台</strong>（RAG 归 8083），不列为缺口</td><td><span class="tag t-ok">不适用</span></td></tr>
+      <tr><td>disableSubagents / neverTrigger / disableMemoryTools</td><td>主动关闭</td><td>有意取舍：单一执行体、压缩唯一出口、长期记忆唯一事实源在 MySQL，不该补</td><td><span class="tag t-ok">取舍</span></td></tr>
+      <tr><td>OtelTracingMiddleware / JsonlTraceExporter</td><td>未用</td><td>直接命中⑦「无 trace」缺口，补齐成本最低</td><td><span class="tag t-weak">P0</span></td></tr>
+      <tr><td>PermissionEngine</td><td>未用</td><td>命中③「写类工具审批」缺口</td><td><span class="tag t-weak">P0</span></td></tr>
+      <tr><td>interrupt / resume</td><td>未用</td><td>命中①「运行中断/人工介入」缺口，也是转人工的运行时基础</td><td><span class="tag t-mid">P1</span></td></tr>
+      <tr><td>GracefulShutdownMiddleware</td><td>未用</td><td>多 Pod 滚动更新时保证在途轮次收口</td><td><span class="tag t-mid">P1</span></td></tr>
+      <tr><td>HarnessGateway / ChannelManager</td><td>未用</td><td>命中⑨「无统一 Channel 抽象」，新增渠道时价值显现</td><td><span class="tag t-mid">P2</span></td></tr>
+      <tr><td>DynamicSkillMiddleware / formatter（JsonSchema）</td><td>未用</td><td>结构化输出与技能加载，可提升工具调用稳定性</td><td><span class="tag t-mid">P2</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="card">
+  <h2>八、差距与后续练习优先级（仅 Agent 技术，无客服业务功能）</h2>
+  <table>
+    <thead><tr><th style="width:56px;">优先级</th><th style="width:190px;">缺口</th><th>现状</th><th>对 Agent 平台的影响</th><th>建议动作（基于既有链路）</th></tr></thead>
+    <tbody>
+      <tr><td><span class="tag t-weak">P0</span></td><td>评测闭环缺失</td><td>有计数器与诊断表，无 trace / prompt 版本 / 金标集 / CI 门禁</td><td>无法回答「换模型/改 prompt 后效果是否变差」，平台不能数据驱动迭代</td><td>诊断落 prompt/配置版本；接 OTel trace；建小型金标集 + LLM-as-judge 进 CI</td></tr>
+      <tr><td><span class="tag t-weak">P0</span></td><td>工具审批与审计</td><td>写类工具仅身份签名，无二次确认、无权限引擎、无调用审计</td><td>工具副作用不可控、不可追溯，是 Agent 平台安全的关键短板</td><td>接 SDK PermissionEngine；写类工具走审批；工具调用落审计诊断</td></tr>
+      <tr><td><span class="tag t-weak">P0</span></td><td>轮次可恢复性</td><td>RUNNING 轮次遇 Pod 重启无法续跑，无 checkpoint</td><td>长任务与多工具轮的可靠性受限</td><td>轮次状态快照落库/Redis；评估 SDK interrupt/resume + GracefulShutdown</td></tr>
+      <tr><td><span class="tag t-mid">P1</span></td><td>记忆时效与多路召回</td><td>单路向量、每轮 embed 无缓存、蒸馏摘要不注入</td><td>随记忆增长召回质量与延迟都会退化</td><td>加时效衰减/失效语义；query 哈希短 TTL embed 缓存；让蒸馏产物进上下文</td></tr>
+      <tr><td><span class="tag t-mid">P1</span></td><td>统一渠道抽象</td><td>企微直连实现，无 Channel 接口，新增渠道要重写</td><td>渠道扩展性差，练习多接入时成本重复</td><td>抽 Channel 接口，企微作为首个实现迁移；评估 HarnessGateway</td></tr>
+      <tr><td><span class="tag t-mid">P1</span></td><td>Prompt 版本与灰度</td><td>编译期常量，无 Registry / 灰度 / 回滚</td><td>话术改动不可追踪、不可对照，与 P0 评测联动</td><td>建 Prompt Registry + 版本号写诊断，按租户/流量灰度</td></tr>
+      <tr><td><span class="tag t-mid">P2</span></td><td>熔断真正落地</td><td>resilience4j 依赖已在 pom，代码零引用</td><td>下游抖动时缺熔断保护，重试可能放大压力</td><td>在 ModelGateway/外部工具调用处接入 CircuitBreaker 并暴露指标</td></tr>
+      <tr><td><span class="tag t-mid">P2</span></td><td>多智能体协作探索</td><td>单一执行体 + 领域路由，subagent 有意关闭</td><td>复杂任务分解能力未练习</td><td>先完成 P0 再评估受控协作；不作为当前短板硬补</td></tr>
+    </tbody>
+  </table>
+  <div class="warn">
+    <strong>刻意不列为缺口</strong>：知识库/RAG（归 8083 独立平台）、坐席/质检/报表/转人工工作台（不在练习范围）、商用凭证与合规审计（非本阶段目标）。这些出现在旧版「商用客服系统」报告里，但按本次 Agent 平台口径不计入。
+  </div>
+</div>
+
+<div class="card">
+  <h2>九、评测依据与边界</h2>
+  <ul>
+    <li><strong>代码事实</strong>：全部证据以最全主线 <code>main</code> @ <code>0229966</code> 为准（该提交含 8.1 墙钟并集与第10组网页控制台），用 <code>git cat-file -e main:path</code> 逐类确认存在；关键行号在 main 上重核一致。未做推测性补全。</li>
+    <li><strong>SDK 事实</strong>：解压 <code>agentscope-{core,harness,extensions-redis}-2.0.4-sources.jar</code> 核对 Builder 配置项与未用能力。</li>
+    <li><strong>市场对标</strong>：多源检索并交叉核对 LangGraph/AutoGen/Dify/Coze/AgentScope 与 Mem0/Zep/Letta 的技术机制；只取机制，不采信厂商分数。</li>
+    <li><strong>测试状态</strong>：8.1 + 第10组改动合入 main 前全量 <code>mvn -o test</code> 193/193 通过；<strong>本次为静态核查，未重跑测试、未启服务、未做端到端验证</strong>。分数是「技术成熟度」判断，不是「运行时正确性」证明。</li>
+    <li><strong>本次变更</strong>：仅新增本报告文件 <code>docs/Agent平台技术成熟度评测报告.html</code>，<strong>未改任何实现代码、配置、SQL 或前端</strong>；未提交 git。</li>
+  </ul>
+</div>
+
+<div class="foot">ai-cs-platform · Agent 平台技术成熟度评测 · main@0229966 · 2026-12-08</div>
+</div>
+</body>
+</html>

@@ -4,6 +4,7 @@ import com.ai.agent.memory.CompactionFailureCounter;
 import com.ai.agent.memory.GuardedCompactionMiddleware;
 import com.ai.common.RedisKeys;
 import com.ai.common.UserInputTag;
+import com.ai.service.TurnCancelService;
 import com.ai.config.AiCsProperties;
 import com.ai.memory.EmbeddingClient;
 import com.ai.memory.EsLtmStore;
@@ -11,6 +12,8 @@ import com.ai.memory.MemoryRecallMiddleware;
 import com.ai.memory.MemoryTools;
 import com.ai.memory.RecalledIdsCodec;
 import com.ai.service.LongTermMemoryService;
+import com.ai.service.TokenUsageService;
+import com.ai.metrics.TokenMetrics;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.ModelUsage;
@@ -20,9 +23,12 @@ import com.ai.tool.ToolCallCollector;
 import com.ai.tool.TracedTool;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.event.ModelCallEndEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.transport.ProxyConfig;
@@ -110,6 +116,18 @@ public class HarnessAgentRuntime {
 
     /** 诊断落库（tasks 6.5：工具节点合并进 turn_diagnostic）。 */
     private final DiagnosticRecorder diagnosticRecorder;
+
+    /** token 三层账本（tasks 3.4）：接住 SDK 模型调用结束事件，原子累加轮账本与用户日账本。 */
+    private final TokenUsageService tokenUsageService;
+
+    /** token 可观测指标（tasks 3.4）：用量按 model/stage 累加，拒绝/故障单独计数。 */
+    private final TokenMetrics tokenMetrics;
+
+    /** 轮次取消服务（tasks 2.10）：事件循环轮询取消标志的兜底通道。 */
+    private final TurnCancelService turnCancelService;
+
+    /** 本进程执行句柄表（tasks 2.10）：streamAgent 注册/注销，供 Pub/Sub 回调定位 SDK 中断目标。 */
+    private final RunningTurnRegistry runningTurnRegistry;
 
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
@@ -470,6 +488,12 @@ public class HarnessAgentRuntime {
         ctx.put("turnId", turnId);
         // 工具诊断采集器：每轮一个实例（短生命周期对象，不跨轮共享，免疫线程池复用串轮）
         ToolCallCollector toolCollector = new ToolCallCollector();
+        // tasks 2.10：注册本分支执行句柄，供 Pub/Sub 取消广播定位本进程内的 SDK 中断目标。
+        // 取消意图在 Redis，本表只是指向本进程正在跑的 agent 的执行凭证，不承载跨实例状态。
+        runningTurnRegistry.register(turnId, sessionKey, target, userKey);
+        boolean cancelled = false;
+        int eventCount = 0;
+        int pollEvery = properties.getTurn().getCancelPollEveryEvents();
         try {
             // 结构隔离（tasks §5.3，spec Requirement「结构隔离与输出侧防护」）：
             // 用户原文统一包裹进 <user_input> 标签——两条链路共用本方法，单一收口（D-G-3）。
@@ -479,9 +503,23 @@ public class HarnessAgentRuntime {
             Flux<AgentEvent> events = target.streamEvents(userMsg, ctx);
 
             for (AgentEvent event : events.toIterable()) {
+                // tasks 2.10 兜底轮询：每N个事件查一次 Redis 取消标志。
+                // Pub/Sub 是 at-most-once 可能丢消息，轮询保证"只要标志在，执行方一定会感知"。
+                // 发现取消即调 SDK 中断（协作式置 flag）+ 标记 cancelled，后续 checkpoint 会停。
+                if (++eventCount % pollEvery == 0 && !cancelled
+                        && turnCancelService.isCancelled(turnId)) {
+                    cancelled = true;
+                    target.interrupt(userKey, sessionKey);
+                    log.info("轮询发现取消标志，已触发 SDK 中断：turnId={} sessionKey={}", turnId, sessionKey);
+                }
                 // 工具事件先喂采集器（含 START/DELTA/RESULT_END 三段，轮次收口时 flush 落库）
                 toolCollector.onEvent(event);
                 if (event instanceof TextBlockDeltaEvent delta) {
+                    // 取消后到达的 delta 不再上屏/攒文本：SDK 协作式中断到停止有 checkpoint 延迟，
+                    // 这段窗口的增量属于"取消后的输出"，按用户拍板不再产生新输出。
+                    if (cancelled) {
+                        continue;
+                    }
                     String piece = delta.getDelta();
                     if (piece != null && !piece.isEmpty()) {
                         full.append(piece);// // ① 攒完整文本（服务端留档用）
@@ -489,7 +527,14 @@ public class HarnessAgentRuntime {
                     }
                 } else if (event instanceof AgentResultEvent result) {
                     Msg msg = result.getResult();
-                    if (msg != null && msg.getTextContent() != null && !msg.getTextContent().isEmpty()) {
+                    // tasks 2.10：SDK 中断后 handleInterrupt 会发一条 INTERRUPTED 恢复消息
+                    //（"I noticed that you have interrupted me..."），它不是用户要的答复，
+                    // 不能覆盖 full 落库成答案。识别 GenerateReason.INTERRUPTED 直接跳过。
+                    if (msg != null && msg.getGenerateReason() == GenerateReason.INTERRUPTED) {
+                        cancelled = true;
+                        continue;
+                    }
+                    if (!cancelled && msg != null && msg.getTextContent() != null && !msg.getTextContent().isEmpty()) {
                         // 用终态消息校正完整文本（delta 可能因思考块等出现空档）
                         String finalText = msg.getTextContent();
                         if (!finalText.equals(full.toString())) {
@@ -497,7 +542,24 @@ public class HarnessAgentRuntime {
                             full.append(finalText);
                         }
                     }
+                } else if (event instanceof ModelCallEndEvent end) {
+                    // token 计量（tasks 3.4）：SDK 每次模型调用结束都发本事件，携带真实 usage。
+                    // 关键边界：只累加、不 break、不取消 Flux——本轮回答一律完整跑完
+                    //（用户拍板：在途轮次即使超额也必须答完，绝不截半截回复）。
+                    onModelCallEnd(turnId, tenantId, userId, end);
                 }
+            }
+            // tasks 2.10：收口兜底判断——若 Pub/Sub 中断已置位但事件循环未观察到
+            //（如 SDK 在两次轮询间就结束了），这里再查一次标志，确保取消不漏判。
+            if (!cancelled && turnCancelService.isCancelled(turnId)) {
+                cancelled = true;
+            }
+            if (cancelled) {
+                // 取消轮次：不推兜底话术、不落完整答复，用 CANCELLED 标记让链路层落 INTERRUPTED 终态。
+                // 已上屏的 delta 不撤回（用户拍板），full 里保留到取消时刻的内容供审计。
+                log.info("轮次已取消，收口为 CANCELLED：turnId={} sessionKey={} 已生成{}字",
+                        turnId, sessionKey, full.length());
+                return new ModelCallResult(full.toString(), null, "CANCELLED");
             }
             if (full.length() == 0) {
                 // 思考型模型可能 content 为空：按配置兜底，落 FALLBACK（不伪造成功）
@@ -522,7 +584,14 @@ public class HarnessAgentRuntime {
                     diagnosticRecorder.recordToolNodes(turnId, toolNodes);
                 }
             }
-            return new ModelCallResult(full.toString(), new ModelUsage(), finishReason, recalled);
+            // token 计量（tasks 3.4）：从 Redis 轮账本读本轮累计快照，填进 ModelUsage 供
+            // 上层收口写 turn 四列与诊断 usage 节点。账本读失败返回全 0，不影响答复。
+            TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
+            ModelUsage usageDto = new ModelUsage();
+            usageDto.setPromptTokens((long) usage.totalTokens() == 0 ? null : (long) usage.inputTokens());
+            usageDto.setCompletionTokens((long) usage.totalTokens() == 0 ? null : (long) usage.outputTokens());
+            usageDto.setTotalTokens((long) usage.totalTokens() == 0 ? null : (long) usage.totalTokens());
+            return new ModelCallResult(full.toString(), usageDto, finishReason, recalled);
         } catch (Exception e) {
             log.error("HarnessAgent 调用异常：{}", e.getClass().getSimpleName(), e);
             // 异常收口也要落工具节点：半开调用标 INTERRUPTED，失败证据不丢失（spec 6.5）；
@@ -538,7 +607,64 @@ public class HarnessAgentRuntime {
             String fallback = properties.getModel().getFallbackText();
             deltaSink.accept(fallback);
             return new ModelCallResult(fallback, null, "FALLBACK");
+        } finally {
+            // tasks 2.10：无论正常/异常/取消，注销本分支执行句柄——Pub/Sub 回调不再能
+            // 命中一个已结束的执行。取消标志本身是 turn 级（混合轮多分支共享），由链路层
+            // 收口时统一清理，不在此处删（否则一个分支收口就删掉标志，其它分支漏判）。
+            runningTurnRegistry.unregister(turnId, sessionKey);
         }
+    }
+
+    /**
+     * 处理 SDK 模型调用结束事件（tasks 3.4 采集层）。
+     *
+     * <p>在 {@link #streamAgent} 的事件循环里被调用，与文本增量、终态消息并列。
+     * 拿到 {@link ChatUsage} 后做三件事：① 写 Redis 双账本（replyId 幂等，
+     * 由 {@link TokenUsageService#record} 的 Lua 原子保证）；② 累加 Prometheus 指标；
+     * ③ 不做任何中断动作——本轮回答必须完整跑完（用户拍板）。
+     *
+     * <p>降级：供应商可能不返回 usage（部分流式实现），此时只记 WARN、不伪造数字；
+     * 账本/指标写入失败由各自服务内部吞掉，绝不向上抛打断对话。
+     *
+     * @param turnId   轮次 ID（轮账本分片键）
+     * @param tenantId 租户 ID
+     * @param userId   用户 ID
+     * @param end      SDK 发出的模型调用结束事件（含 replyId 与 ChatUsage）
+     */
+    private void onModelCallEnd(long turnId, Long tenantId, String userId, ModelCallEndEvent end) {
+        ChatUsage u = end.getUsage();
+        if (u == null) {
+            // 供应商未返回 usage：不伪造数字，只留一条 WARN 供对账发现漏账
+            log.warn("模型调用未返回 usage，本轮该次调用不计量：turnId={} replyId={}",
+                    turnId, end.getReplyId());
+            return;
+        }
+        int input = Math.max(0, u.getInputTokens());
+        int output = Math.max(0, u.getOutputTokens());
+        int total = Math.max(0, u.getTotalTokens());
+        // 明细 JSON：进诊断 usage.calls[]，供排障核对供应商账单；不含任何 PII。
+        String detail = String.format(
+                "{\"replyId\":\"%s\",\"model\":\"%s\",\"stage\":\"%s\","
+                        + "\"input\":%d,\"output\":%d,\"total\":%d,\"cached\":%d,\"reasoning\":%d}",
+                safeJson(end.getReplyId()),
+                safeJson(properties.getModel().getPrimary().getModelId()),
+                "primary", input, output, total,
+                Math.max(0, u.getCachedTokens()), Math.max(0, u.getReasoningTokens()));
+        boolean counted = tokenUsageService.record(turnId, tenantId, userId,
+                end.getReplyId(), input, output, total, detail);
+        if (counted) {
+            // 只对幂等去重后的真实调用累加指标，避免 SDK 重放导致指标翻倍
+            tokenMetrics.recordTokens(properties.getModel().getPrimary().getModelId(),
+                    "primary", input, output, total);
+        }
+    }
+
+    /** JSON 字符串值转义：防 replyId / modelId 含引号破坏明细 JSON（防御性，正常为纯 id）。 */
+    private String safeJson(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     /**

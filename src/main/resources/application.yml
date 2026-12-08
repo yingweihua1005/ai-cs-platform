@@ -157,6 +157,25 @@ ai:
       degrade-to-small: true
       fallback-text: "抱歉，智能服务暂时不可用，请稍后再试。"
 
+    # token 计量与用户日限额（tasks 3.4，用户 2026-12-09 拍板）。
+    # 阈值可被 tenant.daily_token_quota 列按租户覆盖（NULL=用这里的默认值）。
+    token:
+      # 单用户每日 token 额度：100 万（保守占位值，上线后按真实用量调；改配置无需发版）
+      daily-user-quota: ${AICS_DAILY_TOKEN_QUOTA:1000000}
+      # 轮级账本 TTL：2h（收口后仍可查，前端展示/对账用）
+      turn-ledger-ttl-seconds: 7200
+      # 用户日账本 TTL：26h（跨过次日 0 点 + 2h 缓冲，旧 key 自动清理）
+      user-ledger-ttl-seconds: 93600
+      # replyId 幂等键 TTL：24h（SDK 重放不二次计数）
+      reply-id-ttl-seconds: 86400
+
+    # 轮次取消（tasks 2.10）：Redis 标志 + Pub/Sub 双通道，执行方轮询兜底。
+    turn:
+      # 取消标志 TTL：2h，覆盖最长轮次窗口，到期自清
+      cancel-flag-ttl-seconds: 7200
+      # 事件循环每 N 个 AgentEvent 查一次取消标志：1=每事件都查（默认，取消延迟最低）
+      cancel-poll-every-events: 1
+
     mcp:
       # R3 多 server 形态（D-R3-1）：领域 Agent 按 client id 绑定 server，工具集从所绑
       # server 的 tools/list 动态全量注册——工具名不出现在任何配置里。

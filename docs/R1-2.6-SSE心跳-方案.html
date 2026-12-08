@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 · 2.6 SSE 15s 心跳 — 方案（待确认）</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --ink:#1f2329; --ink2:#5b6472; --line:#e3e8ef; --soft:#f2f5f9;
+    --blue:#185FA5; --blue-soft:#E6F1FB; --green:#0F6E56; --green-soft:#E1F5EE;
+    --amber:#854F0B; --amber-soft:#FAEEDA; --red:#A32D2D; --red-soft:#FCEBEB;
+    --purple:#534AB7; --purple-soft:#EEEDFE;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;font-size:14px;line-height:1.7}
+  .wrap{display:flex;max-width:1500px;margin:0 auto;padding:26px 30px 60px;gap:26px}
+  nav{width:186px;flex:0 0 186px;position:sticky;top:26px;align-self:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 14px}
+  nav .navtitle{font-weight:700;font-size:13px;color:var(--ink);margin-bottom:10px;letter-spacing:.5px}
+  nav a{display:block;color:var(--ink2);text-decoration:none;font-size:12.5px;padding:5px 7px;border-radius:6px;margin:2px 0}
+  nav a:hover{background:var(--soft);color:var(--blue)}
+  main{flex:1;min-width:0}
+  header{background:linear-gradient(120deg,#E6F1FB,#EEEDFE);border:1px solid #cfdced;border-radius:14px;padding:22px 26px;margin-bottom:20px}
+  header h1{margin:0 0 6px;font-size:23px;color:#0C447C}
+  header .sub{color:var(--ink2);font-size:13px}
+  .badge{display:inline-block;background:var(--amber-soft);color:var(--amber);border:1px solid #e8cd9a;border-radius:20px;padding:2px 11px;font-size:12px;font-weight:600;margin-left:8px}
+  h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--blue);color:#0C447C}
+  h3{font-size:15px;margin:20px 0 8px;color:var(--ink)}
+  p{margin:8px 0}
+  code{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:"SF Mono",Menlo,monospace;font-size:11.5px;color:#8a2f2f;word-break:break-all}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 20px}
+  .card{flex:1;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .card .n{font-size:22px;font-weight:700;color:var(--blue)}
+  .card .l{font-size:12px;color:var(--ink2);margin-top:2px}
+  .tw{overflow-x:auto;margin:10px 0}
+  table{border-collapse:collapse;width:100%;min-width:660px;background:var(--card);border-radius:10px;overflow:hidden;font-size:12.8px}
+  th{background:var(--soft);text-align:left;padding:9px 11px;font-weight:700;color:var(--ink);border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  ul,ol{margin:8px 0;padding-left:22px} li{margin:5px 0}
+  .note{border-left:4px solid var(--amber);background:var(--amber-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#5c3c12}
+  .good{border-left:4px solid var(--green);background:var(--green-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#0b503f}
+  .bad{border-left:4px solid var(--red);background:var(--red-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#7d2020}
+  .fig{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:14px 0;text-align:center}
+  figcaption{font-size:12px;color:var(--ink2);margin-top:6px}
+  pre{background:#1e2430;color:#e8edf5;border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:12px;line-height:1.6;margin:10px 0}
+  pre .k{color:#ffc9a2} pre .c{color:#9fb3c8}
+  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}
+  @media (max-width:1100px){
+    .wrap{display:block;padding:16px}
+    nav{width:auto;position:static;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:2px}
+    nav .navtitle{width:100%;margin-bottom:4px}
+    nav a{display:inline-block;margin:1px 3px 1px 0}
+    main{width:100%}
+  }
+  @media (max-width:680px){
+    .cards{flex-direction:column} .card{min-width:0}
+    header h1{font-size:19px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="navtitle">目录</div>
+  <a href="#s1">1 · 结论摘要</a>
+  <a href="#s2">2 · 现状事实（证据）</a>
+  <a href="#s3">3 · 核心概念与归属</a>
+  <a href="#s4">4 · 方案设计</a>
+  <a href="#s5">5 · 多实例与降级</a>
+  <a href="#s6">6 · 边界：不做什么</a>
+  <a href="#s7">7 · 验证方案</a>
+  <a href="#s8">8 · 变更清单</a>
+  <a href="#s9">9 · 决策记录（待拍板）</a>
+</nav>
+<main>
+<header>
+  <h1>R1 · 2.6 SSE 15s 心跳<span class="badge">方案待确认 · 未改代码</span></h1>
+  <div class="sub">续读 / 终态 / 超时收尾均已实现并验证，本阶段只补上唯一缺口：15s 心跳保活。两条链路（分离式 + 合并式）都覆盖。</div>
+</header>
+
+<h2 id="s1">1 · 结论摘要</h2>
+<div class="cards">
+  <div class="card"><div class="n">1 处缺口</div><div class="l">全工程零心跳发送逻辑</div></div>
+  <div class="card"><div class="n">15s</div><div class="l">配置已就位且已校验（application.yml:357）</div></div>
+  <div class="card"><div class="n">2 条链路</div><div class="l">分离式 subscribe + 合并式 chat</div></div>
+  <div class="card"><div class="n">0 前端改动</div><div class="l">前端天然忽略未知事件类型</div></div>
+</div>
+<div class="good">
+<b>一句话方案</b>：在 <code>SseEmitter</code> 建好后挂一个 <b>per-connection 定时帧</b>，每 15s 发一条 <code>event: heartbeat</code>（载荷为 <code>{"type":"heartbeat"}</code>），并在任意收口点（complete / timeout / error / completion / terminal）取消定时器。
+心跳是<b>纯本地连接保活</b>——不占业务 seq、不落 <code>turn_event</code>、不走 Redis Pub/Sub，因此天然多实例安全、零共享状态。
+</div>
+<p>为什么这件事<b>小但必须做</b>：模型思考期、工具执行期会出现十几秒甚至更长的静默窗口，中间代理（Nginx / SLB / 云 LB）默认 60s 空闲就会掐断连接；前端拿不到 <code>terminal</code>，只能靠断线续读兜底，体验是"转圈很久才出结果"。心跳让代理看到活动，连接保持到真实的终态帧。</p>
+
+<h2 id="s2">2 · 现状事实（逐条证据，非假设）</h2>
+<div class="tw"><table>
+<thead><tr><th>事实</th><th>证据（文件:行号）</th><th>结论</th></tr></thead>
+<tbody>
+<tr><td>心跳配置已存在且被校验</td><td><code>AiCsProperties.java:739-740</code> <code>sseHeartbeatMs</code>；<code>application.yml:357</code> = 15000；<code>StartupConfigValidator.java:347</code> requirePositive</td><td><span style="color:#0F6E56">✓ 无需新增配置</span></td></tr>
+<tr><td>事件类型已预留 heartbeat</td><td><code>TurnEvent.java:16,30</code> 注释明确「type 约定含 heartbeat」</td><td><span style="color:#0F6E56">✓ 复用，不新建 DTO</span></td></tr>
+<tr><td>分离式 SSE 实现完整但无心跳</td><td><code>TurnStreamServiceImpl.java:64-119</code>：补漏(71-81) → 订阅(83-113) → 去重(97-99) → terminal 收口(103-106) → onCompletion/onTimeout/onError(115-117)。<b>全类无 schedule / heartbeat</b></td><td><span style="color:#A32D2D">✗ 唯一缺口</span></td></tr>
+<tr><td>合并式 SSE 也无心跳</td><td><code>TurnChatServiceImpl.java:199</code> 建 emitter，收口点 259/293/314/361/405/414/528/561，<code>sendDelta/sendTerminal</code> 在 567/581。<b>无心跳</b></td><td><span style="color:#A32D2D">✗ 任务备注点名需要</span></td></tr>
+<tr><td>前端天然忽略未知事件</td><td><code>index.html:197,202</code> 只判断 <code>delta</code>/<code>terminal</code>；seq 更新用 <code>ev.seq > maxSeq</code>（196）。heartbeat 不匹配任何分支，不更新文本</td><td><span style="color:#0F6E56">✓ 无需改前端</span></td></tr>
+<tr><td>调度基建已就绪</td><td><code>AiCsPlatformApplication.java:33</code> <code>@EnableScheduling</code>；工程已有 <code>ScheduledExecutorService</code> 用法（<code>WecomStreamPusher.java:90</code>、<code>GuardWordLibraryService.java:145</code>）</td><td><span style="color:#0F6E56">✓ 有成熟范式</span></td></tr>
+<tr><td>seq 是 Redis INCR 全局业务序号</td><td><code>TurnEvent.java:27-28</code>「断线续读游标」；<code>TurnStreamServiceImpl.java:69,97,102</code> cursor 比对</td><td><span style="color:#A32D2D">⚠ 心跳绝不能占 seq</span></td></tr>
+<tr><td>SSE 超时与心跳是两回事</td><td><code>TurnStreamServiceImpl.java:50</code> <code>SSE_TIMEOUT_MS=10min</code>（服务端兜底总时长）；心跳 15s（保活帧）</td><td><span style="color:#854F0B">· 语义分离，不混用</span></td></tr>
+</tbody></table></div>
+
+<h2 id="s3">3 · 核心概念与归属</h2>
+<h3>3.1 精确定义</h3>
+<p><b>SSE 心跳</b>：一种<b>传输层保活帧</b>，归属 SSE 连接（HTTP 长连接），<b>不属于轮次业务事件体系</b>。它的唯一职责是让中间代理与客户端在静默期看到数据流动，防止空闲连接被掐断。它不表示任何业务状态变化，也无需被持久化或补偿。</p>
+<div class="bad">
+<b>最容易犯的错</b>：把心跳做成一条 <code>TurnEvent(seq=...)</code> 走 Redis Pub/Sub 发布 + 落 <code>turn_event</code> 表。后果有三：
+① 占 seq 会污染 <code>cursor[0]</code>，导致断线续读的 <code>after=N</code> 游标错乱、真实事件被误判为"已推送"而漏发；
+② 落库会把心跳堆进 <code>turn_event</code>，补漏时把成百上千条心跳重放给前端；
+③ 走 Pub/Sub 属于无意义广播——心跳只对本连接有意义，别的 Pod / 别的订阅者不需要。
+</div>
+
+<h3>3.2 易混淆机制对比表</h3>
+<div class="tw"><table>
+<thead><tr><th>维度</th><th>SSE 心跳（本次）</th><th>业务事件 delta/terminal</th><th>企微 WS 心跳</th><th>SSE_TIMEOUT_MS</th></tr></thead>
+<tbody>
+<tr><td>归属层</td><td>SSE 连接（传输层）</td><td>轮次业务（应用层）</td><td>企微 WS 链路</td><td>Spring MVC 异步兜底</td></tr>
+<tr><td>目的</td><td>防代理掐断空闲连接</td><td>传答复文本与终态</td><td>企微协议保活 + 断线检测</td><td>限制连接总寿命，防永久挂起</td></tr>
+<tr><td>占业务 seq？</td><td><b>否</b></td><td>是（Redis INCR）</td><td>否（req_id 关联）</td><td>—</td></tr>
+<tr><td>落 turn_event？</td><td><b>否</b></td><td>是</td><td>否</td><td>否</td></tr>
+<tr><td>走 Redis Pub/Sub？</td><td><b>否</b>，本地直发</td><td>是（跨实例）</td><td>否（WS 帧）</td><td>否</td></tr>
+<tr><td>间隔 / 时长</td><td>15s（可配）</td><td>事件驱动</td><td>30s 固定</td><td>10min 固定</td></tr>
+<tr><td>对端不响应时</td><td>本阶段不检测（只发不判）</td><td>终态帧顺序保证</td><td>判定失效 → 重连</td><td>触发 onTimeout → 清理</td></tr>
+<tr><td>代码位置</td><td>本次新增</td><td><code>TurnEventPublisher</code></td><td><code>WecomWsClient.java:231-260</code></td><td><code>TurnStreamServiceImpl.java:50</code></td></tr>
+</tbody></table></div>
+<p class="note">注意企微 WS 心跳（<code>WecomWsClient</code>）与本次 SSE 心跳是<b>两套独立机制</b>：前者是 bot 与企微服务器之间的 WebSocket 协议帧、带 ACK 与重连；后者是浏览器与服务端之间的 HTTP SSE 保活帧。不要试图复用其代码或抽象成"统一心跳"——协议、对端、失效语义都不同。</p>
+
+<h2 id="s4">4 · 方案设计</h2>
+<h3>4.1 心跳帧格式</h3>
+<p>复用已预留的 <code>TurnEvent.type=heartbeat</code>，但<b> seq 固定为 0、payload 为简短 JSON</b>，与业务事件明确区分：</p>
+<pre>event: heartbeat
+data: {"turnId":285,"seq":0,"type":"heartbeat","payload":""}
+
+</pre>
+<p><b>为什么 seq=0 而不是负数或省略</b>：前端 <code>index.html:196</code> 的判断是 <code>ev.seq &gt; maxSeq</code> 且 <code>maxSeq</code> 初值为 0。seq=0 时 <code>0 &gt; 0</code> 为假，心跳<b>天然不推进游标</b>，不影响断线续读的 <code>after</code> 语义；若省略 seq 则前端 <code>typeof</code> 判断为假也不更新，两者都安全——取 0 是为了保持 <code>TurnEvent</code> 结构统一、前端零改动。</p>
+
+<h3>4.2 定时器生命周期（核心）</h3>
+<ol>
+<li><b>创建</b>：<code>SseEmitter</code> 构造并返回前，向共享 <code>ScheduledExecutorService</code> 提交一个固定间隔任务（<code>scheduleWithFixedDelay</code>，间隔读 <code>ai.cs.capacity.sse-heartbeat-ms</code>），持有返回的 <code>ScheduledFuture</code>。</li>
+<li><b>发送</b>：任务体内调 <code>emitter.send(SseEmitter.event().name("heartbeat").data(heartbeatEvent))</code>。发送异常（对端已断）只记 debug 日志并<b>立即取消自身</b>，不向上抛——<code>scheduleWithFixedDelay</code> 任务一旦抛异常会永久停止调度（工程既有教训，见 <code>GuardWordLibraryService.java:190</code> 注释）。</li>
+<li><b>取消</b>：任一收口点都调用同一个 <code>cancelHeartbeat(future)</code>——<code>terminal</code> 事件推送后、<code>onCompletion</code>、<code>onTimeout</code>、<code>onError</code>。<b>每条连接恰好一个 future，取消幂等</b>（<code>future.cancel(false)</code> 可重复调用）。</li>
+</ol>
+<div class="note"><b>定时器基建选择</b>：共享单例 <code>ScheduledExecutorService</code>（如 <code>newScheduledThreadPool(2)</code>，带命名线程 + daemon），而非每条连接 new 一个池。理由：高并发订阅下每条连接一个池会耗尽线程；心跳任务极轻（15s 一次 send），共享池足够。<code>cancel(false)</code> 不中断正在执行的 send，避免打断其他连接。此组件<b>不与</b> <code>@Scheduled</code> 的记忆归档任务共池——那是全局周期任务，心跳是连接级短任务，隔离避免互相拖累。</div>
+
+<h3>4.3 两条链路的接入点</h3>
+<div class="tw"><table>
+<thead><tr><th>链路</th><th>建 emitter</th><th>心跳挂载点</th><th>取消点</th></tr></thead>
+<tbody>
+<tr><td>分离式 <code>GET /events</code></td><td><code>TurnStreamServiceImpl.java:67</code></td><td>补漏(71-81) 与订阅(113)完成后、return 前启动</td><td>103-106 terminal、115-117 三个回调</td></tr>
+<tr><td>合并式 <code>POST /stream</code></td><td><code>TurnChatServiceImpl.java:199</code></td><td>emitter 建成后（onCompletion 绑定前）启动</td><td>204-208 三个回调 + 各 <code>emitter.complete()</code>（259/293/314/361/405/414/528/561）</td></tr>
+</tbody></table></div>
+<p>为消除重复的"启动 + cancel"样板，建议抽一个极小的 <b><code>SseHeartbeat</code> 工具类</b>：<code>start(emitter, turnId) → ScheduledFuture</code> 与 <code>cancel(future)</code>，两条链路都调它。类本身无状态，单例 bean 注入共享调度器。</p>
+
+<h2 id="s5">5 · 多实例与降级</h2>
+<ul>
+<li><b>天然多实例安全</b>：心跳是"本 Pod 持有的这条 HTTP 连接"的本地行为，不读写任何共享态（不碰 Redis / DB / 业务 seq）。N 个 Pod 各自维护自己连接的心跳，互不感知、无需协调——不存在跨实例竞态或聚合问题。</li>
+<li><b>执行与连接分离不受影响</b>：分离式链路中轮次执行在 Pod A、SSE 连接在 Pod B（design.md 明确此场景）。心跳由 Pod B 按连接发，业务 delta 仍走 Redis Pub/Sub 从 A 到 B。心跳与业务通道各走各的，互不阻塞。</li>
+<li><b>降级行为</b>：① 心跳 send 失败 → 判定对端已断，取消定时器并让正常的 <code>onError/onCompletion</code> 收尾清理订阅，不重试、不影响轮次执行；② 调度器线程耗尽 → 心跳延迟发送，最坏退化为无心跳（回到现状），业务事件不受影响；③ 配置 <code>sseHeartbeatMs</code> 非法 → 启动校验（既有）直接拒绝启动，fail-fast。</li>
+<li><b>资源泄漏防护</b>：每条连接一个 future 且在所有收口点取消；共享池用 daemon 线程，应用停机不阻塞。合并式链路 emitter 常驻期短（边生成边推），心跳多数时间不会真正触发，开销可忽略。</li>
+</ul>
+
+<h2 id="s6">6 · 边界：不做什么</h2>
+<ul>
+<li><b>不占业务 seq、不落 turn_event、不走 Pub/Sub</b>（见 §3.1 三条后果）。</li>
+<li><b>不改前端</b>：前端已天然忽略 heartbeat，无需改动。</li>
+<li><b>不改超时语义</b>：<code>SSE_TIMEOUT_MS=10min</code> 与 <code>onTimeout</code> 逻辑保持现状。spec 里"超时发合成终态"是另一个既有议题（当前 onTimeout 只做 unsubscribe，未发合成 terminal），<b>不在 2.6 本次范围</b>，不借心跳之名扩大改动。</li>
+<li><b>不做对端存活检测 / 僵死连接主动清理</b>：心跳只发不判，不实现"连续 N 次心跳无响应则断连"——那需要客户端回显协议，超出本阶段。</li>
+<li><b>不抽象统一心跳框架</b>：不与企微 WS 心跳合并（协议/对端/语义都不同，见 §3.2）。</li>
+<li><b>不新增配置项</b>：直接复用 <code>sseHeartbeatMs</code>（已存在、已校验、默认 15000）。</li>
+</ul>
+
+<h2 id="s7">7 · 验证方案</h2>
+<ol>
+<li><b>单测</b>：<code>SseHeartbeatTest</code>——用 Mockito mock <code>SseEmitter</code> + 真实短间隔（如 100ms）调度器，断言：① 静默期收到 N 次 <code>heartbeat</code> 事件且 name/data 正确；② <code>cancel</code> 后不再发送；③ seq=0 不污染续读游标（模拟前端判断）。</li>
+<li><b>端到端（关键，"15s 可观测"判据）</b>：启动单实例，登录取 token，提交一个长回答轮次（模型思考/工具期制造静默），用 <code>curl -N</code> 订阅 <code>/events?after=0</code> 并保持连接，观察 <code>event: heartbeat</code> 帧按 15s 间隔出现、连接未关闭；随后收到 <code>terminal</code> 后连接正常收尾且心跳停止。为缩短验证时长，可用启动参数覆盖 <code>sse-heartbeat-ms=2000</code> 临时验证。</li>
+<li><b>双实例</b>：心跳是连接级本地行为，单实例已能证明机制正确；多实例只需确认"两实例各自订阅连接各自收到心跳、互不干扰"（轻量验证，不必造复杂跨实例场景）。</li>
+<li><b>回归</b>：全量单测 + 双门禁（<code>openspec validate --all --strict</code> / <code>render-docs.py --check</code>）。</li>
+</ol>
+
+<h2 id="s8">8 · 变更清单（方案，尚未实施）</h2>
+<div class="tw"><table>
+<thead><tr><th>文件</th><th>类型</th><th>职责</th></tr></thead>
+<tbody>
+<tr><td><code>service/SseHeartbeat.java</code></td><td>新增</td><td>心跳工具类：<code>start(emitter, turnId)</code> 启动 <code>ScheduledFuture</code>、<code>cancel(future)</code> 幂等取消；持有共享调度器；心跳 send 异常内部吞掉并自取消。</td></tr>
+<tr><td><code>config/SseHeartbeatConfig.java</code>（或并入既有配置类）</td><td>新增</td><td>共享 <code>ScheduledExecutorService</code> bean（命名线程 + daemon），与 @Scheduled 全局池隔离。</td></tr>
+<tr><td><code>service/impl/TurnStreamServiceImpl.java</code></td><td>修改</td><td>分离式链路挂载心跳 + 四处取消点；注入 SseHeartbeat。</td></tr>
+<tr><td><code>service/impl/TurnChatServiceImpl.java</code></td><td>修改</td><td>合并式链路挂载心跳 + 收口取消；注入 SseHeartbeat。</td></tr>
+<tr><td><code>test/.../SseHeartbeatTest.java</code></td><td>新增</td><td>心跳发送 / 取消幂等 / seq=0 不污染游标。</td></tr>
+<tr><td><code>openspec/.../tasks.md</code> 2.6</td><td>修改</td><td>勾选并附验证证据。</td></tr>
+</tbody></table></div>
+<p class="note">最终以实际实现为准——若实现中发现 <code>@EnableScheduling</code> 的调度器可直接复用而无需新建池，则 §8 的配置类可省，会如实标注。</p>
+
+<h2 id="s9">9 · 决策记录（待拍板）</h2>
+<div class="note"><b>以下 6 项请拍板，确认后才动实现代码</b>（沿用 3.4 / 2.10 的流程：先方案 → 拍板 → 实现 → 验证 → 勾选）。推荐已逐项填好，可直接说"按推荐的来"。</div>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>决策点</th><th>选项</th><th>我的推荐</th><th>你的决定</th></tr></thead>
+<tbody>
+<tr><td>①</td><td>心跳帧格式</td><td>A. <code>event: heartbeat</code> + TurnEvent(seq=0)<br>B. SSE 注释帧 <code>: ping</code></td><td><b>A</b>——复用已预留 type，前端零改动、观测性强</td><td>待定</td></tr>
+<tr><td>②</td><td>是否占业务 seq / 落库 / 走 PubSub</td><td>A. 全部不碰（纯本地）<br>B. 复用业务通道</td><td><b>A</b>——避免污染续读游标（§3.1 三条后果）</td><td>待定</td></tr>
+<tr><td>③</td><td>覆盖范围</td><td>A. 两条链路都加<br>B. 只加分离式</td><td><b>A</b>——tasks 备注明确点名合并式静默期也需要</td><td>待定</td></tr>
+<tr><td>④</td><td>定时器基建</td><td>A. 共享单例池<br>B. 每条连接新建池</td><td><b>A</b>——高并发下省线程，与 @Scheduled 全局池隔离</td><td>待定</td></tr>
+<tr><td>⑤</td><td>对端存活检测 / 僵死清理</td><td>A. 本阶段不做<br>B. 做 N 次无响应断连</td><td><b>A</b>——需客户端回显协议，超出范围</td><td>待定</td></tr>
+<tr><td>⑥</td><td>超时发合成终态（spec 提及，现未实现）</td><td>A. 顺手一起补<br>B. 保持现状，另开任务</td><td><b>B</b>——不借心跳之名扩大改动，守住范围</td><td>待定</td></tr>
+</tbody></table></div>
+
+<footer>
+状态：方案待用户拍板，未改任何实现代码 / 未勾选 tasks。<br>
+关联：tasks 2.6 · spec <code>streaming-sse/spec.md</code>「事件持久化与心跳」· design.md §SSE（心跳 15s）。
+</footer>
+</main>
+</div>
+</body>
+</html>

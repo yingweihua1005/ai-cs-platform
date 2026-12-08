@@ -24,6 +24,8 @@ import com.ai.service.DiagnosticRecorder;
 import com.ai.service.GuardContextAssembler;
 import com.ai.service.GuardWordLibraryService;
 import com.ai.service.SessionLease;
+import com.ai.service.TurnCancelService;
+import com.ai.service.TokenUsageService;
 import com.ai.service.TurnChatService;
 import com.ai.service.TurnRateLimiter;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
@@ -87,6 +89,10 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final com.ai.agent.MixedIntentOrchestrator mixedOrchestrator;
     /** 领域 Agent 注册表（R3 tasks 5.x）：混合分支按标签路由领域 Agent。 */
     private final com.ai.agent.DomainAgentRegistry domainAgentRegistry;
+    /** token 三层账本（tasks 3.4）：轮次收口读轮级快照写 turn 四列与诊断 usage 节点。 */
+    private final TokenUsageService tokenUsageService;
+    /** 轮次取消服务（tasks 2.10）：取消终态收口时清理 turn 级取消标志。 */
+    private final TurnCancelService turnCancelService;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
     @Qualifier("turnExecutor")
@@ -99,6 +105,7 @@ public class TurnChatServiceImpl implements TurnChatService {
     private static final String ST_RUNNING = "RUNNING";
     private static final String ST_SUCCEEDED = "SUCCEEDED";
     private static final String ST_FAILED = "FAILED";
+    private static final String ST_INTERRUPTED = "INTERRUPTED";
 
     /**
      * 分离式对话入口：校验身份 → 用户限流 → 幂等判断 → 提交轮次并返回 SseEmitter。
@@ -117,6 +124,10 @@ public class TurnChatServiceImpl implements TurnChatService {
         if (!rateLimiter.allowUser(tenantId, userId)) {
             throw new BizException(ErrorCode.RATE_LIMITED);
         }
+
+        // 1.5) 用户日 token 额度（tasks 3.4）：与分离式同一检查，防合并式入口绕过。
+        //      超额/Redis 故障抛业务异常，由全局异常处理器转成明确话术。
+        tokenUsageService.enforceQuota(tenantId, userId);
 
         // 2) 幂等：已终态 → 重放最终答案（不调模型）；未终态 → 会话忙
         Optional<Turn> existing = turnRepository.getOneOpt(Wrappers.<Turn>lambdaQuery()
@@ -336,6 +347,22 @@ public class TurnChatServiceImpl implements TurnChatService {
 
 
 //① 流走完了但 content 为空（思考型模型 token 预算太小会这样）；② 调用过程抛异常
+            // tasks 2.10：CANCELLED → 落 INTERRUPTED 终态 + terminal(CANCELLED) + 关流。
+            boolean cancelled = "CANCELLED".equals(result.getFinishReason());
+            if (cancelled) {
+                Turn interrupted = turnRepository.getById(turnId);
+                interrupted.setStatus(ST_INTERRUPTED);
+                interrupted.setAnswer(result.getText() == null ? "" : result.getText());
+                interrupted.setErrorReason("用户取消");
+                interrupted.setFinishedAt(LocalDateTime.now());
+                interrupted.setUpdatedAt(LocalDateTime.now());
+                turnRepository.updateById(interrupted);
+                sendTerminal(emitter, turnId, ST_INTERRUPTED, "CANCELLED", clientGone);
+                emitter.complete();
+                turnCancelService.clearCancel(turnId);
+                log.info("合并式轮次取消终态：turnId={} tenantId={}", turnId, tenantId);
+                return;
+            }
             boolean success = !"FALLBACK".equals(result.getFinishReason());
             // 输出复检（守卫增强 D-GM-3 拍板 A 案）：完整 answer 落库前过守卫——
             // 命中替换安全话术；复检失败放行（观测语义）。delta 已上屏不可撤回（已知边界），
@@ -359,6 +386,14 @@ public class TurnChatServiceImpl implements TurnChatService {
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");
             }
+            // token 计量（tasks 3.4）：读轮账本快照写 turn 四列 + 诊断 usage 明细（同源双写）
+            TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
+            done.setInputTokens(usage.inputTokens());
+            done.setOutputTokens(usage.outputTokens());
+            done.setTotalTokens(usage.totalTokens());
+            done.setModelCalls(usage.modelCalls());
+            diagnosticRecorder.recordUsage(turnId, usage.inputTokens(), usage.outputTokens(),
+                    usage.totalTokens(), usage.callDetails());
             done.setFinishedAt(LocalDateTime.now());
             done.setUpdatedAt(LocalDateTime.now());
             //更新turn表，把这条提问的回复内容更新进去
@@ -479,6 +514,23 @@ public class TurnChatServiceImpl implements TurnChatService {
         diagnosticRecorder.recordSubtasks(turnId, tenantId, sessionId,
                 identity.getUserId(), records, merged.wallClockMs(), merged.cumulativeMs());
 
+        // tasks 2.10：混合轮取消——join 后查 turn 级标志，已取消则整轮落 INTERRUPTED，
+        // 不再推 final 汇总答复（各分支的 SDK 中断已由广播触发）。
+        if (turnCancelService.isCancelled(turnId)) {
+            Turn interrupted = turnRepository.getById(turnId);
+            interrupted.setStatus(ST_INTERRUPTED);
+            interrupted.setAnswer("");
+            interrupted.setErrorReason("用户取消");
+            interrupted.setFinishedAt(LocalDateTime.now());
+            interrupted.setUpdatedAt(LocalDateTime.now());
+            turnRepository.updateById(interrupted);
+            sendTerminal(emitter, turnId, ST_INTERRUPTED, "CANCELLED", clientGone);
+            emitter.complete();
+            turnCancelService.clearCancel(turnId);
+            log.info("合并式混合轮取消终态：turnId={} tenantId={}", turnId, tenantId);
+            return;
+        }
+
         // 汇总文本输出守卫一次 + 终态收口
         GuardDecision outputDecision = inputGuardService.decideOutput(merged.answer());
         String finalAnswer = outputDecision.getAction() == GuardAction.BLOCK
@@ -490,6 +542,14 @@ public class TurnChatServiceImpl implements TurnChatService {
         Turn done = turnRepository.getById(turnId);
         done.setStatus(ST_SUCCEEDED);
         done.setAnswer(finalAnswer);
+        // token 计量（tasks 3.4）：混合分支按同一 turnId 累加，收口读一次快照同源双写
+        TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
+        done.setInputTokens(usage.inputTokens());
+        done.setOutputTokens(usage.outputTokens());
+        done.setTotalTokens(usage.totalTokens());
+        done.setModelCalls(usage.modelCalls());
+        diagnosticRecorder.recordUsage(turnId, usage.inputTokens(), usage.outputTokens(),
+                usage.totalTokens(), usage.callDetails());
         done.setFinishedAt(LocalDateTime.now());
         done.setUpdatedAt(LocalDateTime.now());
         turnRepository.updateById(done);

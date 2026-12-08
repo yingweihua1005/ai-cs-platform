@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 · 3.4 token 计量与预算控制 — 方案（待确认）</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --ink:#1f2329; --ink2:#5b6472; --line:#e3e8ef; --soft:#f2f5f9;
+    --blue:#185FA5; --blue-soft:#E6F1FB; --green:#0F6E56; --green-soft:#E1F5EE;
+    --amber:#854F0B; --amber-soft:#FAEEDA; --red:#A32D2D; --red-soft:#FCEBEB;
+    --purple:#534AB7; --purple-soft:#EEEDFE;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;font-size:14px;line-height:1.7}
+  .wrap{display:flex;max-width:1500px;margin:0 auto;padding:26px 30px 60px;gap:26px}
+  nav{width:186px;flex:0 0 186px;position:sticky;top:26px;align-self:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 14px}
+  nav .navtitle{font-weight:700;font-size:13px;color:var(--ink);margin-bottom:10px;letter-spacing:.5px}
+  nav a{display:block;color:var(--ink2);text-decoration:none;font-size:12.5px;padding:5px 7px;border-radius:6px;margin:2px 0}
+  nav a:hover{background:var(--soft);color:var(--blue)}
+  main{flex:1;min-width:0}
+  header{background:linear-gradient(120deg,#E6F1FB,#EEEDFE);border:1px solid #cfdced;border-radius:14px;padding:22px 26px;margin-bottom:20px}
+  header h1{margin:0 0 6px;font-size:23px;color:#0C447C}
+  header .sub{color:var(--ink2);font-size:13px}
+  .badge{display:inline-block;background:var(--amber-soft);color:var(--amber);border:1px solid #e8cd9a;border-radius:20px;padding:2px 11px;font-size:12px;font-weight:600;margin-left:8px}
+  h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--blue);color:#0C447C}
+  h3{font-size:15px;margin:20px 0 8px;color:var(--ink)}
+  p{margin:8px 0}
+  code{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:"SF Mono",Menlo,monospace;font-size:11.5px;color:#8a2f2f;word-break:break-all}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 20px}
+  .card{flex:1;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .card .n{font-size:22px;font-weight:700;color:var(--blue)}
+  .card .l{font-size:12px;color:var(--ink2);margin-top:2px}
+  .tw{overflow-x:auto;margin:10px 0}
+  table{border-collapse:collapse;width:100%;min-width:660px;background:var(--card);border-radius:10px;overflow:hidden;font-size:12.8px}
+  th{background:var(--soft);text-align:left;padding:9px 11px;font-weight:700;color:var(--ink);border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  ul,ol{margin:8px 0;padding-left:22px} li{margin:5px 0}
+  .note{border-left:4px solid var(--amber);background:var(--amber-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#5c3c12}
+  .good{border-left:4px solid var(--green);background:var(--green-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#0b503f}
+  .bad{border-left:4px solid var(--red);background:var(--red-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#7d2020}
+  .fig{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:14px 0;text-align:center}
+  figcaption{font-size:12px;color:var(--ink2);margin-top:6px}
+  pre{background:#1e2430;color:#e8edf5;border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:12px;line-height:1.6;margin:10px 0}
+  pre .k{color:#ffc9a2} pre .c{color:#9fb3c8}
+  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}
+  @media (max-width:1100px){
+    .wrap{display:block;padding:16px}
+    nav{width:auto;position:static;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:2px}
+    nav .navtitle{width:100%;margin-bottom:4px}
+    nav a{display:inline-block;margin:1px 3px 1px 0}
+    main{width:100%}
+  }
+  @media (max-width:680px){
+    .cards{flex-direction:column} .card{min-width:0}
+    header h1{font-size:19px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="navtitle">目录</div>
+  <a href="#s1">1 · 结论摘要</a>
+  <a href="#s2">2 · 现状事实（证据）</a>
+  <a href="#s3">3 · 核心概念与归属</a>
+  <a href="#s4">4 · 方案设计</a>
+  <a href="#s5">5 · 多实例与降级</a>
+  <a href="#s6">6 · 边界：不做什么</a>
+  <a href="#s7">7 · 验证方案</a>
+  <a href="#s8">8 · 预期变更清单</a>
+  <a href="#s9">9 · 决策记录</a>
+</nav>
+<main>
+<header>
+  <h1>R1 · 3.4 token 计量与预算控制<span class="badge">方案待确认 · 未改代码</span></h1>
+  <div class="sub">基线：<code>feat/r1-completion</code> @ <code>0229966</code> ｜ 判据来源：<code>openspec/changes/r1-core-agent-loop/tasks.md:148-149</code> ｜ 归属 R1，不新建 change</div>
+</header>
+
+<div class="cards">
+  <div class="card"><div class="n">0</div><div class="l">需要新增的模型 HTTP 调用</div></div>
+  <div class="card"><div class="n">7</div><div class="l">SDK 原生 usage 字段数</div></div>
+  <div class="card"><div class="n">3</div><div class="l">账本层级（轮 / 用户日 / 平台）</div></div>
+  <div class="card"><div class="n">6</div><div class="l">项决策全部确认</div></div>
+</div>
+
+<h2 id="s1">1 · 结论摘要</h2>
+<p><b>一句话方案</b>：SDK 每次模型调用结束都会发出带真实 <code>ChatUsage</code> 的 <code>ModelCallEndEvent</code>，当前代码把它丢弃了。方案是<b>接住这个已有事件</b>做计量（零额外 HTTP），写进三层账本——<b>轮级</b>（前端展示每轮消耗）、<b>用户级按天</b>（事前限额，防滥用）、<b>平台级</b>（按天/月汇总，与公司/供应商对账）。<b>平台级只记账不拦截</b>；<b>用户级超额在新轮次准入时整轮拒绝</b>，明确回复「你今日的 token 额度已经用完」，绝不中途截断已生成的回复（在途轮次允许略微超额，但必须答完）。</p>
+<div class="good"><b>为什么这是最省的路</b>：项目当前返回空 <code>new ModelUsage()</code>（<code>HarnessAgentRuntime.java:525</code>），而 SDK 2.0.4 的 <code>ReActAgent.java:2696/4047</code> 已在每次 <code>llm(chat)</code> 后发出 <code>ModelCallEndEvent(replyId, context.getChatUsage())</code>。数据本来就在流里，只差一行 <code>instanceof</code> 分支。</div>
+<p><b>判据对应</b>（<code>tasks.md:149</code>「单轮 token 用量可从诊断/指标读出；超预算有明确行为（截断或拒绝），不静默超发」）：①「可读出」→ <code>turn</code> 表汇总列 + <code>detail_json.usage</code> + <code>aics.model.token.*</code>；②「明确行为」→ 走判据给的<b>「拒绝」</b>分支：用户日额度用尽 → 新轮次整轮拒绝 + <code>QUOTA_REJECTED</code> 终态 + 明确回复「你今日的 token 额度已经用完」+ WARN 日志 + 指标。<b>不静默超发</b>体现在"超额后不再受理"，而不是"把回答砍一半"。</p>
+<div class="note"><b>本方案经过两次修正，都是你的质疑推动的</b>：<br>① <b>加列</b>——初版推荐"不加 turn 表列"的前提是「无消费方」，你明确了前端要展示每轮 token，前提不成立，改为加汇总列 + <code>detail_json</code> 明细双写。<br>② <b>去掉事中截断</b>——初版推荐"超预算截断当前回复"，你指出"回答只能答一半很奇怪"。核实 SDK 时序后确认：调用前的 <code>ModelCallStartEvent</code> <b>只带 replyId、不带 token 预估</b>（<code>ReActAgent.java:2700</code>），真实 usage 只有调用结束才有，所以事中拦截必然产生半截回复。按你的定性改为<b>平台级计量 + 用户级事前限额</b>，拦截点前移到准入层。</div>
+
+<h2 id="s2">2 · 现状事实（调研核实，非假设）</h2>
+<div class="tw"><table>
+<tr><th style="width:160px">事实</th><th>代码证据</th><th>结论</th></tr>
+<tr><td>计量 DTO 存在但是空的</td><td><code>dto/ModelUsage.java:15-24</code> 三字段；<code>HarnessAgentRuntime.java:525</code> 返回 <code>new ModelUsage()</code>（全 null）</td><td>主链路零计量</td></tr>
+<tr><td>usage 无任何消费方</td><td>全工程搜索：<code>getUsage()</code> 只在 <code>ModelGateway</code> 内部出现；<code>ModelCallResult.usage</code> 无读取点</td><td>即使填了也没人落库</td></tr>
+<tr><td>旧网关能解析 usage</td><td><code>ModelGateway.java:299-305</code> 从 SSE/JSON 的 <code>usage</code> 解析三字段</td><td>主链路不走它（tasks 3.1 已标死代码），4 个旁路调用方只取 <code>.getText()</code></td></tr>
+<tr><td>诊断无 token 节点</td><td><code>DiagnosticRecorder.java:80</code> 注释写明「其它节点（§8 将来的模型/工具 span）不动」</td><td>诊断读不出 token</td></tr>
+<tr><td>指标无 token</td><td>现有 <code>aics.*</code> Counter 仅 guard / memory / distillation / retry / exhausted</td><td>指标读不出 token</td></tr>
+<tr><td>表结构无 token 列</td><td><code>db/migration/</code> 全量搜索 <code>token|usage|budget</code> 零命中</td><td>需新增 V8 migration</td></tr>
+<tr><td>SDK 事件原生带 usage</td><td><code>core-2.0.4</code>：<code>ModelCallEndEvent</code> 持有 <code>ChatUsage</code>（7 字段，含 <code>getTotalTokens()</code>）；<code>ReActAgent.java:2696/4047</code> 每次调用结束发出</td><td><b>计量取数现成</b></td></tr>
+<tr><td>调用前事件不带预估</td><td><code>ReActAgent.java:2700</code>：<code>Flux.concat(Flux.just(new ModelCallStartEvent(replyId)), ...)</code>；<code>ModelCallStartEvent.java:26</code> 只有一个 <code>replyId</code> 字段</td><td><b>不可能精确事前知道本轮花费</b>，这是取消"事中截断"的技术依据</td></tr>
+<tr><td>身份链路现成</td><td><code>TenantContext.Identity(tenantId, userId)</code>（<code>:25-29</code>）；<code>AuthFilter.java:83</code> 注入、<code>:88</code> finally clear；业务代码只从上下文读身份，请求体伪造无效</td><td>用户级限额可直接按 <code>tenantId:userId</code> 分账，无需新基建</td></tr>
+<tr><td>轮次准入点现成</td><td><code>TurnServiceImpl.submit():101</code> 首行即取 <code>tenantId/userId</code>，<code>:110</code> <code>rateLimiter.allowUser()</code>、<code>:132</code> <code>acquireTenantSlot()</code></td><td>用户限额闸门插在 <code>allowUser</code> 旁，与现有限流同一位置</td></tr>
+<tr><td>按天计数模式现成</td><td><code>TurnRateLimiter.java:32-46</code>：Lua「INCR + 首次设 TTL」原子脚本；<code>RedisKeys.java:81</code> 用户限流键已按时间窗口分桶</td><td>用户日账本可复用同一 Lua 范式</td></tr>
+<tr><td>无配置表 / 无计费代码</td><td>migration 全量搜 <code>config|param|配置表</code> 零命中；全工程搜 <code>billing|cost|结算|对账</code> 无业务实现</td><td>阈值来源已定：配置默认 + tenant 列覆盖；平台对账靠新增列的 SQL 聚合</td></tr>
+<tr><td>混合轮并行分支</td><td><code>TurnChatServiceImpl.java:418-455</code> 每分支独立 <code>streamAgent</code>，会话键 <code>sessionId:mix:{tag}</code></td><td>轮级账本必须按 <code>turnId</code> 汇聚，不能用请求内对象</td></tr>
+</table></div>
+<div class="bad"><b>结论</b>：3.4 不是「做一个新计量器」，而是「把 SDK 已经吐出来的 usage 接进三个账本 + 在准入层加一道用户限额闸门」。真正缺失的是<b>采集、落库、准入判定</b>三件事。</div>
+
+<h2 id="s3">3 · 核心概念与归属</h2>
+<h3>3.1 三层账本的精确定义与归属</h3>
+<div class="tw"><table>
+<tr><th>账本</th><th>精确定义</th><th>粒度 / 生命周期</th><th>用途</th><th>归属</th></tr>
+<tr><td><b>轮级账本</b></td><td>一次 turn 内全部模型调用累计 token。含主 Agent 的 ReAct 工具循环（多次调用）、混合轮并行分支、轮内小模型旁路；<b>不含</b>会话结束后的异步蒸馏。</td><td>key = <code>aics:token:turn:{turnId}</code>，TTL 2h；跨线程/跨 Pod 汇聚</td><td>前端展示本轮消耗；轮次收口写 <code>turn</code> 表四列；调用明细写 <code>detail_json.usage</code></td><td>Agent 执行层采集 → service 层汇聚</td></tr>
+<tr><td><b>用户级日账本</b></td><td>某 <code>tenantId:userId</code> 在自然日内累计消耗 token（按北京时间 00:00 切分）。<b>只用于限额判定</b>，不参与对账。</td><td>key = <code>aics:token:user:{tenantId}:{userId}:{yyyyMMdd}</code>，TTL 到次日 0 点 + 2h 缓冲</td><td>新轮次准入时读已用值；超日限额 → 整轮拒绝</td><td>准入层（<code>TurnServiceImpl.submit</code>）</td></tr>
+<tr><td><b>平台级账本</b></td><td>全平台所有轮次的 token 消耗汇总，按自然日/月/租户维度可查询。</td><td><b>不单独建 Redis 全局 key</b>（无 TTL 合规问题、无热点写）；直接对 <code>turn</code> 表四列做 SQL 聚合</td><td>与公司/供应商核对总用量与费用；运营报表</td><td>数据层（<code>turn</code> 表 + SQL）</td></tr>
+</table></div>
+<h3>3.2 关键机制：用户级事前限额的真实语义（必须讲清，否则会误解）</h3>
+<p>准入判定读的是<b>本轮开始之前</b>已累加的当天用量：<code>当天已用 ≥ 日限额 → 拒绝本轮</code>。本轮一旦放行就完整跑完，无论花多少都不中途打断。这意味着：</p>
+<ul>
+<li><b>它防的是"额度用完还继续提新问题"</b>——正好对治你说的"一个用户天天提无聊问题浪费 token"：额度见底后，他的下一轮进不来，收到明确提示「你今日的 token 额度已经用完」。</li>
+<li><b>它不保证"任何一轮都不越过日限额"</b>——比如额度 10000、已用 9900，新一轮放行后花了 3000，当天实际就是 12900，下一轮才会被拒。这是"事前限额"的固有边界：没有事前精确预估（见 §2「调用前事件不带预估」），就不可能既完整回答又严格不超。</li>
+<li><b>已拍板：允许略微超额，不做预扣</b>。在途轮次一旦放行就完整答完，即使累计越过日限也不打断（"必须等人家回复完，否则不可能只回复一半把人掐掉"）；严格不越过需"预留/预扣 + 轮末结算"，复杂度显著上升，本阶段<b>明确不做</b>。</li>
+</ul>
+<h3>3.3 容易混淆的机制对比（必须分清）</h3>
+<div class="tw"><table>
+<tr><th>机制</th><th>作用范围</th><th>触发时机</th><th>超了会怎样</th><th>归属</th></tr>
+<tr><td><code>maxCompletionTokens</code></td><td>单次模型调用的输出</td><td>请求发出前写入 <code>GenerateOptions</code></td><td>模型自己返回 <code>finish_reason=length</code>，平台当前不感知</td><td>SDK / 模型端</td></tr>
+<tr><td><b>用户级日限额（本方案）</b></td><td>某用户一个自然日跨轮累计</td><td><b>新轮次 submit 前</b>读当天已用值</td><td><b>整轮拒绝</b> + <code>QUOTA_REJECTED</code> 终态 + 明确提示「你今日的 token 额度已经用完」；<b>在途回复必答完</b></td><td>准入层 service</td></tr>
+<tr><td><b>平台级计量（本方案）</b></td><td>全平台按天/月/租户</td><td>轮次收口落库后 SQL 聚合</td><td><b>不拦截</b>，只记录供对账</td><td>数据层</td></tr>
+<tr><td>轮级账本（本方案）</td><td>一个 turn 内所有调用累计</td><td>每次 <code>MODEL_CALL_END</code> 到达时累加</td><td>只展示/记录，<b>不触发任何拦截</b></td><td>采集层 + service</td></tr>
+<tr><td>上下文压缩 <code>triggerTokens</code></td><td>会话上下文长度</td><td>推理前中间件</td><td>生成摘要替换旧历史（三守卫，不达收益不提交）</td><td><code>GuardedCompactionMiddleware</code></td></tr>
+<tr><td><code>TokenCounterUtil.calculateToken</code></td><td>本地上下文估算</td><td>压缩守卫算收缩率</td><td><b>只是估算</b>，不产生账本、不对应账单</td><td>SDK 工具类</td></tr>
+<tr><td><code>ChatUsage</code>（SDK 事件）</td><td>单次真实调用</td><td><code>MODEL_CALL_END</code></td><td>真实账单口径，含 cached/reasoning 细分</td><td>SDK / 供应商</td></tr>
+</table></div>
+<p><b>关系</b>：本方案<b>复用</b>已有的 <code>ModelUsage</code> DTO、<code>DiagnosticRecorder.detail_json</code> 合并写入机制（<code>recordGuardNode</code> 同款读-合并-写）、<code>TurnRateLimiter</code> 的 Lua 计数范式与 <code>TenantContext</code> 身份链路，<b>不新建</b>存储基建；<code>maxCompletionTokens</code> 继续作为单次输出硬闸，本方案在其之上叠加的是"计量 + 用户日限额"，不是替换关系。</p>
+
+<h2 id="s4">4 · 方案设计</h2>
+<div class="fig">
+<svg viewBox="0 0 960 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="token 三层账本与用户级准入限额数据流">
+  <defs>
+    <marker id="ah" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 Z" fill="#5b6472"/></marker>
+  </defs>
+  <rect x="0" y="0" width="960" height="520" fill="#ffffff"/>
+  <text x="24" y="30" font-size="15" font-weight="700" fill="#0C447C">token 三层账本数据流 · 计量不拦截，限额在准入（零额外 HTTP）</text>
+
+  <rect x="24" y="50" width="216" height="92" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="38" y="74" font-size="13" font-weight="700" fill="#0C447C">① SDK ReActAgent</text>
+  <text x="38" y="96" font-size="11.5" fill="#333333">每次 llm(chat) 结束发出</text>
+  <text x="38" y="114" font-size="11.5" fill="#333333">MODEL_CALL_END(replyId,</text>
+  <text x="38" y="132" font-size="11.5" fill="#333333">ChatUsage 7 字段)</text>
+
+  <rect x="300" y="50" width="252" height="92" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
+  <text x="314" y="74" font-size="13" font-weight="700" fill="#085041">② HarnessAgentRuntime</text>
+  <text x="314" y="96" font-size="11.5" fill="#333333">事件循环加 instanceof 分支</text>
+  <text x="314" y="114" font-size="11.5" fill="#333333">replyId 幂等，只累加不 break</text>
+  <text x="314" y="132" font-size="11.5" fill="#333333">本轮完整跑完，绝不截断</text>
+
+  <line x1="240" y1="96" x2="296" y2="96" stroke="#5b6472" stroke-width="1.6" marker-end="url(#ah)"/>
+  <text x="244" y="88" font-size="10.5" fill="#444441">已有事件</text>
+
+  <rect x="24" y="182" width="288" height="112" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <text x="38" y="206" font-size="13" font-weight="700" fill="#0C447C">③ 轮级 Redis 账本</text>
+  <text x="38" y="228" font-size="11.5" fill="#333333">aics:token:turn:{turnId}</text>
+  <text x="38" y="246" font-size="11.5" fill="#333333">Lua 原子 INCRBY + TTL 2h</text>
+  <text x="38" y="264" font-size="11.5" fill="#333333">跨线程 / 跨 Pod 汇聚并行分支</text>
+  <text x="38" y="282" font-size="11.5" fill="#333333">→ 收口写 turn 四列 + detail_json.calls[]</text>
+
+  <rect x="336" y="182" width="288" height="112" rx="10" fill="#FAEEDA" stroke="#854F0B" stroke-width="1.5"/>
+  <text x="350" y="206" font-size="13" font-weight="700" fill="#63380A">④ 用户级日账本</text>
+  <text x="350" y="228" font-size="11.5" fill="#333333">aics:token:user:{tenant}:{user}:</text>
+  <text x="350" y="246" font-size="11.5" fill="#333333">{yyyyMMdd} · 次日 0 点 + 2h TTL</text>
+  <text x="350" y="264" font-size="11.5" fill="#333333">每次调用累加，跨轮跨会话</text>
+  <text x="350" y="282" font-size="11.5" fill="#333333">→ 仅供准入限额判定</text>
+
+  <rect x="648" y="182" width="288" height="112" rx="10" fill="#EEEDFE" stroke="#534AB7" stroke-width="1.5"/>
+  <text x="662" y="206" font-size="13" font-weight="700" fill="#3b348b">⑤ 平台级对账（不拦截）</text>
+  <text x="662" y="228" font-size="11.5" fill="#333333">turn 表四列 SQL 聚合：</text>
+  <text x="662" y="246" font-size="11.5" fill="#333333">SUM(total_tokens) GROUP BY 日期</text>
+  <text x="662" y="264" font-size="11.5" fill="#333333">按天 / 月 / 租户可查总用量</text>
+  <text x="662" y="282" font-size="11.5" fill="#333333">与公司 / 供应商核账</text>
+
+  <path d="M426,142 L168,142 L168,178" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#ah)"/>
+  <path d="M480,142 L480,178" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#ah)"/>
+  <path d="M552,142 L792,142 L792,178" fill="none" stroke="#5b6472" stroke-width="1.6" marker-end="url(#ah)"/>
+  <text x="196" y="158" font-size="10.5" fill="#444441">INCRBY 轮账本</text>
+  <text x="496" y="166" font-size="10.5" fill="#444441">INCRBY 用户日账本</text>
+  <text x="660" y="158" font-size="10.5" fill="#444441">收口落库后聚合</text>
+
+  <rect x="24" y="334" width="468" height="112" rx="10" fill="#FCEBEB" stroke="#A32D2D" stroke-width="1.5"/>
+  <text x="38" y="358" font-size="13" font-weight="700" fill="#7d2020">⑥ 用户级准入闸门（新轮次 submit 前）</text>
+  <text x="38" y="380" font-size="11.5" fill="#333333">读 TenantContext.tenantId:userId → 查④当天已用</text>
+  <text x="38" y="398" font-size="11.5" fill="#333333">已用 ≥ 日限额 → 整轮拒绝，不进模型调用</text>
+  <text x="38" y="416" font-size="11.5" fill="#333333">终态 QUOTA_REJECTED + 「额度已用完」提示 + WARN</text>
+  <text x="38" y="434" font-size="11.5" fill="#333333">未超 → 正常放行，本轮完整跑完不中断</text>
+
+  <rect x="516" y="334" width="420" height="112" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="1.5"/>
+  <text x="530" y="358" font-size="13" font-weight="700" fill="#085041">⑦ 可观测 + 前端展示</text>
+  <text x="530" y="380" font-size="11.5" fill="#333333">turn 四列（前端直读）：x tokens · n 次调用</text>
+  <text x="530" y="398" font-size="11.5" fill="#333333">detail_json.usage.calls[]：每次调用明细</text>
+  <text x="530" y="416" font-size="11.5" fill="#333333">aics.model.token.* / aics.model.quota.rejected</text>
+  <text x="530" y="434" font-size="11.5" fill="#333333">标签仅 model / stage，防高基数</text>
+
+  <path d="M480,294 L258,294 L258,330" fill="none" stroke="#A32D2D" stroke-width="1.6" marker-end="url(#ah)"/>
+  <text x="300" y="310" font-size="11" fill="#A32D2D">下轮 submit 前读已用（事前限额）</text>
+  <line x1="168" y1="294" x2="168" y2="330" stroke="#5b6472" stroke-width="1.6" marker-end="url(#ah)"/>
+  <line x1="792" y1="294" x2="792" y2="330" stroke="#5b6472" stroke-width="1.6" marker-end="url(#ah)"/>
+
+  <rect x="24" y="470" width="912" height="40" rx="8" fill="#EEEDFE" stroke="#534AB7" stroke-width="1"/>
+  <text x="38" y="495" font-size="11.5" fill="#333333">平台级不拦截：只汇总总用量供对账。用户级不截断：超额只在下一轮准入时拒绝。已有硬闸 maxCompletionTokens 继续限制单次输出。</text>
+</svg>
+<figcaption>图 1 · 三层账本：计量全程不打断回答，唯一拦截点在用户级准入；平台级只汇总不干预</figcaption>
+</div>
+
+<h3>4.1 采集层：接住现成事件，只累加不打断</h3>
+<p>在 <code>HarnessAgentRuntime.streamAgent</code> 的事件循环（<code>:481-501</code>）中新增一个分支，与现有 <code>TextBlockDeltaEvent</code> / <code>AgentResultEvent</code> 并列：</p>
+<pre><span class="c">// 现有：for (AgentEvent event : events.toIterable()) { ... }</span>
+<span class="k">if</span> (event <span class="k">instanceof</span> ModelCallEndEvent end &amp;&amp; end.getUsage() != <span class="k">null</span>) {
+    ChatUsage u = end.getUsage();
+    <span class="c">// ① 轮级账本：replyId 作幂等键，防 SDK 重试/重放重复计数</span>
+    <span class="c">// ② 用户级日账本：同一次累加写两个 Redis key，多实例共享</span>
+    tokenUsageService.record(turnId, tenantId, userId, end.getReplyId(),
+            u.getInputTokens(), u.getOutputTokens(), u.getTotalTokens(),
+            u.getCachedTokens(), u.getReasoningTokens());
+    <span class="c">// ③ 单次调用明细留诊断，供排障核对供应商账单</span>
+    calls.add(buildUsageNode(end, u));
+    <span class="c">// 注意：这里没有 break / cancel —— 本轮回答一律完整跑完</span>
+}</pre>
+<p><b>为什么用事件而不是自己解析响应</b>：主链路走 AgentScope SDK，平台拿不到原始 SSE 分片；自己再发一次请求会双计费且上下文不一致。<code>ModelCallEndEvent</code> 是 SDK 在 <code>ReActAgent:2696/4047</code> 每次调用收口时同步发出的，明细最全（含 cached / reasoning / toolUsePrompt）。</p>
+<p><b>finishReason 保持现值</b>：<code>:460</code> 正常终态仍是 <code>"stop"</code>；本轮不新增"截断终态"——超额的表现在<b>下一轮</b>的 <code>QUOTA_REJECTED</code>，不在本轮砍半截。</p>
+
+<h3>4.2 账本层：三个 Redis/DB 落点，职责不混</h3>
+<ul>
+<li><b>新增 <code>TokenUsageService</code></b>（service 层）：一次调用中同时累加两个 Redis key——轮级 <code>aics:token:turn:{turnId}</code>（TTL 2h）与用户级 <code>aics:token:user:{tenantId}:{userId}:{yyyyMMdd}</code>（TTL 到次日 0 点 + 2h）。沿用 <code>TurnRateLimiter:32-46</code> 的「INCRBY + 首次设 TTL」Lua 原子范式。新增 <code>RedisKeys.TURN_TOKEN</code> / <code>USER_TOKEN_DAY</code> / 对应 <code>_SEEN</code> 幂等键常量。</li>
+<li><b>幂等</b>：<code>replyId</code> 是 SDK 每次模型调用的唯一 id，用 Redis <code>SET NX EX</code> 记已计数 replyId；两个账本共用同一幂等判定，重复事件不二次累加。</li>
+<li><b>平台级不建 Redis 全局 key</b>：若建全局计数 key，要么无 TTL（违反工程宪法「无 TTL 键即内存泄漏」）、要么 TTL 到期导致累计值归零（对账数据丢失）。直接对 <code>turn</code> 表四列做 SQL 聚合即得按天/月/租户总用量，无热点写、无 TTL 问题，且天然与前端展示同源可对账。</li>
+<li><b>为什么不用请求内对象</b>：混合轮有 2~N 个分支在不同线程各自 <code>streamAgent</code>（<code>TurnChatServiceImpl:418-455</code>），请求内局部变量无法汇总成 turn 总账；Redis 按 <code>turnId</code> 天然跨线程、跨 Pod。</li>
+</ul>
+
+<h3>4.2.1 用户日账本三问：用量怎么算 / 额度怎么判 / 每天怎么重置（实现落地后补记，2026-12-09）</h3>
+<div class="note"><b>先破一个常见误解</b>：用户级每日额度<b>没有任何"定时清零"任务，也没有手动清零入口</b>。所谓"每天重置"完全是 <code>key</code> 里带 <code>yyyyMMdd</code> 日期桶带来的副作用——跨零点后程序去读一个<b>全新的 key</b>，新 key 不存在即用量 0，额度自然恢复。全类搜不到对用户日账本的 <code>DEL</code> / <code>DECR</code> / <code>SET 0</code>。</div>
+<div class="tw"><table>
+<tr><th>问题</th><th>实现机制</th><th>代码事实</th></tr>
+<tr><td><b>用量怎么算</b>（写入侧）</td><td>每次模型调用结束由 <code>MODEL_CALL_END</code> 事件触发 <code>record()</code>，在 Lua 脚本里 <code>INCRBY</code> 用户日 key，加的是该次调用的 <code>total</code>（input+output 合计）；<code>input/output</code> 分开只记在轮账本。用 <code>replyId</code> 做 <code>SET NX EX</code> 幂等，SDK 重试/重放同一调用不二次计数。SET NX + 两本账 INCRBY + 明细 RPUSH + 首次设 TTL 全在一个 Lua 原子块，无"计数加了但幂等键没设"的中间态。</td><td><code>TokenUsageService.java:77-94</code>（Lua）、<code>:116-144</code>（record）；key 由 <code>RedisKeys.userTokenDay()</code>（<code>RedisKeys.java:125-126</code>）拼为 <code>aics:token:user:{tenant}:{user}:{yyyyMMdd}</code>。</td></tr>
+<tr><td><b>额度怎么判</b>（读取侧）</td><td>轮次提交时（两条链路限流之后）<code>checkUserQuota()</code> 读<b>当天</b>同一个 key，<code>已用 &gt;= 额度 → 整轮拒绝</code>。额度阈值每次实时查库：<code>tenant.daily_token_quota</code> 列非空且 &gt;0 优先，否则用配置默认 1,000,000（环境变量 <code>AICS_DAILY_TOKEN_QUOTA</code> 可覆盖），<b>无缓存</b>。判据是"已用值"而非预扣，在途轮次放行后即使跑超额也完整答完。</td><td><code>checkUserQuota():188-199</code>；<code>resolveQuota():249-261</code>；<code>application.yml:162-170</code>。</td></tr>
+<tr><td><b>每天怎么重置</b></td><td>日期桶 <code>yyyyMMdd</code> 取自 <code>LocalDate.now(ZoneId.of("Asia/Shanghai"))</code>，硬编码北京时间、与 DB <code>serverTimezone=Asia/Shanghai</code> 一致，<b>不依赖各 Pod 系统时区</b>。跨零点后 <code>day</code> 变、<code>userTokenDay(...)</code> 拼出新 key，<code>get()</code> 返回 null、<code>parseLong(null)=0</code>，于是 <code>0 &gt;= 额度</code> 为假 → 放行。旧 key 不删，靠 TTL 93600s（26h）在首次创建时设一次、不续期，自动过期。<b>TTL 只负责清理内存，不参与额度正确性</b>——旧 key 过期前后都不会再被读。</td><td><code>TokenUsageService.java:58,126,190</code>（日期桶）、<code>:276-285</code>（parseLong）、<code>:80,88</code>（首次设 TTL）；<code>AiCsProperties.java:678</code>（26h）。</td></tr>
+</table></div>
+<div class="good"><b>三个必须讲清的边界</b>：<br>① <b>改额度 ≠ 重置用量</b>——调 <code>tenant.daily_token_quota</code> 只改判定阈值（下一次提交立即生效），当天已累计的 <code>used</code> 不动；要恢复满额只能调大阈值或等跨天。<br>② <b>跨零点的轮次会跨桶</b>——准入用提交时刻的日期检查，累加用模型调用发生时刻的日期（<code>:126</code> 在 <code>record()</code> 内取）；23:59 提交、00:01 才跑完的轮次，可能用 12-08 的额度放行却把 token 记进 12-09 桶，当前设计接受这个秒级错位、不补偿。<br>③ <b>Redis 故障 fail-closed</b>——读当天 key 抛异常时不是当 0 放行，而是拒绝新轮次并给"服务暂时不可用"话术（<code>:226-231</code>），避免存储故障时额度形同虚设。</div>
+
+<h3>4.3 准入层：用户级日限额，整轮拒绝而非中途截断</h3>
+<ol>
+<li><b>插入位置</b>：<code>TurnServiceImpl.submit():101</code> 取到 <code>tenantId/userId</code> 后、<code>:110</code> <code>rateLimiter.allowUser()</code> 旁，新增 <code>tokenUsageService.checkUserQuota(tenantId, userId)</code>。<code>stream()</code> 端点（<code>TurnController:63</code>）走同一检查，避免绕过。</li>
+<li><b>判定逻辑</b>：读 <code>aics:token:user:{tenant}:{user}:{yyyyMMdd}</code>，<code>已用 ≥ 日限额 → 拒绝</code>。阈值来源已定：<code>application.yml</code> 全局默认（<b>100 万 token/用户/天</b>）+ 可选 <code>tenant.daily_token_quota</code> 列覆盖（NULL 表示用默认）。</li>
+<li><b>拒绝路径</b>：不创建 turn / 不进模型调用，直接返回 <code>QUOTA_EXCEEDED</code> 业务响应（submit）或 SSE 提示文本 + terminal 事件（stream）；<b>话术明确告知「你今日的 token 额度已经用完」</b>，不用"服务繁忙"这类模糊措辞。记 WARN 日志（tenantId / userId / 已用 / 限额，无 PII 明细）与 <code>aics.model.quota.rejected.total</code> 指标。用户看到的是完整的一句话，不是半截回复。</li>
+<li><b>不拦截在途轮次</b>：本轮一旦放行，即使累计越过日限额也完整跑完；超额只影响<b>下一轮</b>准入。理由见 §3.2 与 §2「调用前事件不带预估」——事中刹车唯一手段是取消输出流，必然半截。</li>
+<li><b>Redis 不可达</b>：<b>fail-closed</b>——准入直接拒绝，但话术用「当前服务繁忙，请稍后再试」<b>而非</b>「额度已用完」（故障不是用户额度问题，误报会误导用户），记 <code>aics.model.quota.redis_failure</code>。共享存储故障不能降级成"无限额放行"，否则等于对滥用完全不设防。</li>
+</ol>
+<div class="good"><b>已确认的设计取舍（用户拍板）</b>：用户级限额是"已用值判定"，不是"本轮预扣"，在途轮次允许略微超额但必须答完；并发提交时可能出现两个请求同时通过检查的短暂穿透（TOCTOU）。<b>明确不做预扣/结算</b>——额度是防滥用而非精确计费，精确计费走平台级对账。</div>
+
+<h3>4.4 可观测层</h3>
+<ul>
+<li><b>轮级汇总列（前端直读，新增）</b>：<code>turn</code> 表 V8 migration 加 <code>input_tokens</code> / <code>output_tokens</code> / <code>total_tokens</code> / <code>model_calls</code> 四列（<code>INT NOT NULL DEFAULT 0</code>，无索引），<code>Turn</code> 实体加对应字段。轮次收口时一次 UPDATE 写入；<code>TurnController.getTurn()</code>（<code>:71</code>）已返回 <code>Turn</code> 实体，<b>后端接口零改动</b>，前端在 terminal 后读它即可显示。</li>
+<li><b>调用明细</b>：<code>DiagnosticRecorder</code> 新增 <code>recordUsage(turnId, ...)</code>，按 <code>recordGuardNode</code> 同款「读 JSON → 合并 <code>usage</code> 节点 → 显式回写 <code>detail_json</code>」实现，不覆盖 guard/tools/timing/output 既有节点；<code>calls[]</code> 记每次调用的 model / replyId / in / out / total。汇总列与明细同一收口点双写，数值必须一致（V1 验证）。<code>quota_rejected</code> 的轮次四列为 0，不污染对账数据。</li>
+<li><b>平台对账查询</b>：<code>SELECT DATE(created_at) d, SUM(total_tokens) ... FROM turn GROUP BY d</code> 即得平台日用量；按 <code>tenant_id</code> 加分组得租户维度。四列无索引即可，因对账是低频运营查询。</li>
+<li><b>指标</b>：<code>aics.model.token.input/output/total</code>（Counter，标签仅 <code>model</code>/<code>stage</code>）+ <code>aics.model.quota.rejected.total</code>；沿用现有 <code>MeterRegistry</code> 注入风格（<code>EmbeddingClient:73-74</code>）。</li>
+<li><b>日志</b>：每轮收口 INFO 一行（turnId / input / output / total / 调用次数）；用户限额拒绝 WARN 一行。绝不打印密钥与未脱敏 PII。</li>
+</ul>
+
+<h2 id="s5">5 · 多实例语义与故障降级</h2>
+<div class="tw"><table>
+<tr><th>场景</th><th>设计</th></tr>
+<tr><td>同一 turn 的并行分支落在不同线程</td><td>轮级账本按 <code>turnId</code> Redis 原子累加；<code>replyId</code> 幂等去重；用户级日账本同样原子累加，无丢失更新</td></tr>
+<tr><td>同一用户连续两轮落在不同 Pod</td><td>用户级 key 按 <code>tenantId:userId:日期</code> 全局共享，跨 Pod 累计一致——这正是限额必须放 Redis 而非 JVM 内存的原因</td></tr>
+<tr><td>跨天边界（北京时间 00:00）</td><td>key 带 <code>yyyyMMdd</code>，新一天自然落新 key、额度重置；旧 key TTL 到次日 + 2h 后自动清理，不残留</td></tr>
+<tr><td>进程被 kill / 轮次中断</td><td>轮级 key TTL 2h 自动清理；明细仍在 <code>detail_json</code>；用户级 key 保留到次日清理，已消耗额度不因中断而返还</td></tr>
+<tr><td>Redis 不可达</td><td><b>fail-closed</b>：准入拒绝新轮次，话术用「当前服务繁忙」<b>而非</b>「额度已用完」（避免误报），记 <code>aics.model.quota.redis_failure</code>；在途轮次的计量写入失败则记 WARN、本轮回答仍完整返回（不因计量故障打断用户体验）</td></tr>
+<tr><td>供应商不返回 usage</td><td>计量记 null、指标不累加、日志 WARN「usage 缺失」；不伪造数字；用户日账本不累加该次，平台对账按实际返回值统计（缺失即漏账，可被对账发现）</td></tr>
+<tr><td>平台级对账数据丢失</td><td><code>turn</code> 表四列为唯一事实源，MySQL 有备份；Redis 账本临时态丢失不影响对账（明细在 <code>detail_json</code>）</td></tr>
+<tr><td>多实例验证</td><td>起 2 实例共享 Redis/MySQL：① 两实例交替处理同一用户的轮次，用户日账本累计一致且在第 N 轮触发拒绝；② 同 turnId 并行分支在两实例累加，轮账本总额正确；③ 停 Redis 后新轮次被拒、在途轮次仍答完</td></tr>
+</table></div>
+
+<h2 id="s6">6 · 边界：本阶段不做什么</h2>
+<ul>
+<li><b>不做事中截断 / 半截回复</b>：已上屏 delta 不可撤回是既有结构性边界，本方案明确放弃"截断当前回答"这条路，改走准入层拒绝。判据的「截断或拒绝」二选一，选「拒绝」。</li>
+<li><b>平台级不拦截</b>：平台总量只记录、只汇总、只对账，无论多高都不影响用户请求。平台成本控制是运营/商务动作（调整采购额度），不是运行时闸门。</li>
+<li><b>已确认不做预扣/结算</b>：用户级限额用"已用值判定"，不预留额度、不做多退少补；用户明确"个人的每日可以超一点，必须等人家回复完"。在途轮次允许越过日限但完整答完，超额只影响下一轮准入。</li>
+<li><b>金额这阶段不显示（已确认选 A）</b>：只显示 token。token 数是供应商返回的<b>事实</b>，金额是 token 数×单价的<b>派生值</b>，单价不在 usage 里。列已预留 <code>cost_micro_cny BIGINT NULL</code>（万分之一元）但留空，定价/换算留 R6。</li>
+<li><b>加列但保留明细</b>：<code>turn</code> 表加的是<b>轮级汇总</b>（前端展示 + 平台 SQL 聚合），<code>detail_json.usage.calls[]</code> 保留<b>每次调用明细</b>（对账排障）。两者双写、同收口点，缺一不可。</li>
+<li><b>不把蒸馏 token 计入轮账本</b>：<code>SessionDistillationService</code> 在会话关闭后异步执行，无 turnId 归属；沿用自身诊断。<b>轮内</b>小模型旁路（守卫复核 / 意图补判 / 槽位抽取）计入。</li>
+<li><b>不采集 embedding token</b>：embed 走 <code>EmbeddingClient</code>，已有独立 <code>aics.memory.embedding.*</code> 指标；不是 chat 模型调用，不纳入 3.4。</li>
+<li><b>不替换既有硬闸</b>：<code>maxCompletionTokens</code> 继续限制单次输出；本方案是叠加，不是替代。</li>
+<li><b>不改 design/spec</b>：沿用已定稿规格，3.4 判据原文不改（判据本来就允许"拒绝"分支）。</li>
+</ul>
+
+<h2 id="s7">7 · 验证方案（对应 3.4 判据）</h2>
+<div class="tw"><table>
+<tr><th>#</th><th>验证项</th><th>方法 / 证据</th><th>类型</th></tr>
+<tr><td>V1</td><td>单轮 token 可从诊断/汇总列读出</td><td>真实发起一轮 → ① 查 <code>turn</code> 四列：total_tokens &gt; 0、model_calls &gt; 0；② 查 <code>detail_json.usage</code>：calls[] 条数 = model_calls，各调用 in/out 与服务端 usage 对得上；③ <code>GET /api/turns/{id}</code> JSON 直接含四列</td><td>端到端</td></tr>
+<tr><td>V2</td><td>单轮 token 可从指标读出</td><td><code>curl /actuator/prometheus</code> 见 <code>aics_model_token_total</code> 增长，标签无 tenant/user</td><td>端到端</td></tr>
+<tr><td>V3</td><td><b>用户级超额是整轮拒绝、不是半截</b></td><td>把某测试用户日限额设为极低值 → ① 第一轮完整答完（无截断）；② 第二轮 submit 返回 <code>QUOTA_EXCEEDED</code> / stream 收到「你今日的 token 额度已经用完」提示 + terminal；③ 第一轮无半截 delta、无在途取消日志，第二轮无任何模型调用；④ WARN + <code>quota.rejected</code> 指标 +1</td><td>端到端</td></tr>
+<tr><td>V4</td><td>幂等不重复计数</td><td>单测：同一 <code>replyId</code> 重放两次，两个账本都只 +1</td><td>局部</td></tr>
+<tr><td>V5</td><td>并行分支汇聚</td><td>混合轮（2 标签）真实对话 → 轮账本 total = 各分支 calls[] 之和；用户日账本只累加一次总账，不因分支重复计</td><td>端到端</td></tr>
+<tr><td>V6</td><td>多实例共享 + 跨天</td><td>2 实例共享 Redis：① 交替处理同一用户轮次，日账本累计一致并触发拒绝；② 同 turnId 并行分支跨实例累加正确；③ 停 Redis 后新轮次被拒、在途仍答完；④ 把日期 key 改为昨日，今日额度重置</td><td>多实例 E2E</td></tr>
+<tr><td>V7</td><td>平台级对账可读</td><td>发起若干轮后执行 <code>SUM(total_tokens) GROUP BY DATE(created_at)</code>，与逐轮四列之和、供应商账单对得上；平台总量超任意阈值时用户请求不受影响</td><td>端到端</td></tr>
+<tr><td>V8</td><td>前端展示</td><td>浏览器真实发一轮 → assistant 气泡下出现「3,241 tokens · 4 次调用」meta 行（选 B 时再加金额）；与 <code>getTurn</code> 返回值一致</td><td>端到端</td></tr>
+<tr><td>V9</td><td>门禁</td><td><code>openspec validate --all --strict</code> + <code>python3 tools/render-docs.py --check</code> + 第 11 组门禁重跑</td><td>门禁</td></tr>
+</table></div>
+<p>完成后在 <code>tasks.md</code> 的 3.4 项补完成备注（判据对应 V1~V9 的真实运行证据）并勾选。按老流程：<b>本方案你确认后</b>才进入实现，实现完补证据 → 勾 tasks → 门禁 → 归档。</p>
+
+<h2 id="s8">8 · 预期文件变更清单（方案，尚未实施）</h2>
+<div class="tw"><table>
+<tr><th>动作</th><th>文件（相对路径）</th><th>职责 / 位置</th></tr>
+<tr><td>新增</td><td><code>com/ai/service/TokenUsageService.java</code></td><td>双账本原子累加（轮级 + 用户日级）、replyId 幂等、TTL、用户额度判定；链路位置：Agent 执行 → 账本，轮次准入 → 限额</td></tr>
+<tr><td>新增</td><td><code>com/ai/metrics/TokenMetrics.java</code></td><td>统一维护 token 3 个 + 拒绝 1 个 Counter，标签约束集中一处</td></tr>
+<tr><td>修改</td><td><code>com/ai/common/RedisKeys.java</code></td><td>增 <code>TURN_TOKEN</code> / <code>TURN_TOKEN_SEEN</code> / <code>USER_TOKEN_DAY</code> / <code>USER_TOKEN_SEEN</code> 键常量</td></tr>
+<tr><td>修改</td><td><code>com/ai/agent/HarnessAgentRuntime.java</code></td><td>事件循环加 <code>ModelCallEndEvent</code> 分支；<b>只累加、不 break、不取消 Flux</b></td></tr>
+<tr><td>修改</td><td><code>com/ai/service/impl/TurnServiceImpl.java</code></td><td><code>submit():101</code> 加 <code>checkUserQuota()</code>，超额整轮拒绝；<code>stream()</code> 入口同步检查</td></tr>
+<tr><td>修改</td><td><code>com/ai/controller/TurnController.java</code></td><td>submit / stream 两入口的限额拒绝响应（业务错误码 / SSE 兜底 + terminal）</td></tr>
+<tr><td>修改</td><td><code>com/ai/dto/ModelUsage.java</code></td><td>扩展 cached/reasoning/toolUsePrompt 字段（保留原三字段兼容）</td></tr>
+<tr><td>新增</td><td><code>db/migration/V8__turn_token_usage.sql</code></td><td><code>turn</code> 加 <code>input_tokens</code>/<code>output_tokens</code>/<code>total_tokens</code>/<code>model_calls</code>（<code>INT NOT NULL DEFAULT 0</code>）+ <code>cost_micro_cny BIGINT NULL</code>；<code>tenant</code> 加 <code>daily_token_quota INT NULL</code>（NULL 用配置默认）；无索引</td></tr>
+<tr><td>修改</td><td><code>com/ai/entity/Turn.java</code></td><td>加四列对应字段 + 金额字段；<code>getTurn</code> 接口零改动，前端直接可读</td></tr>
+<tr><td>修改</td><td><code>com/ai/entity/Tenant.java</code></td><td>加 <code>dailyTokenQuota</code> 字段（NULL 用配置默认）</td></tr>
+<tr><td>修改</td><td><code>com/ai/service/DiagnosticRecorder.java</code></td><td>新增 <code>recordUsage()</code>：同收口点双写 turn 汇总列 + 合并写 <code>detail_json.usage</code></td></tr>
+<tr><td>修改</td><td><code>src/main/resources/static/index.html</code></td><td>assistant 气泡下方、<code>subscribe()</code> 收口处显示「x tokens · n 次调用」（+ 可选金额）；样式加在 <code>css/app.css</code></td></tr>
+<tr><td>修改</td><td><code>com/ai/service/ModelGateway.java</code> + 4 个旁路调用点</td><td>把已解析的 usage 透传给 <code>TokenUsageService</code>（守卫复核 / 意图补判 / 槽位抽取）</td></tr>
+<tr><td>修改</td><td><code>com/ai/config/AiCsProperties.java</code></td><td>新增 <code>model.token.daily-user-quota</code>、<code>turn-ledger-ttl</code>、<code>user-ledger-ttl</code></td></tr>
+<tr><td>修改</td><td><code>src/main/resources/application.yml</code></td><td>配置默认值 100 万 token/用户/天（fail-fast 校验同步补）；阈值来源已定</td></tr>
+<tr><td>新增</td><td><code>src/test/java/com/ai/service/TokenUsageServiceTest.java</code></td><td>幂等、TTL、跨天 key、用户额度判定单测</td></tr>
+<tr><td>修改</td><td><code>openspec/changes/r1-core-agent-loop/tasks.md</code></td><td>3.4 完成备注 + 勾选（验证通过后）</td></tr>
+</table></div>
+<p><b>新增 V8 migration</b>（加汇总列 + 可选租户配额列，无索引）；<b>不改 design/spec</b>（沿用已定稿规格，3.4 判据原文不改）。<b>与初版相比移除</b>：<code>TokenBudgetMiddleware</code>（不再事中刹车）、<code>BUDGET_EXCEEDED</code> 终态（改为准入层 <code>QUOTA_REJECTED</code>）。</p>
+
+<h2 id="s9">9 · 决策记录（6 项全部确认）</h2>
+<div class="tw"><table>
+<tr><th>#</th><th>决策点</th><th>结论 / 推荐</th><th>依据 / 备选</th><th>状态</th></tr>
+<tr><td>1</td><td><b>平台级是否拦截？</b></td><td><b>不拦截</b>，只计量对账</td><td>你的定性："平台做这个就不拦截，看整个的计费"</td><td><b style="color:#0F6E56">已确认</b></td></tr>
+<tr><td>2</td><td><b>用户日限额的阈值存哪？</b></td><td><b>B：配置默认值 + <code>tenant.daily_token_quota</code> 列按租户覆盖</b>（NULL 用默认）。改阈值不用重启，运营可调</td><td>你选了我推荐的 B：配置兜底 + 租户可覆盖，兼顾免重启与按租户调额</td><td><b style="color:#0F6E56">已确认（按推荐）</b></td></tr>
+<tr><td>3</td><td>日限额取多少？</td><td><b>100 万 token/用户/天</b>作为配置默认值，上线后按真实用量调（配置化后改一次即可，无需发版）</td><td>你选了我推荐的保守占位值；按租户可用 <code>daily_token_quota</code> 列覆盖</td><td><b style="color:#0F6E56">已确认（按推荐）</b></td></tr>
+<tr><td>4</td><td>要不要"预扣 + 结算"严格不穿透？</td><td><b>不要</b>，"已用值判定"即可；<b>允许每日额度略微超额</b></td><td>你的原话："个人的每日的可以超一点，必须要等人家回复完"</td><td><b style="color:#0F6E56">已确认</b></td></tr>
+<tr><td>5</td><td>金额要不要这阶段显示？</td><td><b>A：只显示 token</b>，<code>cost_micro_cny</code> 列预留留空，定价/换算留 R6</td><td>你的选择："第五项显示 Token"。避免 cached/reasoning 计价差异算错</td><td><b style="color:#0F6E56">已确认（选 A）</b></td></tr>
+<tr><td>6</td><td>拒绝时的话术口径</td><td><b>「你今日的 token 额度已经用完」</b>，明确告知真实原因</td><td>你的原话："话术不是说抱歉，而是说你今日的 token 额度已经用完"。注意 Redis 故障场景仍用「当前服务繁忙」，不可误报额度用完</td><td><b style="color:#0F6E56">已确认</b></td></tr>
+</table></div>
+<div class="note"><b>关于"花了多少钱"必须说清的一点</b>：token 数是模型返回的<b>事实</b>，金额是拿 token 数×单价算出来的<b>派生值</b>，单价不在供应商 usage 里。项目里没有现成定价表（<code>application.yml</code> 与 <code>migration</code> 均无），这是我推荐先只显示 token 的唯一原因——不是做不到，是"要做到正确"需要先定口径。</div>
+<div class="note"><b>关于"用户级限额"的一句话提醒</b>：它防的是滥用（同一个人刷量），不是精确计费。精确计费靠平台级对账 + 供应商账单，两者不要混为一谈——这也是为什么平台级不拦截、用户级才拦截。</div>
+
+<footer>
+本文件为方案文档，未改动任何实现代码、配置、规格工件或 tasks.md。确认后再按老流程推进：实现 → 真实运行证据 → 门禁 → 勾选 3.4 → 归档。
+</footer>
+</main>
+</div>
+</body>
+</html>

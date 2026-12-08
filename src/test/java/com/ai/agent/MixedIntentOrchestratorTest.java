@@ -115,13 +115,15 @@ class MixedIntentOrchestratorTest {
     @Test
     @DisplayName("5.2 分支独立超时：慢分支降级话术参与汇总，快分支不受影响")
     void slowBranchTimesOutOthersSucceed() throws Exception {
-        // ORDER 分支睡 3 秒（超时 1s+2s 余量，必触发 orTimeout）；TICKET 分支立即返回
+        // ORDER 分支睡 4 秒（超时 1s+2s=3s，留 1s 明确余量必触发 orTimeout）；
+        // 原 3s 正好卡在超时边界，全量并行时调度抖动会让 sleep 先完成导致 flaky。
+        // TICKET 分支立即返回
         MixedIntentOrchestrator.MergeResult result = orchestrator.orchestrate(
                 mixedIntent("ORDER", "TICKET"),
                 "查下订单 ORD-202611-0038 再报下我的工单",
                 tag -> {
                     if ("ORDER".equals(tag)) {
-                        Thread.sleep(3000);
+                        Thread.sleep(4000);
                     }
                     return tag + " 的答复";
                 },

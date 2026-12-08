@@ -130,6 +130,9 @@ public class StartupConfigValidator implements InitializingBean {
         // ---- 容量：必须为正数，否则线程池/队列会退化成无界或非法值 ----
         validateCapacity(missing);
 
+        // ---- token 计量（tasks 3.4）：额度与 TTL 必须为正，否则拒绝所有用户或键永不过期 ----
+        validateToken(missing);
+
         // ---- 输入守卫（tasks §5）：enabled=true 时规则表必须非空、每条可编译、字段合法 ----
         // 不允许「开着守卫但零规则」的假就绪——那等于全部放行，是注入裸奔
         validateGuard(missing);
@@ -351,6 +354,23 @@ public class StartupConfigValidator implements InitializingBean {
     }
 
     /**
+     * 校验 token 计量配置（tasks 3.4）。
+     *
+     * <p>这些项都有合理默认值（非"缺失即失败"），但一旦被显式配成 0/负数会造成严重后果：
+     * 日额度为 0 → 拒绝所有用户；TTL 为 0 → Redis 键永不过期（内存泄漏）。因此做正值校验，
+     * 与容量组同口径 fail-fast。
+     *
+     * @param missing 缺失项收集器
+     */
+    private void validateToken(List<String> missing) {
+        AiCsProperties.Token token = properties.getToken();
+        requirePositive(token.getDailyUserQuota(), "ai.cs.token.daily-user-quota", missing);
+        requirePositive(token.getTurnLedgerTtlSeconds(), "ai.cs.token.turn-ledger-ttl-seconds", missing);
+        requirePositive(token.getUserLedgerTtlSeconds(), "ai.cs.token.user-ledger-ttl-seconds", missing);
+        requirePositive(token.getReplyIdTtlSeconds(), "ai.cs.token.reply-id-ttl-seconds", missing);
+    }
+
+    /**
      * 要求配置值非空白。
      *
      * @param value   配置值
@@ -383,6 +403,13 @@ public class StartupConfigValidator implements InitializingBean {
      * @param missing 缺失项收集器
      */
     private void requirePositive(Integer value, String keyName, List<String> missing) {
+        if (value == null || value <= 0) {
+            missing.add(keyName + "（需为正整数）");
+        }
+    }
+
+    /** Long 型正值校验重载（token TTL 等长周期配置用，与 Integer 版同语义）。 */
+    private void requirePositive(Long value, String keyName, List<String> missing) {
         if (value == null || value <= 0) {
             missing.add(keyName + "（需为正整数）");
         }

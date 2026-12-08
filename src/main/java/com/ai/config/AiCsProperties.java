@@ -58,6 +58,12 @@ public class AiCsProperties {
     /** 容量与背压配置：全部有界，超限明确拒绝，不静默堆积。 */
     private Capacity capacity = new Capacity();
 
+    /** token 计量与用户日限额配置（tasks 3.4）：三层账本，平台对账 + 用户防滥用。 */
+    private Token token = new Token();
+
+    /** 轮次取消配置（tasks 2.10）：取消标志 TTL 与事件循环轮询兜底间隔。 */
+    private Turn turn = new Turn();
+
     /** 多智能体编排配置（R3）：意图路由 + 领域 Agent + 混合并行编排，总开关默认关闭。 */
     private Agent agent = new Agent();
 
@@ -644,6 +650,60 @@ public class AiCsProperties {
          * 多租户多 Bot 的映射扩展（tenant_app 表）留 R2+。
          */
         private Long tenantId;
+    }
+
+    /**
+     * 轮次取消配置（tasks 2.10）。
+     *
+     * <p>取消信号走 Redis 标志 + Pub/Sub 双通道：标志供执行方事件循环轮询兜底（防 Pub/Sub 丢消息），
+     * 广播供即时唤醒。TTL 与轮询间隔都进配置不硬编码，便于压测时调。
+     */
+    @Data
+    public static class Turn {
+
+        /** 取消标志 TTL（秒）：覆盖最长轮次窗口，到期自清，默认 2h。 */
+        private Long cancelFlagTtlSeconds = 7_200L;
+
+        /**
+         * 事件循环轮询取消标志的间隔（按事件数）：每 N 个 AgentEvent 查一次 Redis。
+         * 默认 1=每个事件都查（delta 密集，取消延迟最低）；压测可调大降低 Redis 读。
+         */
+        private Integer cancelPollEveryEvents = 1;
+    }
+
+    /**
+     * token 计量与用户日限额配置（tasks 3.4）。
+     *
+     * <p>三层账本口径（用户 2026-12-09 拍板）：轮级账本记本轮用量供前端展示与对账；
+     * 用户日账本做准入层防滥用（超额整轮拒绝、在途轮次仍答完）；平台级不建 Redis
+     * 全局 key，直接对 turn 表四列 SQL 聚合对账。
+     *
+     * <p>阈值来源：{@link #dailyUserQuota} 是全局默认，Tenant.daily_token_quota 列
+     * 非空时按租户覆盖。二者都非 fail-fast——额度是可运营参数，缺省有合理默认值。
+     */
+    @Data
+    public static class Token {
+
+        /**
+         * 单用户每日 token 额度（全局默认），按 {@code tenant:userId:yyyyMMdd} 计。
+         *
+         * <p>采用"已用值判定"：准入时读当天已用，{@code 已用 >= 本值} 则拒绝整轮。
+         * 不做预扣，在途轮次允许略微超额但必须完整答完。租户可用
+         * {@code tenant.daily_token_quota} 列覆盖本值。
+         */
+        private Integer dailyUserQuota = 1_000_000;
+
+        /** 轮级账本 TTL（秒）：轮次收口后仍保留一段时间供前端查询，默认 2 小时。 */
+        private Long turnLedgerTtlSeconds = 7_200L;
+
+        /** 用户日账本 TTL（秒）：默认 26 小时（跨过次日 0 点 + 2h 缓冲），旧 key 自动清理。 */
+        private Long userLedgerTtlSeconds = 93_600L;
+
+        /**
+         * replyId 幂等键 TTL（秒）：SDK 重试/重放同一模型调用不二次计数，默认 24 小时。
+         * 须大于最长会话时长，避免幂等提前失效导致重复计数。
+         */
+        private Long replyIdTtlSeconds = 86_400L;
     }
 
     /**

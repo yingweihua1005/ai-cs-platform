@@ -26,6 +26,8 @@ import com.ai.service.DiagnosticRecorder;
 import com.ai.service.GuardContextAssembler;
 import com.ai.service.GuardWordLibraryService;
 import com.ai.service.SessionLease;
+import com.ai.service.TurnCancelService;
+import com.ai.service.TokenUsageService;
 import com.ai.service.TurnEventPublisher;
 import com.ai.service.TurnRateLimiter;
 import com.ai.service.TurnService;
@@ -82,6 +84,10 @@ public class TurnServiceImpl implements TurnService {
     private final com.ai.agent.MixedIntentOrchestrator mixedOrchestrator;
     /** 领域 Agent 注册表（R3 tasks 5.x）：混合分支按标签路由领域 Agent。 */
     private final com.ai.agent.DomainAgentRegistry domainAgentRegistry;
+    /** token 三层账本（tasks 3.4）：轮次收口读轮级快照写 turn 四列与诊断 usage 节点。 */
+    private final TokenUsageService tokenUsageService;
+    /** 轮次取消服务（tasks 2.10）：取消终态收口时清理 turn 级取消标志。 */
+    private final TurnCancelService turnCancelService;
 
     @Qualifier("turnExecutor")
     private final ThreadPoolTaskExecutor turnExecutor;
@@ -91,6 +97,7 @@ public class TurnServiceImpl implements TurnService {
     private static final String ST_RUNNING = "RUNNING";
     private static final String ST_SUCCEEDED = "SUCCEEDED";
     private static final String ST_FAILED = "FAILED";
+    private static final String ST_INTERRUPTED = "INTERRUPTED";
 
     /**
      * 提交轮次：校验身份 → 限流 → 幂等 → 会话 → 租约 → 落库 → 异步执行 → 立即返回 turnId。
@@ -110,6 +117,10 @@ public class TurnServiceImpl implements TurnService {
         if (!rateLimiter.allowUser(tenantId, userId)) {
             throw new BizException(ErrorCode.RATE_LIMITED);
         }
+
+        // 1.5) 用户日 token 额度（tasks 3.4）：准入层整轮拒绝，不拦截在途轮次。
+        //      放在频率限流之后、幂等之前——被额度拒绝的轮次不落库、不调模型。
+        tokenUsageService.enforceQuota(tenantId, userId);
 
         // 2) 幂等：同一 (tenant, user, idempotencyKey) 已存在则直接返回原 turnId，不重复执行
         Optional<Turn> existing = turnRepository.getOneOpt(Wrappers.<Turn>lambdaQuery()
@@ -324,8 +335,27 @@ public class TurnServiceImpl implements TurnService {
                             tenantId, identity.getUserId(), sessionId, turnId, messages,
                             delta -> eventPublisher.publish(turnId, tenantId, "delta", delta));
 
-            // 4) 终态：FALLBACK 表示模型全耗尽，按失败落库；否则成功
-            boolean success = !"FALLBACK".equals(result.getFinishReason());
+            // 4) 终态三分支（tasks 2.9 + 2.10）：CANCELLED=用户取消落 INTERRUPTED；
+            //    FALLBACK=模型全耗尽落失败；否则成功。
+            boolean cancelled = "CANCELLED".equals(result.getFinishReason());
+            boolean success = !cancelled && !"FALLBACK".equals(result.getFinishReason());
+            if (cancelled) {
+                // 取消终态：不跑输出守卫复检（没有"新答复"要审），已上屏部分如实留档供审计。
+                // 用独立的收口分支，避免污染正常成功/失败路径的 token 与诊断统计。
+                Turn interrupted = turnRepository.getById(turnId);
+                interrupted.setStatus(ST_INTERRUPTED);
+                interrupted.setAnswer(result.getText() == null ? "" : result.getText());
+                interrupted.setErrorReason("用户取消");
+                interrupted.setFinishedAt(LocalDateTime.now());
+                interrupted.setUpdatedAt(LocalDateTime.now());
+                turnRepository.updateById(interrupted);
+                eventPublisher.publish(turnId, tenantId, "terminal",
+                        "{\"status\":\"INTERRUPTED\",\"finishReason\":\"CANCELLED\"}");
+                // 清理 turn 级取消标志：混合轮各分支已在 Runtime 注销句柄，这里统一删标志
+                turnCancelService.clearCancel(turnId);
+                log.info("轮次取消终态：turnId={} tenantId={}", turnId, tenantId);
+                return;
+            }
             // 输出复检（守卫增强 D-GM-3 拍板 A 案）：完整 answer 落库前过守卫——
             // 命中（泄露锚点/内容类目）替换安全话术；复检失败放行（观测语义，design §9）。
             // delta 已上屏内容不可撤回（D-GM-3 已知边界）：复检管落库/诊断/replay。
@@ -351,6 +381,19 @@ public class TurnServiceImpl implements TurnService {
             if (!success) {
                 done.setErrorReason("模型降级失败，已推送兜底话术");
             }
+            // token 计量（tasks 3.4）：从 Redis 轮账本读快照，一次写入 turn 四列（前端展示 +
+            // 平台对账事实源）；同收口点把每次调用明细写进 detail_json.usage.calls[]。
+            // 两者数值同源，账本读失败返回全 0（不因观测数据让终态落库失败）。
+            TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
+            done.setInputTokens(usage.inputTokens());
+            done.setOutputTokens(usage.outputTokens());
+            done.setTotalTokens(usage.totalTokens());
+            done.setModelCalls(usage.modelCalls());
+            diagnosticRecorder.recordUsage(turnId, usage.inputTokens(), usage.outputTokens(),
+                    usage.totalTokens(), usage.callDetails());
+            log.info("轮次 token 汇总：turnId={} input={} output={} total={} calls={}",
+                    turnId, usage.inputTokens(), usage.outputTokens(),
+                    usage.totalTokens(), usage.modelCalls());
             done.setFinishedAt(LocalDateTime.now());
             done.setUpdatedAt(LocalDateTime.now());
             turnRepository.updateById(done);
@@ -474,6 +517,32 @@ public class TurnServiceImpl implements TurnService {
         MixedIntentOrchestrator.MergeResult merged =
                 mixedOrchestrator.orchestrate(intentResult, modelInput, executor, observer);
 
+        // tasks 2.10：混合轮取消——各分支的 SDK 中断由 RunningTurnRegistry 在广播到达时触发，
+        // 这里在 join 汇合后查 turn 级标志：已取消则整轮落 INTERRUPTED（一轮一个终态），
+        // 不再走 SUCCEEDED 汇总收口。诊断子任务节点照常落库（失败/被中断证据不丢）。
+        if (turnCancelService.isCancelled(turnId)) {
+            List<MixedIntentOrchestrator.BranchRecord> records = new ArrayList<>();
+            for (MixedIntentOrchestrator.SubtaskOutcome o : merged.outcomes()) {
+                records.add(new MixedIntentOrchestrator.BranchRecord(
+                        o.tag(), MixedIntentOrchestrator.statusOf(o), o.elapsedMs(),
+                        o.answer(), o.failure(), branchTools.get(o.tag())));
+            }
+            diagnosticRecorder.recordSubtasks(turnId, tenantId, sessionId,
+                    identity.getUserId(), records, merged.wallClockMs(), merged.cumulativeMs());
+            Turn interrupted = turnRepository.getById(turnId);
+            interrupted.setStatus(ST_INTERRUPTED);
+            interrupted.setAnswer("");
+            interrupted.setErrorReason("用户取消");
+            interrupted.setFinishedAt(LocalDateTime.now());
+            interrupted.setUpdatedAt(LocalDateTime.now());
+            turnRepository.updateById(interrupted);
+            eventPublisher.publish(turnId, tenantId, "terminal",
+                    "{\"status\":\"INTERRUPTED\",\"finishReason\":\"CANCELLED\"}");
+            turnCancelService.clearCancel(turnId);
+            log.info("混合轮取消终态：turnId={} tenantId={} 分支数={}", turnId, tenantId, merged.outcomes().size());
+            return;
+        }
+
         // join 汇合后串行落 SUBTASK 诊断层级（TOOL 挂所属分支下，spec 5.5）
         List<MixedIntentOrchestrator.BranchRecord> records = new ArrayList<>();
         for (MixedIntentOrchestrator.SubtaskOutcome o : merged.outcomes()) {
@@ -498,6 +567,18 @@ public class TurnServiceImpl implements TurnService {
         Turn done = turnRepository.getById(turnId);
         done.setStatus(ST_SUCCEEDED);
         done.setAnswer(finalAnswer);
+        // token 计量（tasks 3.4）：混合轮各分支按同一 turnId 累加到 Redis 轮账本，
+        // 在 join 汇合后的收口点读一次快照写 turn 四列 + 诊断 usage（数值同源）。
+        TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
+        done.setInputTokens(usage.inputTokens());
+        done.setOutputTokens(usage.outputTokens());
+        done.setTotalTokens(usage.totalTokens());
+        done.setModelCalls(usage.modelCalls());
+        diagnosticRecorder.recordUsage(turnId, usage.inputTokens(), usage.outputTokens(),
+                usage.totalTokens(), usage.callDetails());
+        log.info("混合轮 token 汇总：turnId={} input={} output={} total={} calls={}",
+                turnId, usage.inputTokens(), usage.outputTokens(),
+                usage.totalTokens(), usage.modelCalls());
         done.setFinishedAt(LocalDateTime.now());
         done.setUpdatedAt(LocalDateTime.now());
         turnRepository.updateById(done);

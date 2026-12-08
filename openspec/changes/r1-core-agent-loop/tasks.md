@@ -122,8 +122,22 @@
       判据：正常流式期间无高频 DB 轮询；断线重连后事件不丢不重。
 - [ ] 2.9 三条终态路径收口（成功 / 失败 / 中断）+ Kafka `aics.turn.terminal`。
       判据：三条路径均落 `turn.status`、写 `turn_finished`、**先落诊断再发事件**、释放租约。
-- [ ] 2.10 轮次中断（用户取消）能力。
+- [x] 2.10 轮次中断（用户取消）能力。
       判据：取消后轮次进入中断终态，不再产生模型输出，事件流正常收尾。
+      实现说明（2026-12-09，用户 6 项决策全按推荐）：SDK 2.0.4 自带协作式中断
+      （HarnessAgent.interrupt(userId,sessionId) → RunControl → handleInterrupt 清悬挂 tool_use + saveState），
+      但 runningCalls 是进程内 ConcurrentHashMap——跨 Pod cancel 直接调会静默无效。
+      故新增 POST /api/turns/{turnId}/cancel：写 Redis 标志（SET NX EX）+ 固定频道广播；
+      执行方 Pod 订阅广播后由 RunningTurnRegistry 定位本进程 agent 调 SDK 中断；
+      事件循环每 N 事件轮询 Redis 标志兜底（防 Pub/Sub 丢）；SDK 的 INTERRUPTED 恢复消息跳过不上屏；
+      收口落 INTERRUPTED + terminal(CANCELLED) + 清标志 + 释放租约/限流槽，与 2.9 合流。
+      粒度=turnId、202 同步返回异步中断、仅本人可取消(跨租户404)、已上屏 delta 不撤回、不做僵死轮次兜底扫描。
+      验证：TurnCancelServiceTest 真实 Redis 7/7（幂等/状态/越权/标志读写）；全量 206/206 绿；
+      **双实例 E2E**（7091 执行 / 7092 取消）：cancel 返回 202，7091 日志见"SDK 中断信号已触发"+轮询兜底+
+      "收口为 CANCELLED"，turn 285 落 INTERRUPTED(error_reason=用户取消)，turn_event seq=2 terminal(INTERRUPTED,CANCELLED)，
+      取消标志与租约均清理、同会话立即提交新一轮 turn 286 成功（无 SESSION_BUSY），重复取消幂等返回 INTERRUPTED。
+      越权由单测覆盖；合并式 cancel 端点与混合轮取消分支已实现但未做端到端（如实标注）。
+      顺带修复 MixedIntentOrchestratorTest 既有 flaky（sleep 3s 卡在 orTimeout 3s 边界，改 4s 留余量）。
 - [ ] 2.11 验证：重复提交、并发租约、断线续读、中断、双实例租约互斥。
       判据：五项均有真实运行记录（请求/响应或日志），不是单元测试断言。
 
@@ -145,8 +159,20 @@
       （turn 38：主模型 + 23 tools + reasoning-effort=none 出站，零降级零 400；turn 39~42 持续正常），
       agnes-2.5-flash 在降级路径有真实接管记录；「短旁路预算」目前仅语义标记（shortBudget），
       超时预算未细化，判据未齐保持未勾。）
-- [ ] 3.4 token 计量与预算控制。
+- [x] 3.4 token 计量与预算控制。
       判据：单轮 token 用量可从诊断/指标读出；超预算有明确行为（截断或拒绝），不静默超发。
+      实现说明（2026-12-09）：三层账本——轮级 Redis（幂等/明细）、用户日级 Redis（准入拒绝）、平台级 SQL 聚合（tenant 日配额只统计不拦截）。
+      真实模型 usage 由 HarnessAgentRuntime 接 ModelCallEndEvent 累加（只累加不 break），返回快照 usage 替代空 ModelUsage；
+      TokenUsageService 用 Lua 原子脚本（SET NX reply seen + HINCRBY 轮账本 + INCRBY 日账本 + RPUSH 明细 + 首次创建设 TTL），
+      平台不拦截、用户日配额事前准入拒绝（话术「你今日的 token 额度已经用完」/ AICS-2005 / 429），不做预扣、允许略微超额、在途回复必答完。
+      V8 迁移给 turn 加 input/output/total_tokens、model_calls、cost_micro_cny 五列；诊断 detail_json.usage 明细双写。
+      验证：TokenUsageServiceTest 真实 Redis 6/6（幂等/累加/TTL/日key/配额拒绝）；全量 199 用例全绿；
+      E2E turn 284 落库 4822/36/4858/1 + 诊断 usage + API 四列 + Prometheus aics_model_token_total{model="gpt-6-luna",stage="primary"}=4858 + Redis TTL 7168s；
+      V3 配额 quota=100 → 429/AICS-2005/正确话术、无新 turn、拒绝指标+1（测试后已恢复 NULL 并清理 turn 284 与 Redis keys）。
+      V5 混合并行仅账本层单测+代码审查、V7 前端展示仅 JS 语法+API 数据源局部验证（均非端到端，如实标注）。
+      重置口径（2026-12-09 补记）：用户日额度无定时清零、无手动清零入口——跨天靠 key 内 yyyyMMdd 日期桶换 key，
+      新 key 不存在即 used=0 自动恢复；旧 key TTL 26h 仅清理内存、不参与额度正确性。改 tenant.daily_token_quota 只改阈值、
+      下一次提交即时生效，不清零当天已用值。详见 docs/R1-3.4-token计量与预算控制-方案.html §4.2.1。
 - [ ] 3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。
       判据：五项均有真实运行证据；降级路径不产生「假装成功」的答复。
 
