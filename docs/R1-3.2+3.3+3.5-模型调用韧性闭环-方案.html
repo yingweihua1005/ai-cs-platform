@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>R1 · 3.2/3.3/3.5 模型调用韧性闭环 · 技术方案</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; padding: 0; background: #F6F7F9; color: #26282C; line-height: 1.75; font-size: 15px; }
+  .page { max-width: 960px; margin: 0 auto; padding: 36px 28px 60px; }
+  h1 { font-size: 24px; font-weight: 700; color: #0C447C; margin: 0 0 6px; }
+  .badge { display: inline-block; background: #E1F5EE; color: #0F6E56; border: 1px solid #0F6E56; border-radius: 12px; padding: 1px 12px; font-size: 13px; font-weight: 500; vertical-align: middle; }
+  h2 { font-size: 19px; font-weight: 700; color: #0C447C; margin: 40px 0 14px; padding-bottom: 6px; border-bottom: 2px solid #185FA5; }
+  h3 { font-size: 16px; font-weight: 600; color: #12325A; margin: 26px 0 10px; }
+  h4 { font-size: 15px; font-weight: 600; color: #333333; margin: 20px 0 8px; }
+  code { background: #EEF2F6; color: #14324E; padding: 1px 6px; border-radius: 4px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+  .file { background: #EEF2F6; color: #0C447C; padding: 1px 6px; border-radius: 4px; font-family: "SF Mono", Menlo, monospace; font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; background: #FFFFFF; font-size: 14px; }
+  th { background: #E6F1FB; color: #0C447C; font-weight: 600; text-align: left; }
+  th, td { border: 1px solid #C9D4E0; padding: 7px 10px; vertical-align: top; }
+  tr:nth-child(even) td { background: #F7FAFD; }
+  .note { background: #E1F5EE; border-left: 4px solid #0F6E56; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .warn { background: #FAEEDA; border-left: 4px solid #854F0B; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .danger { background: #FBE4E4; border-left: 4px solid #A02020; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; margin: 10px 0; }
+  .kv b { color: #0C447C; }
+  .toc { background: #FFFFFF; border: 1px solid #C9D4E0; border-radius: 10px; padding: 14px 20px; margin: 20px 0; }
+  .toc a { color: #185FA5; text-decoration: none; margin-right: 18px; font-size: 14px; white-space: nowrap; }
+  .toc a:hover { text-decoration: underline; }
+  ul, ol { padding-left: 24px; }
+  li { margin: 4px 0; }
+  .verdict { font-weight: 700; color: #0F6E56; }
+  @media (max-width: 700px) { .kv { grid-template-columns: 1fr; } body { font-size: 14px; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>R1 · 3.2/3.3/3.5 模型调用韧性闭环<span class="badge">已实施 · 2026-12-09</span></h1>
+  <p>2026-12-09 · ai-cs-platform · feat/r1-completion · 按「3.2 定策略 / 3.3 载体 / 3.5 验证」合并推进</p>
+
+  <div class="toc">
+    <a href="#s1">1 · 背景与关键事实</a>
+    <a href="#s2">2 · 现状盘点：已实现 vs 缺口</a>
+    <a href="#s3">3 · 核心概念：三条热线</a>
+    <a href="#s4">4 · 方案设计</a>
+    <a href="#s5">5 · 多实例语义</a>
+    <a href="#s6">6 · 不做什么（边界）</a>
+    <a href="#s7">7 · 易混淆机制对比</a>
+    <a href="#s8">8 · 变更清单</a>
+    <a href="#s9">9 · 决策项（拍板）</a>
+  </div>
+
+  <h2 id="s1">1 · 背景与关键事实</h2>
+  <p>3.2（超时/重试/降级/兜底）、3.3（真实双模型+短旁路预算）、3.5（五项验证）的未完成部分高度重叠，本质是<b>同一件事：把模型调用的失败行为定义清楚、配置化、并用真实证据验证</b>。调研确认了以下事实（文件:行号）：</p>
+
+  <table>
+    <tr><th style="width:32%">事实</th><th>证据</th></tr>
+    <tr><td><b>SDK 有完整的原生重试/超时机制，但工程从未接线</b></td>
+      <td><span class="file">OpenAIChatModel.java:446-448</span>（agentscope-extensions-model-openai 2.0.4）：build() 时若 merge 后 options 无 executionConfig，自动注入 <code>ExecutionConfig.MODEL_DEFAULTS</code>——<b>超时 5 分钟 / 重试 3 次（2s→30s 指数退避+50% 抖动）/ retryOn=RETRYABLE_ERRORS</b>。<br>
+      工程全代码库 grep <code>ExecutionConfig</code> 零命中——<b>当前主模型实际跑在 SDK 默认值上：单次可挂 5 分钟、最多重试 3 次</b>，而 yml 里配的 <code>timeout-ms: 45000 / max-retries: 2</code> 是给旧自建网关的，对 SDK 主链路完全没生效。</td></tr>
+    <tr><td>SDK 的 4xx 不重试判定是现成的</td>
+      <td><span class="file">ExecutionConfig.java:99-131</span>：<code>RETRYABLE_ERRORS</code> 谓词——HttpTransportException 用 <code>isRetryable()</code>（429 + 5xx 才 true，其余 4xx false）；TimeoutException / IOException 可重试；未知错误不重试。<b>与 tasks 3.2 判据一字不差，无需自研。</b></td></tr>
+    <tr><td>SDK 重试发生在 fallback 之前（先重试后降级）</td>
+      <td><span class="file">ReActAgent.java:4273-4302</span>：<code>modelForCall()</code> 用 <code>switchOnFirst</code> 包装主模型——首信号为 error 时切 fallbackModel。重试耗尽才冒泡 error → 触发降级。<b>链路顺序：单模型内重试 N 次 → 失败 → 切小模型 → 小模型也失败 → FALLBACK 兜底话术</b>（<span class="file">HarnessAgentRuntime.java:566/607</span>）。</td></tr>
+    <tr><td>短旁路小模型走的是另一条实现，不能套 SDK 默认</td>
+      <td>守卫复核/意图路由/蒸馏走自建 <span class="file">ModelGateway.callSmall()</span>（<span class="file">ModelGateway.java:141-145,185-224</span>）：JDK HttpClient、<code>HttpRequest.timeout=1.5s</code>、自研重试状态机（<code>isRetryable: &gt;=500||==429</code>，<span class="file">ModelGateway.java:319-323</span>）、重试 1 次、有 <code>aics.model.retry.total</code> 指标。<b>3.3 的短旁路预算在这条链上已实现</b>，但主链路（SDK）的 45s 预算没接。</td></tr>
+    <tr><td>轮次真实耗时分布（用于定超时值）</td>
+      <td>turn 表 85 个已结束轮次：平均 7s、最大 21s（含守卫+模型+落库全流程）。</td></tr>
+    <tr><td>SSE 整体预算远大于模型预算</td>
+      <td><span class="file">TurnChatServiceImpl.java:102</span>：<code>SSE_TIMEOUT_MS=600_000L</code>（10 分钟）。模型链重试+降级总预算必须 &lt; SSE 超时，否则先掐 SSE。</td></tr>
+    <tr><td>降级失败不放裸异常</td>
+      <td>FALLBACK 话术由 <span class="file">HarnessAgentRuntime.java:566/607</span> 推 delta 并返回 <code>finishReason=FALLBACK</code>，轮次落 FAILED 终态（<span class="file">TurnServiceImpl.java</span> 收口），spec「不记假账」已满足。</td></tr>
+  </table>
+
+  <div class="danger"><b>一句话现状</b>：策略代码全部存在（SDK 原生 + 自建网关双实现），但<b>主链路的 yml 配置是摆设</b>——它喂给了不会被调用的旧网关 <code>streamPrimary</code>（死代码，全工程零调用方），SDK 主链路跑在无人知晓的 5 分钟默认值上。<b>这个任务的核心不是写新逻辑，是「接线 + 配置化 + 可观测 + 取证验证」。</b></div>
+
+  <h2 id="s2">2 · 现状盘点：已实现 vs 缺口</h2>
+
+  <h3>2.1 判据逐条对账（tasks.md 3.2/3.3/3.5 原文判据）</h3>
+  <table>
+    <tr><th>判据</th><th style="width:12%">状态</th><th>证据 / 缺口</th></tr>
+    <tr><td>3.2a 5xx 与网络错误按策略重试、记指标</td><td class="verdict">部分</td><td>小模型旁路（自建网关）有指标 <code>aics.model.retry.total</code> 并真实工作；<b>主链路（SDK）未配置、零观测</b>。</td></tr>
+    <tr><td>3.2b 4xx 不重试</td><td class="verdict">部分</td><td>SDK <code>RETRYABLE_ERRORS</code> 谓词原生支持（429 除外）；自建网关 <code>isRetryable</code> 同语义。均未做过专项验证（曾经的主模型 400→小模型接管是降级证据，不是「4xx 不重试直接失败」的证据）。</td></tr>
+    <tr><td>3.2c 全部供应商失效推兜底话术+失败终态</td><td class="verdict">已完成</td><td>FALLBACK 路径已实现并有真实记录（历史每轮降级期间的失败终态）。</td></tr>
+    <tr><td>3.3a 两模型真实调用成功记录</td><td class="verdict">已完成</td><td>gpt-6-luna：turn 38 起主链路零降级；agnes-2.5-flash：降级路径真实接管记录。</td></tr>
+    <tr><td>3.3b 小模型配置化短旁路预算</td><td class="verdict">部分</td><td>自建网关 <code>callSmall</code> 用 <code>small.timeout-ms=1500 + max-retries=1</code> 已实施；<b>但 SDK 侧的 fallbackModel（降级接管用）没接短预算</b>——小模型作为 fallback 被调时跑的也是 5 分钟/3 次默认值。</td></tr>
+    <tr><td>3.5 ① 真实流式</td><td class="verdict">已完成</td><td>turn 25/38+ 真实 delta。</td></tr>
+    <tr><td>3.5 ② 5xx 重试</td><td><b>待做</b></td><td>无专项验证：没有证据表明 5xx 发生时重试了几次、指标 +几。</td></tr>
+    <tr><td>3.5 ③ 4xx 不重试</td><td><b>待做</b></td><td>无专项验证。</td></tr>
+    <tr><td>3.5 ④ 全耗尽兜底</td><td class="verdict">已完成</td><td>FALLBACK 落 FAILED 终态有真实记录。</td></tr>
+    <tr><td>3.5 ⑤ 旁路超时保守降级</td><td class="verdict">已完成</td><td>守卫复核失败 → fail-closed 保守拦截（<span class="file">InputGuardService.java:190-220</span>、<span class="file">GuardReviewService.java:26</span>「重试 0 次，失败即保守拦截」）；蒸馏失败跳过不阻断主链路。真实运行多次发生（历史每次降级期小模型复核）。</td></tr>
+  </table>
+
+  <div class="note"><b>对账结论</b>：3.2/3.3 真正缺的是——<b>① 主链路把 <code>timeout-ms/max-retries</code> 接进 SDK <code>ExecutionConfig</code>；② 降级路径小模型同样接短预算；③ 重试可观测（日志/指标）；④ ②③项判据的专项验证证据</b>。3.5 的⑤其实早已满足，验证时补记录即可。</div>
+
+  <h2 id="s3">3 · 核心概念：三条热线（先分清再设计）</h2>
+  <p>「模型调用」在本工程里有<b>三条结构不同的链路</b>，它们的超时/重试/降级语义完全不同——这是设计前必须钉死的概念边界（历史上「shortBudget 是语义标记」的注释含糊，正是没分清这三条线）：</p>
+  <table>
+    <tr><th style="width:14%">链路</th><th style="width:20%">谁在调</th><th style="width:22%">实现载体</th><th>失败语义</th></tr>
+    <tr><td><b>① 主链路</b></td><td>ReAct 循环对话生成（turn 主体）</td><td>SDK <code>OpenAIChatModel</code> + <code>fallbackModel</code> 降级</td><td>重试耗尽→降级小模型→耗尽→FALLBACK 兜底话术，落 FAILED 终态。<b>预算最大（长回答+工具循环）</b></td></tr>
+    <tr><td><b>② 同步短旁路</b></td><td>守卫语义复核 / 意图路由 / 槽位提取 / 会话蒸馏</td><td>自建 <code>ModelGateway.callSmall</code>（非流式、JDK HttpClient）</td><td>1.5s 超时、重试 1 次、失败<b>不降级不兜底</b>——守卫侧 fail-closed 拦截、蒸馏/槽位跳过。<b>预算必须短（拖慢整轮）</b></td></tr>
+    <tr><td><b>③ 降级接管</b></td><td>主模型耗尽后 <code>fallbackModel</code> 小模型替答</td><td>SDK <code>OpenAIChatModel</code>（小模型配置）</td><td>小模型按 SDK 重试配置重试；再失败→FALLBACK。<b>本质是主链路的第二段，但用小模型的预算参数</b></td></tr>
+  </table>
+  <div class="note"><b>关键澄清</b>：3.3 判据里的「短旁路预算」指的是<b>链路②</b>（1.5s 超时 + 重试1次——已实现）；链路③ 小模型作为 fallback 替答用户，属于流式替答，<b>不该套 1.5s</b>（否则用户问一句要等 9 秒才见第一个字，还替答不了长问题），但也不该用 5 分钟默认——本方案给它接线但用小模型自身的配置值（见 §4.4）。</div>
+
+  <h2 id="s4">4 · 方案设计</h2>
+
+  <h3>4.1 主链路与降级链路：把 yml 配置接进 SDK ExecutionConfig</h3>
+  <p>改造 <span class="file">HarnessAgentRuntime.buildModel()</span>（既有方法，3.1 完成备注里"后续按端点细化 timeout 时在此扩展"即指此处）：读取端点已有的 <code>timeoutMs / maxRetries</code>，构造 <code>ExecutionConfig</code> 注入 <code>GenerateOptions</code>：</p>
+<pre><code>// buildModel() 内（示意）
+ExecutionConfig exec = ExecutionConfig.builder()
+    .timeout(Duration.ofMillis(ep.getTimeoutMs()))          // 主45s / 小模型侧见 §4.4
+    .maxAttempts(ep.getMaxRetries() + 1)                     // yml 的 2 → SDK 语义的 3 次尝试
+    .initialBackoff(Duration.ofSeconds(1))
+    .maxBackoff(Duration.ofSeconds(8))
+    .retryOn(ExecutionConfig.RETRYABLE_ERRORS)              // 4xx不重试/5xx/429/超时/网络错误重试
+    .build();
+builder.generateOptions(... .executionConfig(exec) ...)</code></pre>
+  <ul>
+    <li><b>429 保留可重试</b>：SDK 谓词把 429 归为可重试（限流通常自愈），与自建网关一致，符合工业惯例。</li>
+    <li><b>退避参数固定不开配置</b>：1s→8s 封顶，工程内两个模型调用频率极低，无需运营调参；maxAttempts 已按端点配置。Jitter SDK 内置 0.5，多 Pod 同时间重试不会完全同步。</li>
+    <li><b>删除误导性注释</b>：现 buildModel 里「timeoutMs 由 SDK transport 使用；此处不强行注入」的注释<b>是错的</b>（SDK transport 没有自动读端点超时这回事），一并修正为准确描述。</li>
+  </ul>
+  <div class="warn"><b>总预算核算（必须能塞进 SSE 10 分钟）</b>：主链路最坏情况 =（45s 超时 ×3 次尝试 + 两次退避~9s）× <b>N 个 ReAct 工具循环</b>…这里有个真实风险：SDK 的 <code>applyTimeoutAndRetry</code> 是<b>每次模型调用</b>而不是每轮——工具循环里每次模型调用各自有 45s×3 预算，理论上多工具轮可远超 SSE 10 分钟。处理：<b>超时值按「单次模型调用」语义定 45s（不动），轮次上限由 SSE 超时兜底掐断</b>（既有行为，SSE 超时时轮次仍会在后台收口）。这符合 3.2 判据（单次调用的超时与重试策略），SSE 超时是轮次级兜底，两层各管各的，不在本任务改。</div>
+
+  <h3>4.2 重试可观测：SDK retry 回调 → Micrometer 指标</h3>
+  <p>SDK 的 <code>Retry.backoff(...).doBeforeRetry(...)</code> 只打 DEBUG 日志（<span class="file">ModelUtils.java:122-130</span>），生产 INFO 级别不可见。方案：<b>不侵入 SDK</b>，在工程侧 HookAgent 装配处对模型实例做包装——利用 SDK 已有事件体系：<code>FailoverListener</code>（降级事件，<span class="file">HarnessAgent.java:1709</span> builder 提供挂点）记录降级指标；重试事件用 <code>Retry.backoff</code> 的 <code>doBeforeRetry</code> 不可外部注入，改用<b>两条可观测路径</b>：</p>
+  <ul>
+    <li><b>日志</b>：SDK doBeforeRetry 打的 warn 级日志（当前工程日志级别 INFO 时 retry 的 warn 可被看到——<code>LOG.warn("Retrying model request...")</code>，实为可观测的）；</li>
+    <li><b>指标</b>：新增 <code>aics.model.call.failed.total{model,reason}</code> Counter（在 HarnessAgentRuntime 的 <code>onModelCallEnd</code>/error 路径埋点失败计数），重试次数可通过「失败次数 - 降级次数」推断，或直接给 retry 单独埋：在 buildModel 后包一层 <code>Model</code> 装饰器，在 <code>stream()</code> 返回的 Flux 上挂 <code>doOnError</code> + <code>retryWhen(Retry.min(...))</code>?<b>不</b>——过度设计。简化为：<b>装饰器只做 <code>retryWhen</code> 之外的失败计数</b>，重试细节靠 SDK warn 日志（验收取证用）。同时 ModelGateway 既有 <code>aics.model.retry.total</code> 覆盖链路②。</li>
+  </ul>
+  <p><b>最终取舍（推荐）</b>：指标只加两个——<code>aics.model.call.failed_total{model,stage}</code>（主链路/-降级失败计数，装饰器埋点）与既有 <code>aics.model.retry.total</code>（旁路）。重试过程证据靠 SDK warn 日志（默认级别即可见）。不为重试单独建 Flux 装饰层。</p>
+
+  <h3>4.3 死代码清理：ModelGateway.streamPrimary</h3>
+  <p><span class="file">ModelGateway.java:122</span> 的 <code>streamPrimary</code>（旧自建主链路）全工程零调用方（grep 证实），且其重试/超时实现会与 SDK 接线后的真实行为混淆视听。方案：<b>删除该方法</b>（连同仅它使用的私有方法如 <code>onPrimaryExhausted</code>/<code>parseStream</code> 等需同步清理由编译器判定），保留 <code>callSmall</code>（4 个真实调用方）。这消除「两套主链路」的认知陷阱，注释里 3.1 完成备注的"待清理死代码"同步勾掉。</p>
+
+  <h3>4.4 短旁路预算与降级接管的配置语义</h3>
+  <table>
+    <tr><th>链路</th><th>timeout-ms</th><th>max-retries</th><th>说明</th></tr>
+    <tr><td>① 主链路（primary）</td><td>45000</td><td>2</td><td>接线进 SDK（§4.1）</td></tr>
+    <tr><td>② 同步短旁路（自建 callSmall）</td><td>1500</td><td>1</td><td>已实现，不动</td></tr>
+    <tr><td>③ 降级接管（SDK fallbackModel=小模型）</td><td><b>8000</b></td><td><b>0</b></td><td><b>本方案调整</b>：fallback 替答是端到端给用户的一轮回答，1.5s 不够生成，但作为第二段接管者不该再重试拖长用户等待（主链路已经失败一次，用户已等待），8s 单次、0 重试、失败即 FALLBACK 话术。挂小模型的既有配置项，给 yml 加独立注释块。</td></tr>
+  </table>
+  <div class="note">链路③的「0 重试」理由：降级触发时用户已等待 主链路超时×重试 全程（最坏 45s×3+退避≈144s），再叠小模型重试只会雪上加霜；小模型 flash 级延迟低，8s 一次足够。失败立即 FALLBACK 收口，用户得到确定答复而不是无限转圈。<b>这就是 3.3「短旁路预算」在降级链路上的正确落法</b>。</div>
+
+  <h3>4.5 验证方案（3.5 取证设计）</h3>
+  <p>5xx/4xx 专项验证不能靠把真实模型端点改坏——用<b>本地 Mock 端点</b>复现（与主工程互不影响）：</p>
+  <table>
+    <tr><th style="width:24%">验证项</th><th style="width:26%">方法</th><th>取证内容</th></tr>
+    <tr><td>② 5xx 重试</td><td>起本地 mock HTTP（返回 500 两次→200），指 primary.base-url 到 mock，启动 7071 实例真实提交轮次</td><td>SDK warn 日志「Retrying model request (attempt 1/2)」×2、轮次最终 SUCCEEDED、mock 收到 3 次 HTTP 请求、失败指标 +0（最终成功不记 failed）</td></tr>
+    <tr><td>③ 4xx 不重试</td><td>mock 返回 400（携带 reasoning 错误体同真实 400），同样真实提交</td><td>mock 仅收到 <b>1 次</b>请求、SDK 日志无 retry、轮次落 FAILED 或降级（fallback 开启时走小模型——为干净验证 4xx 语义，此用例临时关 degrade-to-small）</td></tr>
+    <tr><td>④ 全耗尽兜底</td><td>mock 400 + degrade 开启 且小模型 base-url 也指 mock 400</td><td>主模型 1 次失败→降级小模型 1 次失败→FALLBACK 话术上屏、落 FAILED、error_reason 可检索</td></tr>
+    <tr><td>⑤ 旁路超时保守降级</td><td>已有事实记录（历史守卫复核失败→拦截，fail-closed）+ 一条单测固化：mock 守卫端点 hang → InputGuardService 返回 BLOCK（保守拦截）</td><td>单测 + 历史日志双重证据</td></tr>
+    <tr><td>① 真实流式 / 3.3 双模型</td><td>既有证据归档（turn 38+ / 284）</td><td>不需要重跑</td></tr>
+    <tr><td colspan="3">每项验证后恢复配置并清理 mock 与测试数据（同 3.4 演练的清理纪律）。</td></tr>
+  </table>
+
+  <h2 id="s5">5 · 多实例语义</h2>
+  <ul>
+    <li>超时/重试/降级全部是<b>单请求内、单 Pod 内</b>的行为（模型 HTTP 调用不跨 Pod），无共享状态，天然多实例安全，无需 Redis/锁。</li>
+    <li>SDK 退避带 0.5 jitter，多 Pod 同时遭遇网关 5xx 时重试时间错开，不会形成同步重试风暴。</li>
+    <li>指标是 Pod 本地 Counter，Prometheus 抓取天然聚合；降级/失败指标无全局一致性要求。</li>
+    <li><b>唯一跨实例注意点</b>：验证/mock 端点只影响启动参数指向它的本地实例，不影响其他实例——两实例 E2E（3.4/2.10 已验证过的双实例拓扑）下其余轮次不受干扰。</li>
+  </ul>
+
+  <h2 id="s6">6 · 不做什么（边界）</h2>
+  <ul>
+    <li><b>不做断路器（circuit breaker）</b>：单 Pod 低频调用场景下断路器复杂度收益不成比例；R1 无此要求。</li>
+    <li><b>不给退避参数（initialBackoff/maxBackoff）开配置项</b>：固定 1s/8s，写死+注释。理由：调参场景不存在（两个端点、低频），配置项越多越难审计。</li>
+    <li><b>不做模型级健康探测/主动剔除</b>：被动降级足够（每次调用自带重试+降级即弹性行为）。</li>
+    <li><b>不动 SSE 轮次级超时（600s）</b>：它是连接层兜底（2.8 范畴），与 3.2 的单次调用超时分属两层，本任务不碰。</li>
+    <li><b>不动 GuardReviewService 的"重试 0 次"语义</b>：守卫是安全判定，重试放大延迟不改变结论（既有注释 rationale 正确保留）。</li>
+    <li><b>429 保留在可重试集</b>：不把 429 加进"不重试"——限流重试是行业惯例，SDK 与自建网关当前语义一致。</li>
+  </ul>
+
+  <h2 id="s7">7 · 易混淆机制对比</h2>
+  <table>
+    <tr><th style="width:20%">维度</th><th>SDK 主链路重试（本任务接线）</th><th>fallbackModel 降级</th><th>自建 callSmall 重试</th><th>FALLBACK 兜底话术</th></tr>
+    <tr><td><b>目的</b></td><td>单模型内自愈瞬时故障</td><td>主模型耗尽后换模型替答</td><td>旁路小调用自愈</td><td>全部失败给用户确定答复</td></tr>
+    <tr><td><b>触发</b></td><td>5xx/429/超时/IO 错误</td><td>重试耗尽后的<b>首个 error 信号</b></td><td>5xx/429/网络异常</td><td>降级链路也失败</td></tr>
+    <tr><td><b>顺序</b></td><td colspan="4">先1后2：SDK 先在主模型内重试（maxAttempts-1 次）→ 耗尽冒泡 error → switchOnFirst 切 fallback → fallback 自身 1 次（0重试）→ 仍失败 → FALLBACK</td></tr>
+    <tr><td><b>预算</b></td><td>45s×3+退避</td><td>8s×1（本方案）</td><td>1.5s×2</td><td>0（常量话术）</td></tr>
+    <tr><td><b>指标</b></td><td>SDK warn 日志 + failed_total</td><td>FailoverListener→ 日志</td><td><code>aics.model.retry.total</code></td><td>收口时 FAILED 终态可查</td></tr>
+  </table>
+
+  <h2 id="s8">8 · 变更清单（预期）</h2>
+  <table>
+    <tr><th style="width:30%">文件</th><th style="width:14%">动作</th><th>内容</th></tr>
+    <tr><td><span class="file">agent/HarnessAgentRuntime.java</span></td><td>修改</td><td>buildModel 构造 ExecutionConfig 注入 GenerateOptions；修正误导注释；拼 failover 日志；失败计数埋点</td></tr>
+    <tr><td><span class="file">metrics/TokenMetrics.java</span>（或同构新类）</td><td>修改</td><td><code>aics.model.call.failed_total{model,stage}</code> Counter</td></tr>
+    <tr><td><span class="file">service/ModelGateway.java</span></td><td>修改</td><td>删除 streamPrimary 及其专属私有方法（死代码清理），保留 callSmall</td></tr>
+    <tr><td><span class="file">application.yml</span></td><td>修改</td><td>small 段注释明确"降级接管 8s/0重试"语义；primary 段注释更新为"已接线 SDK"</td></tr>
+    <tr><td><span class="file">StartupConfigValidator.java</span></td><td>不动</td><td>timeout-ms/max-retries 校验已存在（253-254 行）</td></tr>
+    <tr><td>单测：<span class="file">ModelGatewayDeadCode…/RetryConfigTest</span></td><td>新增</td><td>buildModel 产出的 GenerateOptions 含预期 ExecutionConfig（反射断言 timeout/maxAttempts/retryOn）</td></tr>
+    <tr><td>单测：守卫超时保守降级</td><td>新增</td><td>mock hang → BLOCK（3.5⑤固化）</td></tr>
+    <tr><td>tasks.md 3.2/3.3/3.5</td><td>勾选</td><td>验证证据备注</td></tr>
+  </table>
+
+  <h2 id="s9">9 · 决策项（拍板）</h2>
+  <div class="note"><b>6 项决策已于 2026-12-09 全部按推荐确认并实施完毕。</b>最终落地：D1 主链路 45s/maxAttempts=3；D2 429 保留可重试（SDK 原生 RETRYABLE_ERRORS）；D3 降级预算挂独立配置 <code>model.fallback-timeout-ms=8000</code> / <code>model.fallback-max-retries=0</code>（非注释口径，独立可校验）；D4 退避写死 1s/8s；D5 死代码已删；D6 mock 验证已执行（证据见 tasks.md 3.5 备注）。</div>
+  <table>
+    <tr><th style="width:4%">#</th><th style="width:30%">问题</th><th style="width:33%">推荐</th><th>理由/影响</th></tr>
+    <tr><td>D1</td><td>主链路超时/重试直接用既有 yml 值（45s / 2 次重试）？</td><td><b>是</b>：45s、maxAttempts=3（=maxRetries+1，语义对齐 yml「2 次重试」）</td><td>既有配置即真实跑过的值；历史平均 7s/最大 21s，45s 留足工具循环余量。改值只动 yml 无需发版外的改动。</td></tr>
+    <tr><td>D2</td><td>429 是否保留可重试？</td><td><b>保留</b>（SDK/自建现状一致）</td><td>限流重试是行业惯例；判据只要求"4xx 参数错误不重试"，429 属限流非参数错误。</td></tr>
+    <tr><td>D3</td><td>降级接管（fallback 小模型）预算 8s/0 重试？</td><td><b>是</b>（新语义，挂 small 配置注释）</td><td>用户此时已等完主链路全程；flash 模型 8s 单次足够，失败立即 FALLBACK，转圈时间可控。这是 3.3「短旁路预算」在降级链的落法。</td></tr>
+    <tr><td>D4</td><td>退避参数写死 1s/8s 不开配置？</td><td><b>写死</b></td><td>低频场景无调参需求；少一个配置项少一分误配风险，注释写清即可。</td></tr>
+    <tr><td>D5</td><td>删除 ModelGateway.streamPrimary 死代码？</td><td><b>删除</b></td><td>零调用方（grep 证实）；留着会误导后来者以为有两套主链路。callSmall 保留。</td></tr>
+    <tr><td>D6</td><td>5xx/4xx 验证用本地 mock 端点（不改真实模型配置文件，启动参数临时覆盖）？</td><td><b>是</b></td><td>不能把真实模型 key/端点指向 mock 落进版本库；启动参数覆盖+验证后清理，与 3.4 演练同纪律。</td></tr>
+  </table>
+
+  <hr>
+  <p style="color:#666; font-size:13px;">状态：已实施（2026-12-09）。6 项决策按推荐确认 → 按 §8 清单实现 → §4.5 取证（单测 210/210 绿 + mock E2E 三项：5xx 重试 / 4xx 不重试 / 全耗尽兜底）→ 勾选 3.2/3.3/3.5 → 双门禁 → 提交。测试数据（turn 287~291、Redis keys、7071 实例、mock 端点）已全部清理。</p>
+</div>
+</body>
+</html>

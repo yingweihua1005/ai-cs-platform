@@ -28,27 +28,28 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 模型网关：对两个真实模型提供统一的 OpenAI 兼容调用入口（tasks 3.1~3.5）。
+ * 模型网关（小模型旁路专用）：守卫语义复核 / 意图路由 / 会话蒸馏等同步短旁路的调用入口。
+ *
+ * <p><b>职责边界（tasks 3.1 完成后收窄）</b>：对话主链路已由 AgentScope HarnessAgent 承担
+ * （{@code HarnessAgentRuntime}，见 3.1 完成备注），旧的自建主链路 {@code streamPrimary}
+ * 已删除——本类现在只服务<b>非流式短旁路</b>：单次 1.5s 超时、有限重试、失败如实抛错，
+ * 由调用方按「只收紧不放松 / 跳过摘要」的保守策略处理（守卫 fail-closed 拦截）。
  *
  * <p><b>核心红线（CONSTITUTION §2 / model-gateway spec）</b>：
  * 本类只发真实 HTTP 请求，绝不返回固定话术、空结果或本地模拟来冒充模型答复。
- * 唯一允许返回非模型文本的场景是「所有真实路径都失败」后的兜底话术，
- * 且该话术来自配置，并把轮次落为失败终态——不是把降级当成成功。
  *
- * <p><b>实现选择</b>：用 JDK21 原生 {@link HttpClient} 而非 WebClient。原因：
- * <ol>
- *   <li>按端点配置代理（主模型走本地代理、小模型直连）用 {@code ProxySelector} 最直观；</li>
- *   <li>SSE 流式逐行用 {@code BodyHandlers.ofLines()} 是标准流式 API，背压与超时语义清晰；</li>
- *   <li>不引入 reactor 调试复杂度，重试/降级的状态机完全在本类可控。</li>
- * </ol>
+ * <p><b>重试判定（tasks 3.2）</b>：仅 5xx、429 与网络异常可重试；
+ * 其余 4xx（参数、鉴权错误）立即失败不重试——重试一个参数错误只会放大错误。
+ * 该语义与 SDK 主链路的 {@code ExecutionConfig.RETRYABLE_ERRORS} 谓词保持一致。
  *
- * <p><b>重试判定（tasks 3.2）</b>：仅 5xx 与网络异常（连接失败/超时/IO）可重试；
- * 4xx（参数、鉴权、限流）立即失败不重试——重试一个参数错误只会放大错误。
+ * <p><b>降级（tasks 3.2）</b>：主链路的降级走 SDK {@code fallbackModel}
+ * （小模型替答，预算见 {@code ai.cs.model.fallback-*}），<b>不经本类</b>；
+ * 主链路全耗尽的兜底话术由 {@code HarnessAgentRuntime} 收口。本类不参与降级链路。
  *
- * <p><b>降级（tasks 3.2）</b>：主模型耗尽后若 {@code degrade-to-small=true}，
- * 用小模型非流式补一次；仍失败才返回配置的兜底话术，由调用方落失败终态。
+ * <p><b>实现选择</b>：JDK21 原生 {@link HttpClient}，无 reactor 复杂度，旁路是简单
+ * 请求-响应模型，重试状态机完全在本类可控。
  *
- * <p><b>多实例</b>：本类无状态（HttpClient 线程安全，客户端在构造期建好复用），
+ * <p><b>多实例</b>：本类无状态（HttpClient 线程安全，构造期建好复用），
  * 指标走 Micrometer 全局注册，不依赖任何进程内共享计数（CONSTITUTION §5）。
  *
  * @author ai-cs-platform
@@ -62,32 +63,23 @@ public class ModelGateway {
     private final ObjectMapper objectMapper;
     private final MeterRegistry meterRegistry;
 
-    /** 主模型 HTTP 客户端：按配置决定是否走代理。 */
-    private HttpClient primaryClient;
-
     /** 小模型 HTTP 客户端：旁路调用，通常直连。 */
     private HttpClient smallClient;
 
     /** 可重试失败计数（5xx + 网络错误），用于可观测基线。 */
     private Counter retryCounter;
 
-    /** 全部耗尽计数（触发兜底话术）。 */
-    private Counter exhaustionCounter;
-
     /**
-     * 构造期建好两个客户端并登记指标。
+     * 构造期建好客户端并登记指标。
      *
      * <p>客户端一旦建好即线程安全、可跨请求复用；不要每次调用都 {@code newHttpClient}，
      * 否则连接无法复用、FD 会在高并发下耗尽。
      */
     @PostConstruct
     public void init() {
-        this.primaryClient = buildClient(properties.getModel().getPrimary());
         this.smallClient = buildClient(properties.getModel().getSmall());
         this.retryCounter = Counter.builder("aics.model.retry.total")
                 .description("模型可重试失败触发的重试次数").register(meterRegistry);
-        this.exhaustionCounter = Counter.builder("aics.model.exhausted.total")
-                .description("模型全部路径耗尽、触发兜底话术的次数").register(meterRegistry);
     }
 
     /**
@@ -110,25 +102,6 @@ public class ModelGateway {
     }
 
     /**
-     * 流式调用主模型：逐片把文本增量推给 deltaSink，返回收敛后的完整结果（tasks 3.1）。
-     *
-     * <p>这是对话主链路的入口。网络重试在「收到首个 SSE 行之前」生效；一旦开始产出增量，
-     * 就不重试（否则用户会看到两段重复文本），改为把已产出文本作为部分结果返回并落终态。
-     *
-     * @param messages 对话消息（system + 历史 + 当前输入）
-     * @param deltaSink 流式增量回调，由轮次层负责推 SSE / 渠道；不得为 null
-     * @return 完整答复与计量；主模型全失败时降级小模型，再失败返回兜底话术并标记失败
-     */
-    public ModelCallResult streamPrimary(List<ModelMessage> messages, Consumer<String> deltaSink) {
-        Endpoint primary = properties.getModel().getPrimary();
-        try {
-            return callWithRetry(primaryClient, primary, messages, deltaSink, true);
-        } catch (ModelCallException e) {
-            return onPrimaryExhausted(messages, deltaSink, e);
-        }
-    }
-
-    /**
      * 非流式调用小模型：旁路（守卫语义复核 / 摘要 / 记忆蒸馏）用，返回完整文本（tasks 3.1/3.3）。
      *
      * <p>旁路失败由调用方按「只收紧不放松 / 跳过摘要」的保守策略处理，
@@ -142,36 +115,6 @@ public class ModelGateway {
         Endpoint small = properties.getModel().getSmall();
         // 旁路用短超时、有限重试；无 delta 回调（非流式）
         return callWithRetry(smallClient, small, messages, delta -> { }, false);
-    }
-
-    /**
-     * 主路径全部耗尽后的收口：先降级小模型（若开启），仍失败则返回配置兜底话术。
-     *
-     * <p>注意：兜底话术本身不是模型产出，调用方必须据 {@code finishReason=FALLBACK}
-     * 把轮次落为失败终态，不能记成成功——这正是 spec「全部耗尽仍落明确失败终态」的要求。
-     */
-    private ModelCallResult onPrimaryExhausted(List<ModelMessage> messages,
-                                               Consumer<String> deltaSink,
-                                               ModelCallException cause) {
-        log.warn("主模型调用耗尽：model={} reason={}",
-                properties.getModel().getPrimary().getModelId(), cause.getMessage());
-        if (Boolean.TRUE.equals(properties.getModel().getDegradeToSmall())) {
-            try {
-                ModelCallResult degraded = callSmall(messages);
-                // 降级结果也推送给用户（此时是完整文本_one shot），保证渠道/前端有内容可显示
-                if (degraded.getText() != null && !degraded.getText().isEmpty()) {
-                    deltaSink.accept(degraded.getText());
-                }
-                log.info("降级小模型成功：model={}", properties.getModel().getSmall().getModelId());
-                return degraded;
-            } catch (ModelCallException de) {
-                log.warn("降级小模型也失败：{}", de.getMessage());
-            }
-        }
-        exhaustionCounter.increment();
-        String fallback = properties.getModel().getFallbackText();
-        deltaSink.accept(fallback);
-        return new ModelCallResult(fallback, null, "FALLBACK");
     }
 
     /**

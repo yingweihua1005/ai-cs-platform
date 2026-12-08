@@ -132,9 +132,12 @@ ai:
         api-key: ${AICS_PRIMARY_API_KEY}
         proxy-host: ${AICS_PRIMARY_PROXY_HOST:127.0.0.1}
         proxy-port: ${AICS_PRIMARY_PROXY_PORT:7890}
-        # 主链路预算给足（长回答 + 工具循环），但必须有界
+        # 主链路预算给足（长回答 + 工具循环），但必须有界。
+        # 已接线 SDK ExecutionConfig（tasks 3.2）：单次调用超时 + 重试真正生效，
+        # 不再落 SDK 默认的 5 分钟/3 次。历史数据 avg 7s / max 21s。
         timeout-ms: 45000
-        # 仅对 5xx 与网络错误重试；4xx 不重试
+        # 仅对 5xx/429/网络错误重试（SDK 原生 RETRYABLE_ERRORS 谓词）；4xx 不重试。
+        # 语义为"重试 2 次"=共 3 次尝试；退避 1s 起 8s 封顶（SDK 内置 50% jitter）。
         max-retries: 2
         # 输出预算：主模型是 reasoning 型，预算太小 content 会为空，给足但不能无界
         max-completion-tokens: 2048
@@ -144,6 +147,8 @@ ai:
         reasoning-effort: none
       # 小模型：守卫语义复核 / 会话摘要 / 记忆蒸馏等同步旁路。
       # 旁路预算必须显著短于主链路，否则守卫会把整轮拖慢。
+      # 注意：本段 timeout-ms/max-retries 只管同步短旁路（自建 ModelGateway.callSmall）；
+      # 小模型作为 fallbackModel 降级替答的预算在下方 fallback-* 两项。
       small:
         base-url: ${AICS_SMALL_BASE_URL:https://your-ai-gateway.example.com/v1}
         model-id: ${AICS_SMALL_MODEL_ID:agnes-2.5-flash}
@@ -155,6 +160,11 @@ ai:
 
       # 主模型全部耗尽时的兜底话术与降级开关（tasks 3.2）
       degrade-to-small: true
+      # 降级接管预算（tasks 3.2/3.3 拍板 D3）：小模型作为 fallbackModel 替答用户时的
+      # 单次调用预算——替答是端到端的一轮回答，1.5s 不够生成；但用户此时已等完主链路
+      # 全程，不再叠重试，8s 单次/0 重试，失败立即走兜底话术收口。
+      fallback-timeout-ms: 8000
+      fallback-max-retries: 0
       fallback-text: "抱歉，智能服务暂时不可用，请稍后再试。"
 
     # token 计量与用户日限额（tasks 3.4，用户 2026-12-09 拍板）。

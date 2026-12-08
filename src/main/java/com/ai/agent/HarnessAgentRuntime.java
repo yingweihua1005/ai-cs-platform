@@ -31,6 +31,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
+import io.agentscope.core.model.ExecutionConfig;
 import io.agentscope.core.model.transport.ProxyConfig;
 import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.Toolkit;
@@ -320,13 +321,32 @@ public class HarnessAgentRuntime {
     }
 
     /**
-     * 按端点配置构建 OpenAI 兼容模型。
+     * 按端点配置构建 OpenAI 兼容模型（tasks 3.2/3.3 接线：把端点超时/重试注入 SDK ExecutionConfig）。
      *
-     * @param ep       端点配置
-     * @param shortBudget 是否用短超时预算（小模型旁路）
+     * <p><b>为什么要显式注入</b>：SDK 在未配置 executionConfig 时自动落
+     * {@code ExecutionConfig.MODEL_DEFAULTS}（单次 5 分钟 / 3 次尝试 / 2s-30s 退避）——
+     * 对客服主链路等于"一通乱等"。此处把 yml 的 {@code timeout-ms / max-retries} 真正接进
+     * SDK 的超时与重试管线，语义对齐 tasks 3.2 判据：
+     * <ul>
+     *   <li>{@code retryOn} 用 SDK 原生 {@code RETRYABLE_ERRORS} 谓词——429/5xx/超时/网络错误
+     *       可重试，其余 4xx（参数错误等）立即失败不重试；</li>
+     *   <li>退避写死 1s 起 / 8s 封顶（拍板 D4）：两模型低频调用无调参需求，少一个配置项
+     *       少一分误配风险；SDK 内置 0.5 jitter，多 Pod 重试时间自然错开；</li>
+     *   <li>{@code maxAttempts = maxRetries + 1}：yml 的"重试 2 次"即 SDK 的"尝试 3 次"，
+     *       首次调用不计入重试，语义与旧自建网关一致。</li>
+     * </ul>
+     *
+     * @param ep          端点配置
+     * @param shortBudget true=降级接管用（小模型作为 fallbackModel 替答），用 Model.fallbackTimeoutMs/
+     *                    fallbackMaxRetries 的短预算+0 重试（拍板 D3）；false=主链路，用端点自身预算
      * @return AgentScope 的模型实例
      */
     private OpenAIChatModel buildModel(AiCsProperties.Endpoint ep, boolean shortBudget) {
+        // 降级接管预算与主链路预算分开取：fallback 替答时用户已等完主链路全程，只给单次短预算
+        int timeoutMs = shortBudget
+                ? properties.getModel().getFallbackTimeoutMs() : ep.getTimeoutMs();
+        int maxRetries = shortBudget
+                ? properties.getModel().getFallbackMaxRetries() : ep.getMaxRetries();
         OpenAIChatModel.Builder builder = OpenAIChatModel.builder()
                 .modelName(ep.getModelId())
                 .apiKey(ep.getApiKey())
@@ -342,12 +362,19 @@ public class HarnessAgentRuntime {
                         // 留空不发，小模型等非 reasoning 端点不受影响。
                         .reasoningEffort(ep.getReasoningEffort() == null || ep.getReasoningEffort().isBlank()
                                 ? null : ep.getReasoningEffort())
+                        // 超时/重试预算（tasks 3.2）：单次调用超时 + 有限重试，全部走 SDK 原生管线
+                        .executionConfig(ExecutionConfig.builder()
+                                .timeout(Duration.ofMillis(timeoutMs))
+                                .maxAttempts(maxRetries + 1)
+                                .initialBackoff(Duration.ofSeconds(1))
+                                .maxBackoff(Duration.ofSeconds(8))
+                                // SDK 原生谓词：429/5xx/超时/IO 可重试，其余 4xx 不重试
+                                .retryOn(ExecutionConfig.RETRYABLE_ERRORS)
+                                .build())
                         .build());
         if (ep.getProxyHost() != null && !ep.getProxyHost().isBlank()) {
             builder.proxy(ProxyConfig.http(ep.getProxyHost(), ep.getProxyPort()));
         }
-        // timeoutMs 由 SDK 的 HTTP transport 使用；此处不强行注入，避免与 SDK 默认冲突。
-        // shortBudget 仅作为语义标记，后续按端点细化 timeout 时在此扩展。
         return builder.build();
     }
 
@@ -563,6 +590,8 @@ public class HarnessAgentRuntime {
             }
             if (full.length() == 0) {
                 // 思考型模型可能 content 为空：按配置兜底，落 FALLBACK（不伪造成功）
+                // 失败计数（tasks 3.2）：模型链全程无产出（重试+降级全耗尽或空回复），记一次最终失败
+                tokenMetrics.recordModelFailure(properties.getModel().getPrimary().getModelId(), "primary");
                 String fallback = properties.getModel().getFallbackText();
                 deltaSink.accept(fallback);
                 return new ModelCallResult(fallback, null, "FALLBACK");
@@ -605,6 +634,8 @@ public class HarnessAgentRuntime {
                 }
             }
             String fallback = properties.getModel().getFallbackText();
+            // 失败计数（tasks 3.2）：异常收口 = 重试/降级耗尽后的最终失败，记 primary 一次
+            tokenMetrics.recordModelFailure(properties.getModel().getPrimary().getModelId(), "primary");
             deltaSink.accept(fallback);
             return new ModelCallResult(fallback, null, "FALLBACK");
         } finally {

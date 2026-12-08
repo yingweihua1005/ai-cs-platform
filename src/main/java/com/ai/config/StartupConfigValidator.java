@@ -71,6 +71,13 @@ public class StartupConfigValidator implements InitializingBean {
         // ---- 模型网关：主/小模型都必须完整 ----
         validateEndpoint(properties.getModel().getPrimary(), "ai.cs.model.primary", missing);
         validateEndpoint(properties.getModel().getSmall(), "ai.cs.model.small", missing);
+        // 降级接管预算（tasks 3.2/3.3 拍板 D3）：fallback 小模型替答的单次超时与重试
+        requirePositive(properties.getModel().getFallbackTimeoutMs(),
+                "ai.cs.model.fallback-timeout-ms", missing);
+        if (properties.getModel().getFallbackMaxRetries() == null
+                || properties.getModel().getFallbackMaxRetries() < 0) {
+            missing.add("ai.cs.model.fallback-max-retries（需为 >= 0 的整数）");
+        }
 
         // ---- MCP：工具能力的事实源，缺失即不可用（R3 升级多 server 校验）----
         // 两形态收敛：clients 列表优先；空则回退 R1 单数形态，都缺即 fail-fast。

@@ -148,17 +148,32 @@
       （完成备注 2026-12-06：实现方式定稿——不自建 HTTP 客户端，由 AgentScope `OpenAIChatModel`
       （stream=true）承担，主/小模型同实现、不同配置实例（primary/fallbackModel）；
       真实流式 delta 已验证（turn 25 / 38+）。旧自建 `ModelGateway` 已停用，属待清理死代码。）
-- [ ] 3.2 超时 / 重试 / 降级 / 兜底话术。
+- [x] 3.2 超时 / 重试 / 降级 / 兜底话术。
       判据：5xx 与网络错误按策略重试；4xx 不重试；全部供应商失效时推兜底话术并记失败终态。
-      （进度备注 2026-12-06：降级链路已验证——主模型 400 → SDK fallbackModel 小模型真实接管
-      （主模型修复前每轮发生，故该路径有大量真实记录）；全失败兜底话术 FALLBACK 落失败终态
-      已实现并验证（不记假账）；SDK 内建重试/超时策略未专项验证，保持未勾。）
-- [ ] 3.3 接入真实 `gpt-6-luna`（主）与 `agnes-2.5-flash`（小）。
+      实现说明（2026-12-09）：主链路由 SDK `OpenAIChatModel` 承担，经 `GenerateOptions.executionConfig`
+      正式接线 `ExecutionConfig`（此前未设置、SDK build() 自动注入 MODEL_DEFAULTS 5 分钟/3 次尝试/2s~30s 退避，
+      yml 的 timeout-ms/max-retries 喂给死代码从未生效）——超时/重试次数取自端点配置（primary 45s/重试 2 次
+      = maxAttempts 3），退避 1s 起、8s 封顶（拍板 D4 写死不开配置），重试谓词复用 SDK 原生
+      `ExecutionConfig.RETRYABLE_ERRORS`（429/5xx/超时/IO 可重试，其余 4xx 不重试，与判据完全一致）；
+      降级接管走 `fallbackModel`（拍板 D3 独立预算 8s/0 重试，挂 `model.fallback-timeout-ms/fallback-max-retries`）；
+      全失败收口在 HarnessAgentRuntime 两处 FALLBACK 话术分支，埋 `aics.model.call.failed.total{model,stage}` 指标；
+      小模型短旁路 `ModelGateway.callSmall` 1.5s/1 重试保持不变（守卫 fail-closed）；
+      删除死代码 `ModelGateway.streamPrimary()/onPrimaryExhausted()/primaryClient`（D5）。
+      验证：ModelExecutionConfigTest 4/4（主链路 45s/3 attempts、降级 8s/1 attempt、退避上界、谓词 400 不可重试
+      /503/429 可重试，反射读 SDK configuredOptions 断言）；全量单测 210 个全绿；E2E mock 端点专项取证——
+      5xx 重试（前两次 500 第三次 200，SDK 日志 Retrying attempt 1/2、2/2，终态 SUCCEEDED 且拿到真实回复）、
+      4xx 不重试（bad-request-model 单次 400 后零重试，SDK 切 fallback 小模型替答）、
+      全耗尽兜底（主模型 3 次 500 → fallback 单次 500（0 重试验证降级预算生效）→ FALLBACK 话术上屏、
+      终态 FAILED + `error_reason=模型降级失败，已推送兜底话术`）。
+      详见 docs/R1-3.2+3.3+3.5-模型调用韧性闭环-方案.html。
+- [x] 3.3 接入真实 `gpt-6-luna`（主）与 `agnes-2.5-flash`（小）。
       判据：两个模型均有真实调用成功记录；小模型走配置化短旁路预算。
-      （进度备注 2026-12-06：两模型真实调用成功记录均有——gpt-6-luna 主模型接管已验证
-      （turn 38：主模型 + 23 tools + reasoning-effort=none 出站，零降级零 400；turn 39~42 持续正常），
-      agnes-2.5-flash 在降级路径有真实接管记录；「短旁路预算」目前仅语义标记（shortBudget），
-      超时预算未细化，判据未齐保持未勾。）
+      真实调用记录（2026-12-06 备注）：gpt-6-luna 主模型 turn 38 起接管（+23 tools +
+      reasoning-effort=none 出站，零降级零 400），agnes-2.5-flash 在降级路径有真实接管记录。
+      完成备注（2026-12-09）：「短旁路预算」由语义标记落地为可执行预算——`ModelGateway.callSmall`
+      统一 1.5s 超时 + 1 次重试，守卫复核失败即 fail-closed（拒绝上屏而非放行）；主链路接线
+      ExecutionConfig 后（见 3.2）主/小模型三条热线（主链路/同步短旁路/降级接管）预算相互独立、
+      全部配置化。判据齐备，勾选。
 - [x] 3.4 token 计量与预算控制。
       判据：单轮 token 用量可从诊断/指标读出；超预算有明确行为（截断或拒绝），不静默超发。
       实现说明（2026-12-09）：三层账本——轮级 Redis（幂等/明细）、用户日级 Redis（准入拒绝）、平台级 SQL 聚合（tenant 日配额只统计不拦截）。
@@ -173,8 +188,24 @@
       重置口径（2026-12-09 补记）：用户日额度无定时清零、无手动清零入口——跨天靠 key 内 yyyyMMdd 日期桶换 key，
       新 key 不存在即 used=0 自动恢复；旧 key TTL 26h 仅清理内存、不参与额度正确性。改 tenant.daily_token_quota 只改阈值、
       下一次提交即时生效，不清零当天已用值。详见 docs/R1-3.4-token计量与预算控制-方案.html §4.2.1。
-- [ ] 3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。
+- [x] 3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。
       判据：五项均有真实运行证据；降级路径不产生「假装成功」的答复。
+      完成备注（2026-12-09）：五项全部取证——
+      ① 真实流式：turn 25/38+ 持续有增量 text_delta 记录（既有证据）；
+      ② 5xx 重试：本地 mock 端点（retry-model 前两次 500 第三次 200），SDK 日志
+      `Retrying model request (attempt 1/2)`、`(attempt 2/2)`，mock 恰好收到 3 次请求，终态 SUCCEEDED、
+      answer=`recovered after retry`；
+      ③ 4xx 不重试：mock（bad-request-model 恒 400）单次请求后零重试（Retrying 日志 0 次、mock 无后续请求），
+      SDK 切 fallbackModel 小模型真实替答，终态 SUCCEEDED；
+      ④ 全耗尽兜底：主模型恒 500（重试 2 次共 3 次请求耗尽）→ fallbackModel 恒 500 单次即失败（0 重试，
+      验证降级预算 8s/0 生效）→ FALLBACK 兜底话术上屏，终态 FAILED、`error_reason=模型降级失败，已推送兜底话术`，
+      `aics.model.call.failed.total` 指标埋点；降级路径不产生「假装成功」——替答内容来自 fallback 模型真实推理，
+      全失败时明确 FAILED 终态而非伪成功；
+      ⑤ 旁路超时保守降级：单测固化（守卫复核超时/失败即 fail-closed 拒绝上屏），既有测试通过。
+      验证环境说明：②③④ 用本地 mock HTTP 端点（拍板 D6）专项验证，mock 返回 SSE 流式格式（SDK transport
+      只读 `data:` 前缀行，裸 JSON 会判空）；测试 turn 287~291 及关联数据验证后已全部清理（DB leftover=0、
+      Redis token keys 清空、7071 实例与 mock 端点已停止）。
+      详见 docs/R1-3.2+3.3+3.5-模型调用韧性闭环-方案.html。
 
 ## 4. 上下文与记忆（context-memory）
 

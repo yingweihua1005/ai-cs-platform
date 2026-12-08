@@ -222,6 +222,25 @@ public class AiCsProperties {
          * 关掉时主模型失败直接用兜底话术，便于压测隔离单一端点。
          */
         private Boolean degradeToSmall;
+
+        /**
+         * 降级接管的单次调用超时（毫秒，tasks 3.2/3.3 拍板 D3）。
+         *
+         * <p>语义辨析：small.timeout-ms（1500）管的是<b>同步短旁路</b>（守卫复核/意图路由/蒸馏，
+         * 走自建 ModelGateway.callSmall）；本值管的是<b>降级链路</b>——SDK fallbackModel 小模型
+         * 替答用户时的单次调用预算。替答是端到端的一轮回答，1.5s 不够生成，但此时用户已等完
+         * 主链路全程（最坏 45s×3 次尝试+退避），不该再叠长重试，故独立短预算+0 重试，
+         * 失败立即走兜底话术收口。
+         */
+        private Integer fallbackTimeoutMs = 8_000;
+
+        /**
+         * 降级接管的额外重试次数（tasks 3.2/3.3 拍板 D3）。
+         *
+         * <p>固定推荐 0：降级触发时用户已等待主链路全部预算，再重试只会雪上加霜；
+         * flash 级小模型单次 8s 足够，失败即 FALLBACK 话术，给用户确定答复而非无限转圈。
+         */
+        private Integer fallbackMaxRetries = 0;
     }
 
     /**
