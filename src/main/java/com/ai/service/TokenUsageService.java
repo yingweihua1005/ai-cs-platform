@@ -3,13 +3,13 @@ package com.ai.service;
 import com.ai.common.BizException;
 import com.ai.common.ErrorCode;
 import com.ai.common.RedisKeys;
+import com.ai.utils.ClockHolder;
 import com.ai.config.AiCsProperties;
 import com.ai.entity.Tenant;
 import com.ai.metrics.TokenMetrics;
 import com.ai.repository.TenantRepository;
 import java.time.Duration;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -52,10 +52,10 @@ public class TokenUsageService {
     private final TokenMetrics tokenMetrics;
 
     /**
-     * 北京时间日期桶：跨天额度重置以此为准（yyyyMMdd），与 application.yml 的
-     * serverTimezone=Asia/Shanghai 口径一致，避免不同 Pod 处于不同时区导致额度错乱。
+     * 北京时间日期桶：跨天额度重置以此为准（yyyyMMdd），时区口径统一走
+     * {@link ClockHolder#BUSINESS_ZONE}（与 application.yml 的 serverTimezone=Asia/Shanghai
+     * 对齐，避免不同 Pod 处于不同时区导致额度错乱）。
      */
-    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern("yyyyMMdd");
 
     /** HASH 字段名：轮级账本的四个累加维度。 */
@@ -123,7 +123,7 @@ public class TokenUsageService {
         long replyTtl = cfg.getReplyIdTtlSeconds();
         long turnTtl = cfg.getTurnLedgerTtlSeconds();
         long userTtl = cfg.getUserLedgerTtlSeconds();
-        String day = LocalDate.now(ZONE).format(DAY_FMT);
+        String day = LocalDate.now(ClockHolder.BUSINESS_ZONE).format(DAY_FMT);
         try {
             Long counted = redisTemplate.execute(RECORD_LUA,
                     List.of(
@@ -187,7 +187,7 @@ public class TokenUsageService {
      */
     public QuotaDecision checkUserQuota(Long tenantId, String userId) {
         int quota = resolveQuota(tenantId);
-        String day = LocalDate.now(ZONE).format(DAY_FMT);
+        String day = LocalDate.now(ClockHolder.BUSINESS_ZONE).format(DAY_FMT);
         String usedRaw = redisTemplate.opsForValue().get(RedisKeys.userTokenDay(tenantId, userId, day));
         long used = parseLong(usedRaw);
         boolean allowed = used < quota;

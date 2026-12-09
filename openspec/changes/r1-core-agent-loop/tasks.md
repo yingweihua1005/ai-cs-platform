@@ -9,10 +9,16 @@
 
 ## 0. 工程与 SDD 骨架
 
-- [ ] 0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 `com.ai`，
+- [x] 0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 `com.ai`，
       一级包 `config/agent/common/utils/controller/service/repository/mapper/entity/dto`。
       判据：`mvn -q compile` 通过；10 个一级包目录均存在；`application.yml` 中 `server.port=7070`。
-      （进度备注 2026-12-06：工程可编译、端口 7070 正确；一级包 9/10，尚无 `utils` 包，判据未齐保持未勾。）
+      完成备注（2026-12-09）：10 个一级包齐备。`utils` 包以真实工具类收口（非空目录凑数）：
+      新增 `ClockHolder`（全工程统一业务时钟，Asia/Shanghai 口径与 MySQL
+      serverTimezone 对齐，多 Pod 时区混部下取时口径唯一；Clock 可替换供单测固定时刻），
+      TokenUsageService 的日额度分桶时区同步收口到 `ClockHolder.BUSINESS_ZONE`
+      （删除自有 ZoneId 定义，行为零变化）。附带 3 用例单测（时区契约/时钟替换/恢复）。
+      其余 9 包既有，判据三项当场复核：`mvn -q compile` 通过、10 包目录存在、
+      `server.port=7070`。
 - [x] 0.2 依赖矩阵：MyBatis-Plus、Redis、Kafka、Micrometer + Prometheus registry、
       AgentScope 2.0.4 按需 artifact（**不 import 其 BOM**）、MCP SDK。
       判据：`mvn dependency:tree` 无版本冲突；`mvn -o compile` 离线可编译；未引入 agentscope BOM。
