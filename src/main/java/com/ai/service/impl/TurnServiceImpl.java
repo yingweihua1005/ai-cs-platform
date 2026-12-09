@@ -217,11 +217,13 @@ public class TurnServiceImpl implements TurnService {
                 return;
             }
 
-            // 2) 标记 RUNNING 并推状态事件
-            Turn running = turnRepository.getById(turnId);
-            running.setStatus(ST_RUNNING);
-            running.setUpdatedAt(LocalDateTime.now());
-            turnRepository.updateById(running);
+            // 2) 标记 RUNNING 并推状态事件。
+            //    CAS 式迁移：WHERE status='PENDING' 原子保证——租约失败路径刚把它标 FAILED 的
+            //    轮次不会被这里覆盖回 RUNNING（failTurn 与本迁移天然互斥）
+            if (!turnRepository.transitionTo(turnId, ST_PENDING, ST_RUNNING)) {
+                log.warn("PENDING→RUNNING CAS 失败（状态已被并发方迁移），终止执行：turnId={}", turnId);
+                return;
+            }
             eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_STATUS, ST_RUNNING);
 
             // 2.5) 输入守卫（tasks §5 + 守卫增强）：三级判定。守卫在执行线程内做——此时 turnId 已存在、
@@ -238,12 +240,10 @@ public class TurnServiceImpl implements TurnService {
                 // 拦截终态（D-G-1 已拍板）：落 SUCCEEDED——轮次职责（安全处置）已完成；
                 // 记 FAILED 会把攻击流量混进系统故障告警，且联动 fallbackText 兜底逻辑造成语义污染。
                 // 全程不调主模型：诊断树里只有 guard 节点，无模型 span（spec 5.2 判据）。
-                Turn blocked = turnRepository.getById(turnId);
-                blocked.setStatus(ST_SUCCEEDED);
-                blocked.setAnswer(properties.getGuard().getBlockText());
-                blocked.setFinishedAt(LocalDateTime.now());
-                blocked.setUpdatedAt(LocalDateTime.now());
-                turnRepository.updateById(blocked);
+                // CAS 收口：前置 RUNNING，守卫拦截一次写完
+                turnRepository.finishWithResult(turnId, ST_RUNNING, ST_SUCCEEDED,
+                        properties.getGuard().getBlockText(), null,
+                        null, null, null, null, null, null, null, null);
                 // 向用户推安全话术 + 带守卫标记的终态（前端/渠道可据 finishReason 区分拦截）
                 eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, properties.getGuard().getBlockText());
                 eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
@@ -269,16 +269,12 @@ public class TurnServiceImpl implements TurnService {
                 IntentResult intentResult = outcome.intent();
                 slotOrderNo = intentResult.orderNo();
                 if (outcome.chitchatShort()) {
-                    // 寒暄短路终态：SUCCEEDED（轮次职责=模板答复已完成），不调模型
-                    Turn shorted = turnRepository.getById(turnId);
-                    shorted.setIntent(String.join(",", intentResult.tags()));
-                    shorted.setRoutedAgent("main");
-                    shorted.setSlotOrderNo(slotOrderNo);
-                    shorted.setStatus(ST_SUCCEEDED);
-                    shorted.setAnswer(outcome.chitchatReply());
-                    shorted.setFinishedAt(LocalDateTime.now());
-                    shorted.setUpdatedAt(LocalDateTime.now());
-                    turnRepository.updateById(shorted);
+                    // 寒暄短路终态：SUCCEEDED（轮次职责=模板答复已完成），不调模型。
+                    // CAS 收口：前置 RUNNING，意图/槽位/答复一次写完
+                    turnRepository.finishWithResult(turnId, ST_RUNNING, ST_SUCCEEDED,
+                            outcome.chitchatReply(), null,
+                            String.join(",", intentResult.tags()), "main", slotOrderNo,
+                            null, null, null, null, null);
                     eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, outcome.chitchatReply());
                     eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                             "{\"status\":\"SUCCEEDED\",\"finishReason\":\"CHITCHAT_SHORTCUT\"}");
@@ -291,29 +287,22 @@ public class TurnServiceImpl implements TurnService {
                 routedAgent = decision.routedAgent();
                 if (decision.gateBlocked()) {
                     // 槽位门拦截终态（tasks 4.4）：不启动 Agent、不调 MCP、无模型调用——
-                    // SUCCEEDED（轮次职责=澄清已完成），答复为确定性澄清话术
-                    Turn gated = turnRepository.getById(turnId);
-                    gated.setIntent(String.join(",", intentResult.tags()));
-                    gated.setRoutedAgent(routedAgent);
-                    gated.setSlotOrderNo(slotOrderNo);
-                    gated.setStatus(ST_SUCCEEDED);
-                    gated.setAnswer(decision.gateReply());
-                    gated.setFinishedAt(LocalDateTime.now());
-                    gated.setUpdatedAt(LocalDateTime.now());
-                    turnRepository.updateById(gated);
+                    // SUCCEEDED（轮次职责=澄清已完成），答复为确定性澄清话术。
+                    // CAS 收口：前置 RUNNING，澄清话术与意图/槽位一次写完
+                    turnRepository.finishWithResult(turnId, ST_RUNNING, ST_SUCCEEDED,
+                            decision.gateReply(), null,
+                            String.join(",", intentResult.tags()), routedAgent, slotOrderNo,
+                            null, null, null, null, null);
                     eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, decision.gateReply());
                     eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                             "{\"status\":\"SUCCEEDED\",\"finishReason\":\"ORDER_SLOT_GATE\"}");
                     log.info("槽位门澄清终态：turnId={} tag={}", turnId, intentResult.tags().get(0));
                     return;
                 }
-                // 意图结果落 turn 行（spec「意图与槽位落库」+ ROUTE 节点已由 decideRoute 记录）
-                Turn intentTurn = turnRepository.getById(turnId);
-                intentTurn.setIntent(String.join(",", intentResult.tags()));
-                intentTurn.setRoutedAgent(routedAgent);
-                intentTurn.setSlotOrderNo(slotOrderNo);
-                intentTurn.setUpdatedAt(LocalDateTime.now());
-                turnRepository.updateById(intentTurn);
+                // 意图结果落 turn 行（spec「意图与槽位落库」+ ROUTE 节点已由 decideRoute 记录）。
+                // 非终态补充：只写路由三列，不碰 status（此刻轮次必然 RUNNING）
+                turnRepository.annotateRouting(turnId, String.join(",", intentResult.tags()),
+                        routedAgent, slotOrderNo);
 
                 // ── 混合并行编排（R3 tasks 5.x，spec「混合意图并行编排」）──
                 // 触发条件：混合开关开启 + 意图多标签。子开关关闭时 decision 为 mixed 占位
@@ -345,13 +334,10 @@ public class TurnServiceImpl implements TurnService {
             if (cancelled) {
                 // 取消终态：不跑输出守卫复检（没有"新答复"要审），已上屏部分如实留档供审计。
                 // 用独立的收口分支，避免污染正常成功/失败路径的 token 与诊断统计。
-                Turn interrupted = turnRepository.getById(turnId);
-                interrupted.setStatus(ST_INTERRUPTED);
-                interrupted.setAnswer(result.getText() == null ? "" : result.getText());
-                interrupted.setErrorReason("用户取消");
-                interrupted.setFinishedAt(LocalDateTime.now());
-                interrupted.setUpdatedAt(LocalDateTime.now());
-                turnRepository.updateById(interrupted);
+                // CAS 收口：前置 RUNNING
+                turnRepository.finishWithResult(turnId, ST_RUNNING, ST_INTERRUPTED,
+                        result.getText() == null ? "" : result.getText(), "用户取消",
+                        null, null, null, null, null, null, null, null);
                 eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                         "{\"status\":\"INTERRUPTED\",\"finishReason\":\"CANCELLED\"}");
                 // 清理 turn 级取消标志：混合轮各分支已在 Runtime 注销句柄，这里统一删标志
@@ -376,35 +362,35 @@ public class TurnServiceImpl implements TurnService {
                     identity.getUserId(), outputDecision, rawAnswer);
             // 输出侧词条命中共表（hitSide=OUTPUT，与输入侧区分统计）
             guardWordLibraryService.recordHits(turnId, "OUTPUT", outputDecision.getHits());
-            Turn done = turnRepository.getById(turnId);
-            done.setStatus(success ? ST_SUCCEEDED : ST_FAILED);
-            // 输出侧落库：复检通过后打码（守卫增强后口径 = 复检 → 打码 → 落库，design §7）
-            done.setAnswer(finalAnswer);
-            done.setRecalledMemoryIds(recalledIdsCodec.encode(result.getRecalledMemoryIds()));
-            if (!success) {
-                done.setErrorReason("模型降级失败，已推送兜底话术");
-            }
             // token 计量（tasks 3.4）：从 Redis 轮账本读快照，一次写入 turn 四列（前端展示 +
             // 平台对账事实源）；同收口点把每次调用明细写进 detail_json.usage.calls[]。
             // 两者数值同源，账本读失败返回全 0（不因观测数据让终态落库失败）。
             TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
-            done.setInputTokens(usage.inputTokens());
-            done.setOutputTokens(usage.outputTokens());
-            done.setTotalTokens(usage.totalTokens());
-            done.setModelCalls(usage.modelCalls());
             diagnosticRecorder.recordUsage(turnId, usage.inputTokens(), usage.outputTokens(),
                     usage.totalTokens(), usage.callDetails());
             log.info("轮次 token 汇总：turnId={} input={} output={} total={} calls={}",
                     turnId, usage.inputTokens(), usage.outputTokens(),
                     usage.totalTokens(), usage.modelCalls());
-            done.setFinishedAt(LocalDateTime.now());
-            done.setUpdatedAt(LocalDateTime.now());
-            turnRepository.updateById(done);
+            // 终态 CAS 收口：前置 RUNNING，答复/失败原因/token 四列/recalledIds 一次写完。
+            // 落库口径 = 复检 → 打码 → 落库（design §7）；CAS 未命中说明被并发方先收口，
+            // 保持其终态不覆盖（状态机单向），日志留痕
+            boolean finished = turnRepository.finishWithResult(turnId, ST_RUNNING,
+                    success ? ST_SUCCEEDED : ST_FAILED,
+                    finalAnswer,
+                    success ? null : "模型降级失败，已推送兜底话术",
+                    null, null, null,
+                    usage.inputTokens(), usage.outputTokens(),
+                    usage.totalTokens(), usage.modelCalls(),
+                    recalledIdsCodec.encode(result.getRecalledMemoryIds()));
+            if (!finished) {
+                log.warn("分离式终态 CAS 未命中（状态已被并发方迁移）：turnId={}", turnId);
+            }
+            String terminalStatus = success ? ST_SUCCEEDED : ST_FAILED;
 
             String terminalPayload = String.format("{\"status\":\"%s\",\"finishReason\":\"%s\"}",
-                    done.getStatus(), result.getFinishReason() == null ? "" : result.getFinishReason());
+                    terminalStatus, result.getFinishReason() == null ? "" : result.getFinishReason());
             eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL, terminalPayload);
-            log.info("轮次终态：turnId={} status={} tenantId={}", turnId, done.getStatus(), tenantId);
+            log.info("轮次终态：turnId={} status={} tenantId={}", turnId, terminalStatus, tenantId);
         } catch (Exception e) {
             log.error("轮次执行异常：turnId={} err={}", turnId, e.getClass().getSimpleName(), e);
             failTurn(turnId, tenantId, ErrorCode.INTERNAL_ERROR.getCode());
@@ -533,13 +519,9 @@ public class TurnServiceImpl implements TurnService {
             }
             diagnosticRecorder.recordSubtasks(turnId, tenantId, sessionId,
                     identity.getUserId(), records, merged.wallClockMs(), merged.cumulativeMs());
-            Turn interrupted = turnRepository.getById(turnId);
-            interrupted.setStatus(ST_INTERRUPTED);
-            interrupted.setAnswer("");
-            interrupted.setErrorReason("用户取消");
-            interrupted.setFinishedAt(LocalDateTime.now());
-            interrupted.setUpdatedAt(LocalDateTime.now());
-            turnRepository.updateById(interrupted);
+            // 混合轮取消终态 CAS 收口：前置 RUNNING，answer 置空（不推汇总答复）
+            turnRepository.finishWithResult(turnId, ST_RUNNING, ST_INTERRUPTED,
+                    "", "用户取消", null, null, null, null, null, null, null, null);
             eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                     "{\"status\":\"INTERRUPTED\",\"finishReason\":\"CANCELLED\"}");
             turnCancelService.clearCancel(turnId);
@@ -567,25 +549,23 @@ public class TurnServiceImpl implements TurnService {
         guardWordLibraryService.recordHits(turnId, "OUTPUT", outputDecision.getHits());
 
         // 轮次终态：混合轮全部降级也按 SUCCEEDED 收口（答复=降级话术集合，语义已交付）；
-        // turn 行 routed_agent 已在意图落库时写 mixed
-        Turn done = turnRepository.getById(turnId);
-        done.setStatus(ST_SUCCEEDED);
-        done.setAnswer(finalAnswer);
+        // turn 行 routed_agent 已在意图落库时写 mixed。
         // token 计量（tasks 3.4）：混合轮各分支按同一 turnId 累加到 Redis 轮账本，
         // 在 join 汇合后的收口点读一次快照写 turn 四列 + 诊断 usage（数值同源）。
         TokenUsageService.UsageSnapshot usage = tokenUsageService.snapshot(turnId);
-        done.setInputTokens(usage.inputTokens());
-        done.setOutputTokens(usage.outputTokens());
-        done.setTotalTokens(usage.totalTokens());
-        done.setModelCalls(usage.modelCalls());
         diagnosticRecorder.recordUsage(turnId, usage.inputTokens(), usage.outputTokens(),
                 usage.totalTokens(), usage.callDetails());
         log.info("混合轮 token 汇总：turnId={} input={} output={} total={} calls={}",
                 turnId, usage.inputTokens(), usage.outputTokens(),
                 usage.totalTokens(), usage.modelCalls());
-        done.setFinishedAt(LocalDateTime.now());
-        done.setUpdatedAt(LocalDateTime.now());
-        turnRepository.updateById(done);
+        // 混合轮终态 CAS 收口：前置 RUNNING；CAS 未命中说明被并发方先收口，不覆盖
+        boolean finished = turnRepository.finishWithResult(turnId, ST_RUNNING, ST_SUCCEEDED,
+                finalAnswer, null, null, null, null,
+                usage.inputTokens(), usage.outputTokens(),
+                usage.totalTokens(), usage.modelCalls(), null);
+        if (!finished) {
+            log.warn("混合轮终态 CAS 未命中（状态已被并发方迁移）：turnId={}", turnId);
+        }
 
         // 子任务期间无 delta，汇总完成统一推 final（spec「流式语义」）
         eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_FINAL, finalAnswer);
@@ -599,16 +579,15 @@ public class TurnServiceImpl implements TurnService {
     /** 统一失败收口：落 FAILED 终态 + 推兜底话术与终态事件。 */
     private void failTurn(long turnId, Long tenantId, String reason) {
         try {
-            Turn t = turnRepository.getById(turnId);
-            if (t == null) {
-                return;
+            // CAS 兜底收口：先试 PENDING（执行线程在租约获取前失败的场景——轮次还是
+            // PENDING），未命中再试 RUNNING（执行中途异常）——总有一次命中真实状态；
+            // 都未命中说明已被并发方收口（如取消先到），保持其终态不覆盖
+            boolean first = turnRepository.transitionTo(turnId, ST_PENDING, ST_FAILED);
+            if (!first) {
+                turnRepository.finishWithResult(turnId, ST_RUNNING, ST_FAILED,
+                        properties.getModel().getFallbackText(), reason,
+                        null, null, null, null, null, null, null, null);
             }
-            t.setStatus(ST_FAILED);
-            t.setErrorReason(reason);
-            t.setAnswer(properties.getModel().getFallbackText());
-            t.setFinishedAt(LocalDateTime.now());
-            t.setUpdatedAt(LocalDateTime.now());
-            turnRepository.updateById(t);
             eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, properties.getModel().getFallbackText());
             eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                     String.format("{\"status\":\"FAILED\",\"reason\":\"%s\"}", reason));

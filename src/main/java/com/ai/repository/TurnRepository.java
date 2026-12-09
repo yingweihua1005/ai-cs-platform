@@ -2,6 +2,8 @@ package com.ai.repository;
 
 import com.ai.entity.Turn;
 import com.ai.mapper.TurnMapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import java.time.LocalDateTime;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -12,6 +14,11 @@ import org.springframework.stereotype.Repository;
  *
  * <p>构造器注入 mapper（禁止字段注入）：显式声明构造器并转发给父类。
  * 需要跨方法复用查询语义时在本类加方法，不让 service 直接拼 Wrapper。
+ *
+ * <p><b>状态迁移统一走本类的 CAS 方法</b>（见 {@link #transitionTo}）：
+ * turn 是多写入方共享的状态机（执行线程、失败收口、取消收口、未来的僵尸轮次
+ * 收割），「读-改-写」的 updateById 全字段覆盖会把并发方的变更静默覆盖
+ * （丢失更新）。CAS 把迁移条件放进 WHERE，由 DB 原子保证「只有处于预期状态才迁移」。
  *
  * @author ai-cs-platform
  */
@@ -25,5 +32,118 @@ public class TurnRepository extends BaseRepository<Turn> {
      */
     public TurnRepository(TurnMapper mapper) {
         super(mapper);
+    }
+
+    /**
+     * CAS 式状态迁移：仅当轮次当前状态等于 expectStatus 时，把 status 更新为
+     * targetStatus，并刷新 updated_at（finished_at 由调用方按需附带）。
+     *
+     * <p>生成的 SQL 语义：
+     * <pre>{@code
+     * UPDATE turn SET status = ?, updated_at = ?, finished_at = ?
+     * WHERE id = ? AND status = ?          -- 租户条件由拦截器自动追加
+     * }</pre>
+     *
+     * <p><b>为什么用 CAS 而不是 getById + updateById</b>：updateById 是全字段覆盖写
+     * （非空字段全部 SET），基于「读回来没被人改过」的隐式假设。多个写入方并发时
+     * （执行收口 vs 失败收口 vs 未来的僵尸收割），后写者会用读到的旧快照覆盖先写者的
+     * 终态。CAS 把状态前置条件放进 WHERE 子句，由 MySQL 行锁原子保证：状态已被
+     * 别人迁移过则 affected rows = 0，调用方立刻知道并发冲突而不是静默覆盖。
+     *
+     * <p><b>本方法只迁 status 与时间列，不携带业务字段</b>：answer/token 四列等
+     * 终态数据由专用方法（{@link #finishWithResult}）在同一事务语义下写入——
+     * 这样 WHERE 前置条件始终是「单列状态判断」，可读且可审查。
+     *
+     * @param turnId      轮次 ID
+     * @param expectStatus 预期当前状态（迁移前置条件，不满足则不更新）
+     * @param targetStatus 目标状态
+     * @return true=迁移成功；false=affected rows=0（状态已被并发方迁移或行不存在）
+     */
+    public boolean transitionTo(long turnId, String expectStatus, String targetStatus) {
+        LambdaUpdateWrapper<Turn> wrapper = new LambdaUpdateWrapper<Turn>()
+                .eq(Turn::getId, turnId)
+                .eq(Turn::getStatus, expectStatus)
+                .set(Turn::getStatus, targetStatus)
+                .set(Turn::getUpdatedAt, LocalDateTime.now());
+        return update(wrapper);
+    }
+
+    /**
+     * CAS 式终态落库：携带完整终态数据（答复/失败原因/token 四列/recalledIds），
+     * 仅当当前状态等于 expectStatus 时写入。
+     *
+     * <p>与 {@link #transitionTo} 的分工：transitionTo 只推状态机（PENDING→RUNNING 等
+     * 中间迁移）；本方法写终态全部字段——正常成功、失败、取消、守卫拦截、寒暄短路、
+     * 槽位门这些「一次写完收口」的场景。finishAt 在这里统一落。
+     *
+     * <p>answer/intent/routedAgent/slotOrderNo/recalledMemoryIds 可为 null：LambdaUpdateWrapper
+     * 的 set 配合 null 值会显式写 NULL（这些列 DDL 允许 NULL）。errorReason 与 token 四列
+     * 例外——DDL 是 NOT NULL DEFAULT（''/0），null 归一为列默认值写入，调用方成功场景
+     * 直接传 null 即可，不必每个调用点都记得填空串/0。
+     *
+     * @param turnId        轮次 ID
+     * @param expectStatus  预期当前状态（终态收口时通常是 RUNNING）
+     * @param targetStatus  终态（SUCCEEDED/FAILED/INTERRUPTED）
+     * @param answer        最终答复（守卫/复检后口径）
+     * @param errorReason   失败原因（脱敏；成功传 null 或空）
+     * @param intent        意图标签（未启用路由层时 null）
+     * @param routedAgent   路由目标（未启用路由层时 null）
+     * @param slotOrderNo   订单号槽位（无则 null）
+     * @param inputTokens   输入 token（无计量场景传 null，归一 0）
+     * @param outputTokens  输出 token（无计量场景传 null，归一 0）
+     * @param totalTokens   合计 token（无计量场景传 null，归一 0）
+     * @param modelCalls    模型调用次数（无计量场景传 null，归一 0）
+     * @param recalledMemoryIds 召回记忆 ID 编码（无召回 null）
+     * @return true=落库成功；false=状态已被并发方迁移（如已被失败收口标记）
+     */
+    public boolean finishWithResult(long turnId, String expectStatus, String targetStatus,
+                                    String answer, String errorReason,
+                                    String intent, String routedAgent, String slotOrderNo,
+                                    Integer inputTokens, Integer outputTokens,
+                                    Integer totalTokens, Integer modelCalls,
+                                    String recalledMemoryIds) {
+        LocalDateTime now = LocalDateTime.now();
+        LambdaUpdateWrapper<Turn> wrapper = new LambdaUpdateWrapper<Turn>()
+                .eq(Turn::getId, turnId)
+                .eq(Turn::getStatus, expectStatus)
+                .set(Turn::getStatus, targetStatus)
+                .set(Turn::getAnswer, answer)
+                // DDL：error_reason NOT NULL DEFAULT ''——null 归一空串，成功场景免传
+                .set(Turn::getErrorReason, errorReason == null ? "" : errorReason)
+                .set(Turn::getIntent, intent)
+                .set(Turn::getRoutedAgent, routedAgent)
+                .set(Turn::getSlotOrderNo, slotOrderNo)
+                // DDL：token 四列 NOT NULL DEFAULT 0——null 归一 0（守卫拦截/寒暄短路等零调用场景）
+                .set(Turn::getInputTokens, inputTokens == null ? 0 : inputTokens)
+                .set(Turn::getOutputTokens, outputTokens == null ? 0 : outputTokens)
+                .set(Turn::getTotalTokens, totalTokens == null ? 0 : totalTokens)
+                .set(Turn::getModelCalls, modelCalls == null ? 0 : modelCalls)
+                .set(Turn::getRecalledMemoryIds, recalledMemoryIds)
+                .set(Turn::getFinishedAt, now)
+                .set(Turn::getUpdatedAt, now);
+        return update(wrapper);
+    }
+
+    /**
+     * 非终态字段补充落库（意图/槽位，路由层判定后写 turn 行）。
+     *
+     * <p>与终态方法分开的原因：意图落库发生在 RUNNING 中途（路由决策完成后），
+     * 此时不写 status/answer/finished_at——用终态方法会把未完成的字段写成 null。
+     * 本方法不携带状态条件（轮次此刻必然 RUNNING，无并发迁移风险——租约保证
+     * 同会话单执行流）。
+     *
+     * @param turnId      轮次 ID
+     * @param intent      意图标签（多标签逗号分隔）
+     * @param routedAgent 路由目标
+     * @param slotOrderNo 订单号槽位
+     */
+    public void annotateRouting(long turnId, String intent, String routedAgent, String slotOrderNo) {
+        LambdaUpdateWrapper<Turn> wrapper = new LambdaUpdateWrapper<Turn>()
+                .eq(Turn::getId, turnId)
+                .set(Turn::getIntent, intent)
+                .set(Turn::getRoutedAgent, routedAgent)
+                .set(Turn::getSlotOrderNo, slotOrderNo)
+                .set(Turn::getUpdatedAt, LocalDateTime.now());
+        update(wrapper);
     }
 }
