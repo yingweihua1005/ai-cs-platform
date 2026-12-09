@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R1 · 2.10 轮次中断 / 用户取消 — 方案（待确认）</title>
+<style>
+  :root{
+    --bg:#f7f8fa; --card:#ffffff; --ink:#1f2329; --ink2:#5b6472; --line:#e3e8ef; --soft:#f2f5f9;
+    --blue:#185FA5; --blue-soft:#E6F1FB; --green:#0F6E56; --green-soft:#E1F5EE;
+    --amber:#854F0B; --amber-soft:#FAEEDA; --red:#A32D2D; --red-soft:#FCEBEB;
+    --purple:#534AB7; --purple-soft:#EEEDFE;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"PingFang SC","Microsoft YaHei",-apple-system,sans-serif;font-size:14px;line-height:1.7}
+  .wrap{display:flex;max-width:1500px;margin:0 auto;padding:26px 30px 60px;gap:26px}
+  nav{width:186px;flex:0 0 186px;position:sticky;top:26px;align-self:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 14px}
+  nav .navtitle{font-weight:700;font-size:13px;color:var(--ink);margin-bottom:10px;letter-spacing:.5px}
+  nav a{display:block;color:var(--ink2);text-decoration:none;font-size:12.5px;padding:5px 7px;border-radius:6px;margin:2px 0}
+  nav a:hover{background:var(--soft);color:var(--blue)}
+  main{flex:1;min-width:0}
+  header{background:linear-gradient(120deg,#E6F1FB,#EEEDFE);border:1px solid #cfdced;border-radius:14px;padding:22px 26px;margin-bottom:20px}
+  header h1{margin:0 0 6px;font-size:23px;color:#0C447C}
+  header .sub{color:var(--ink2);font-size:13px}
+  .badge{display:inline-block;background:var(--amber-soft);color:var(--amber);border:1px solid #e8cd9a;border-radius:20px;padding:2px 11px;font-size:12px;font-weight:600;margin-left:8px}
+  h2{font-size:18px;margin:30px 0 12px;padding-left:10px;border-left:4px solid var(--blue);color:#0C447C}
+  h3{font-size:15px;margin:20px 0 8px;color:var(--ink)}
+  p{margin:8px 0}
+  code{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:"SF Mono",Menlo,monospace;font-size:11.5px;color:#8a2f2f;word-break:break-all}
+  .cards{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0 20px}
+  .card{flex:1;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .card .n{font-size:22px;font-weight:700;color:var(--blue)}
+  .card .l{font-size:12px;color:var(--ink2);margin-top:2px}
+  .tw{overflow-x:auto;margin:10px 0}
+  table{border-collapse:collapse;width:100%;min-width:660px;background:var(--card);border-radius:10px;overflow:hidden;font-size:12.8px}
+  th{background:var(--soft);text-align:left;padding:9px 11px;font-weight:700;color:var(--ink);border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:last-child td{border-bottom:none}
+  ul,ol{margin:8px 0;padding-left:22px} li{margin:5px 0}
+  .note{border-left:4px solid var(--amber);background:var(--amber-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#5c3c12}
+  .good{border-left:4px solid var(--green);background:var(--green-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#0b503f}
+  .bad{border-left:4px solid var(--red);background:var(--red-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:13px;color:#7d2020}
+  .fig{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin:14px 0;text-align:center}
+  figcaption{font-size:12px;color:var(--ink2);margin-top:6px}
+  pre{background:#1e2430;color:#e8edf5;border-radius:8px;padding:12px 14px;overflow-x:auto;font-size:12px;line-height:1.6;margin:10px 0}
+  pre .k{color:#ffc9a2} pre .c{color:#9fb3c8}
+  footer{margin-top:36px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--ink2)}
+  @media (max-width:1100px){
+    .wrap{display:block;padding:16px}
+    nav{width:auto;position:static;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:2px}
+    nav .navtitle{width:100%;margin-bottom:4px}
+    nav a{display:inline-block;margin:1px 3px 1px 0}
+    main{width:100%}
+  }
+  @media (max-width:680px){
+    .cards{flex-direction:column} .card{min-width:0}
+    header h1{font-size:19px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <div class="navtitle">目录</div>
+  <a href="#s1">1 · 结论摘要</a>
+  <a href="#s2">2 · 现状事实（证据）</a>
+  <a href="#s3">3 · 核心概念与归属</a>
+  <a href="#s4">4 · 方案设计</a>
+  <a href="#s5">5 · 多实例与降级</a>
+  <a href="#s6">6 · 边界：不做什么</a>
+  <a href="#s7">7 · 验证方案</a>
+  <a href="#s8">8 · 变更清单</a>
+  <a href="#s9">9 · 决策记录（已确认）</a>
+</nav>
+<main>
+<header>
+  <h1>R1 · 2.10 轮次中断 / 用户取消<span class="badge">6 项已确认 · 已实现并验证</span></h1>
+  <div class="sub">基线：<code>feat/r1-completion</code> ｜ 判据来源：<code>openspec/changes/r1-core-agent-loop/tasks.md</code> 第 2 组 + <code>specs/chat-turn/spec.md:43</code> ｜ 归属 R1，不新建 change</div>
+</header>
+
+<div class="cards">
+  <div class="card"><div class="n">0</div><div class="l">现有 cancel 端点数</div></div>
+  <div class="card"><div class="n">1</div><div class="l">已有但无人写的 INTERRUPTED 状态</div></div>
+  <div class="card"><div class="n">4</div><div class="l">SDK 取消相关核心 API</div></div>
+  <div class="card"><div class="n">6</div><div class="l">项决策待拍板</div></div>
+</div>
+
+<h2 id="s1">1 · 结论摘要</h2>
+<p><b>一句话方案</b>：SDK 2.0.4 <b>自带协作式中断能力</b>（<code>ReActAgent.interrupt(userId, sessionId)</code> → <code>RunControl.interrupt()</code> → 在 checkpoint 抛 <code>InterruptedException</code> → <code>handleInterrupt()</code> 清理悬挂 tool_use 并保存状态），当前工程<b>一次都没调用</b>。方案是给它加一个<b>跨实例入口</b>：新增 <code>POST /api/turns/{turnId}/cancel</code> 写 Redis 取消标志 + Pub/Sub 广播，执行方 Pod 在自己的事件循环里感知信号后调 SDK 中断 API 停止后续模型/工具调用，落 <code>INTERRUPTED</code> 终态、推 terminal 事件、释放租约与限流槽——与 2.9 三终态收口合流。</p>
+<div class="good"><b>为什么必须走 SDK 中断 API，而不是简单断开 SSE 连接</b>：<code>agent.interrupt()</code> 触发的 <code>handleInterrupt()</code> 会做两件断开连接做不到的事——① 清理由中断产生的<b>悬挂 tool_use</b>（有 tool_use 无 tool_result 会污染下一轮上下文）；② <b>保存中断时刻的 agent_state</b>到 Redis。裸 <code>dispose()</code> 订阅只走 <code>doOnCancel(retire)</code>，跳过这两步，会在会话状态里留下脏数据。</div>
+<div class="bad"><b>最大难点：SDK 的中断是进程内的，取消请求却可能打到别的 Pod</b>。SDK 用 <code>AgentBase.runningCalls</code>（<code>ConcurrentHashMap</code>，源码注释 "runtime-only, never by a session"）按 <code>(userId, sessionId)</code> 找本 JVM 内的 <code>RunControl</code>。Pod B 收到取消请求时，执行跑在 Pod A，Pod B 的 map 里根本没有这个 key——<b>直接调 <code>interrupt()</code> 会静默无效</b>。所以取消信号必须经 Redis 跨实例传到执行方，由执行方在自己进程内调 SDK API。这是本方案的核心，见 §5。</div>
+
+<h2 id="s2">2 · 现状事实（调研核实，非假设）</h2>
+<div class="tw"><table>
+<tr><th>事实</th><th>证据（文件:行号）</th><th>对方案的影响</th></tr>
+<tr><td>spec 已有「用户中断」Requirement 与 Scenario</td><td><code>specs/chat-turn/spec.md:43</code>：「系统 SHALL 支持中断正在执行的轮次，中断后 MUST 停止后续模型/工具调用并落下取消终态」；Scenario「流式输出中触发中断…终态为已取消，租约被释放」</td><td>需求已定稿，不用补 spec；实现照判据走</td></tr>
+<tr><td><code>Turn.status</code> 注释已含 <code>INTERRUPTED</code></td><td><code>entity/Turn.java:51</code>：「状态：PENDING/RUNNING/SUCCEEDED/FAILED/INTERRUPTED」</td><td>状态值不用新增枚举/迁移，只需有人写它</td></tr>
+<tr><td>全工程无 cancel 端点、无 turn 级中断</td><td><code>TurnController.java:45-80</code> 仅 submit / stream / getTurn / events 四个端点；全工程 <code>cancel</code> 命中均为线程中断（<code>WecomWsClient:323</code> 等）与企微评分映射（<code>WecomFeedbackProcessor:146</code>），与 turn 无关</td><td>需新增 cancel 端点 + service 方法</td></tr>
+<tr><td>SDK 有完整协作式中断 API（2.0.4）</td><td><code>ReActAgent.java:955-964</code> <code>interrupt(String userId, String sessionId, Msg)</code> 与 <code>interrupt(RuntimeContext, Msg)</code>；<code>agent/RunControl.java:81-93</code> <code>interrupt()</code>：RUNNING→trigger、未准入→cancel；<code>:105-112</code> <code>guard()</code> 用 <code>takeUntilOther(cancellation)</code> 停流</td><td>停止模型输出不用自己写，调 SDK 即可</td></tr>
+<tr><td>SDK 中断是进程内、per-execution</td><td><code>InterruptControl.java:17</code> 注释「runtime-only cooperative interrupt signal owned by one execution, never by a session」；<code>AgentBase.java:212</code> <code>runningCalls = new ConcurrentHashMap&lt;&gt;()</code>；<code>:215-220</code> <code>interruptRunning()</code> 按 key 从该 map 取 control</td><td><b>决定了必须加 Redis 跨实例信号层</b></td></tr>
+<tr><td>SDK 中断会清理悬挂 tool_use 并保存状态</td><td><code>ReActAgent.java:503-514</code> 注释：InterruptedException 由 <code>handleInterrupt</code> 端到端处理，reconcile 悬挂 tool_use 后 <code>saveStateToSession</code></td><td>这是必须调 SDK API 而非裸断连接的理由</td></tr>
+<tr><td>租约释放已是 token 校验的 Lua，天然跨实例</td><td><code>SessionLease.java:47-69</code> <code>tryAcquire</code> 返回 token，<code>release</code> 用 Lua 校验 token 一致后删；key 在 Redis</td><td>租约释放由执行方进程做（token 在它手里），取消信号只需触发，不需传 token</td></tr>
+<tr><td>两条链路终态收口各自独立</td><td>分离式 <code>TurnServiceImpl.java:185-381</code>（异步执行 + Redis Pub/Sub 推事件）；合并式 <code>TurnChatServiceImpl.java:221-387,543-552</code>（连接绑定执行，delta 直写 + terminal）</td><td>两条链路都要接中断收口，不能只做一条</td></tr>
+<tr><td>agent 是单例、按 (userId, sessionId) 隔离</td><td><code>HarnessAgentRuntime.java:124-125</code>「单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离」；<code>:489</code> <code>target.streamEvents(userMsg, ctx)</code></td><td>取消时可用同一 <code>(tenantId:userId, sessionId)</code> 定位 SDK 的执行</td></tr>
+</table></div>
+
+<h2 id="s3">3 · 核心概念与归属</h2>
+<h3>3.1 精确定义</h3>
+<div class="tw"><table>
+<tr><th>术语</th><th>精确定义</th><th>归属子系统</th></tr>
+<tr><td><b>轮次中断 / 用户取消</b></td><td>用户在轮次 RUNNING/PENDING 期间主动发起，要求停止后续模型与工具调用，轮次落 <code>INTERRUPTED</code> 终态。是<b>用户主动、正常业务路径</b>，不是故障。</td><td>轮次与 SSE（chat-turn），本任务 2.10</td></tr>
+<tr><td><b>SDK 协作式中断</b></td><td>SDK 在执行的 checkpoint 检查 <code>InterruptControl.flag</code>，发现后抛 <code>InterruptedException</code> 由 <code>handleInterrupt</code> 收口。<b>不是</b>强杀线程——工具调用可能跑到当前 checkpoint 才停。</td><td>agentscope SDK（外部依赖）</td></tr>
+<tr><td><b>取消信号（本方案新增）</b></td><td>写进 Redis 的「本轮要取消」意图标志 + Pub/Sub 广播。跨实例传递用，<b>不等于</b> SDK 的 InterruptControl（后者是进程内对象）。</td><td>平台新增，Redis 共享存储</td></tr>
+<tr><td><b>终态收口（2.9）</b></td><td>成功 / 失败 / 中断三条路径统一做：落 <code>turn.status</code> → 写 terminal 事件（先诊断后事件）→ 释放租约与限流槽。中断是其中第三条。</td><td>轮次服务（已有 2.9 结构）</td></tr>
+</table></div>
+
+<h3>3.2 容易混淆的机制对比（必须分清）</h3>
+<div class="tw"><table>
+<tr><th>机制</th><th>触发方</th><th>终态</th><th>SDK 状态保存</th><th>用户可见</th></tr>
+<tr><td><b>用户取消（2.10）</b></td><td>用户主动调 cancel 端点</td><td><code>INTERRUPTED</code></td><td><code>handleInterrupt</code> 保存中断时刻状态、清 tool_use</td><td>SSE 收到 terminal(status=INTERRUPTED)，已上屏 delta 保留</td></tr>
+<tr><td><b>模型全失败兜底</b></td><td>系统（供应商失效）</td><td><code>FAILED</code></td><td>正常 saveState</td><td>兜底话术 + terminal</td></tr>
+<tr><td><b>客户端断连</b></td><td>用户关页面 / 网络断</td><td><b>不变</b>，轮次继续跑到终态</td><td>正常 saveState</td><td>断线续读 <code>after=N</code> 补事件</td></tr>
+<tr><td><b>优雅停机中断</b></td><td>K8s 发 SIGTERM</td><td>由 <code>GracefulShutdownManager</code> 接管</td><td>SDK 内部 saveState</td><td>不属于 2.10，本方案不碰</td></tr>
+<tr><td><b>租约 TTL 到期自愈</b></td><td>持租约 Pod 被 kill</td><td>轮次卡 RUNNING，靠租约过期让新轮次能进</td><td>中断态未落，是遗留缺口</td><td>见 §6 边界，本方案不强做</td></tr>
+</table></div>
+<div class="note"><b>最容易搞错的一点</b>：「客户端断连」和「用户取消」是两回事。断连只断 SSE 连接，轮次继续跑、照常出答复（可续读）；取消是真正让 Agent 停止工作并落 <code>INTERRUPTED</code>。合并式链路（<code>/stream</code>）的执行与连接绑定，断连会触发 <code>doOnCancel</code>——但那是连接层取消，<b>不是</b>本任务的业务取消，实现时不要把两者混成一条路径。</div>
+
+<h2 id="s4">4 · 方案设计</h2>
+<h3>4.1 总链路（跨实例取消）</h3>
+<div class="fig">
+<svg viewBox="0 0 680 300" width="100%" role="img" aria-label="跨实例取消信号流">
+  <title>跨实例取消信号流</title>
+  <text x="40" y="30" font-size="14" font-weight="500" fill="#0C447C">取消请求打到 Pod B，执行在 Pod A —— 信号必须经 Redis 跨实例传递</text>
+  <g>
+    <rect x="40" y="60" width="150" height="56" rx="10" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="115" y="82" font-size="13" font-weight="500" text-anchor="middle" fill="#0C447C">用户点取消</text>
+    <text x="115" y="100" font-size="12" text-anchor="middle" fill="#444441">POST /cancel</text>
+  </g>
+  <line x1="190" y1="88" x2="248" y2="88" stroke="#185FA5" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+  <g>
+    <rect x="250" y="60" width="170" height="56" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+    <text x="335" y="82" font-size="13" font-weight="500" text-anchor="middle" fill="#085041">Pod B：cancel 端点</text>
+    <text x="335" y="100" font-size="12" text-anchor="middle" fill="#444441">写 Redis 标志 + publish</text>
+  </g>
+  <line x1="420" y1="88" x2="478" y2="88" stroke="#0F6E56" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+  <g>
+    <rect x="480" y="50" width="160" height="76" rx="10" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5"/>
+    <text x="560" y="70" font-size="13" font-weight="500" text-anchor="middle" fill="#854F0B">Redis（共享）</text>
+    <text x="560" y="89" font-size="11" text-anchor="middle" fill="#444441">SET cancel:{turnId}</text>
+    <text x="560" y="105" font-size="11" text-anchor="middle" fill="#444441">PUBLISH 频道</text>
+  </g>
+  <path d="M560 126 C560 160 340 160 340 186" stroke="#854F0B" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+  <text x="450" y="158" font-size="11" text-anchor="middle" fill="#854F0B">Pub/Sub 广播到执行方</text>
+  <g>
+    <rect x="250" y="188" width="180" height="72" rx="10" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+    <text x="340" y="208" font-size="13" font-weight="500" text-anchor="middle" fill="#085041">Pod A：执行方感知</text>
+    <text x="340" y="226" font-size="11" text-anchor="middle" fill="#444441">事件循环检查本轮取消标志</text>
+    <text x="340" y="243" font-size="11" text-anchor="middle" fill="#444441">→ agent.interrupt(ctx)</text>
+  </g>
+  <line x1="430" y1="224" x2="478" y2="224" stroke="#0F6E56" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+  <g>
+    <rect x="480" y="188" width="160" height="72" rx="10" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+    <text x="560" y="208" font-size="13" font-weight="500" text-anchor="middle" fill="#534AB7">SDK 协作式中断</text>
+    <text x="560" y="226" font-size="11" text-anchor="middle" fill="#444441">停 delta + 清 tool_use</text>
+    <text x="560" y="243" font-size="11" text-anchor="middle" fill="#444441">saveState → INTERRUPTED</text>
+  </g>
+  <text x="40" y="290" font-size="12" fill="#444441">终态收口（两条链路共用）：落 turn.status → 先诊断后 terminal 事件 → 释放租约 → 释放限流槽</text>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+</svg>
+<figcaption>图 1 · 跨实例取消信号流（颜色与形状均为显式填充，避免深色渲染问题）</figcaption>
+</div>
+
+<h3>4.2 三层结构</h3>
+<ol>
+<li><b>取消入口层（新增端点）</b>：<code>POST /api/turns/{turnId}/cancel</code>。先做租户 + 用户归属校验（跨租户一律 404，不泄漏资源存在性），再查 turn 状态：已终态 → 幂等返回当前状态（202 + status）；RUNNING/PENDING → 写 Redis 取消标志 <code>SET aics:turn:cancel:{turnId} {ts} NX EX {ttl}</code>（NX 保证重复取消不重复广播）+ <code>PUBLISH aics:turn:cancel:{turnId} {payload}</code>。payload 带 turnId / tenantId / userId / sessionId，供执行方定位 SDK 执行。</li>
+<li><b>执行方感知层（新增，改 <code>HarnessAgentRuntime</code>）</b>：每条链路的执行循环里加取消检查。优先用 Pub/Sub 即时回调置位本轮 AtomicBoolean（进程内、per-turn），并在事件循环每次取到 <code>AgentEvent</code> 时检查该标志——发现取消即调 <code>agent.interrupt(tenantId:userId, sessionId)</code>。<b>双保险</b>：每处理 N 个事件额外查一次 Redis cancel key（防 Pub/Sub 丢消息），执行结束清标志。</li>
+<li><b>SDK 中断 + 终态收口层</b>：SDK 收到 interrupt 后在 checkpoint 停模型/工具调用并 saveState；执行流收到 <code>CancellationException</code>/终态信号后走 2.9 收口函数落 <code>INTERRUPTED</code> → terminal 事件（status=INTERRUPTED, finishReason=cancelled）→ 释放租约与限流槽。两条链路（分离式 / 合并式）各自接自己已有的收口函数，不新建第二套。</li>
+</ol>
+
+<h3>4.3 触发机制与时机</h3>
+<div class="tw"><table>
+<tr><th>维度</th><th>设计</th></tr>
+<tr><td>谁触发</td><td>用户主动（前端取消按钮 → HTTP cancel 端点）。不是系统自动、不是模型主动。</td></tr>
+<tr><td>同步还是异步</td><td>端点<b>同步返回 202 Accepted</b>（带 turnId + 当前状态），真正中断异步发生——SDK 要跑到下一个 checkpoint 才停，同步等会超时。</td></tr>
+<tr><td>触发粒度</td><td>按 <code>turnId</code>（取消某一轮）。因租约保证同会话同时只有一轮执行，按 turnId 取消与按 session 中断等价；执行方用自己持有的 ctx 调 SDK API。</td></tr>
+<tr><td>幂等键</td><td><code>turnId</code> 本身。Redis SET NX 保证重复取消只广播一次；已终态轮次返回当前状态而非报错。</td></tr>
+<tr><td>权限</td><td>只允许轮次所属 <code>tenantId + userId</code> 取消；跨租户 / 跨用户一律 404（防越权取消他人轮次）。身份取 <code>TenantContext</code>，不信任请求体。</td></tr>
+<tr><td>什么时候不能被取消</td><td>已终态（SUCCEEDED/FAILED/INTERRUPTED）→ 幂等返回；PENDING 但未获取租约 → 直接落 INTERRUPTED，执行线程拿到租约后检查状态发现已取消则不启动模型。</td></tr>
+</table></div>
+
+<h2 id="s5">5 · 多实例语义与故障降级</h2>
+<div class="tw"><table>
+<tr><th>场景</th><th>设计</th></tr>
+<tr><td><b>取消请求与执行在不同 Pod（核心）</b></td><td>取消端点写 Redis 标志 + Pub/Sub 广播；执行方 Pod 订阅自己相关频道的消息置位本轮标志，在自己的进程内调 <code>agent.interrupt</code>（SDK 的 runningCalls map 只在本进程有效，别无他法）。</td></tr>
+<tr><td><b>Pub/Sub 消息丢失</b></td><td>SDK Pub/Sub 是 at-most-once，不保证送达。执行方每 N 个事件查一次 Redis cancel key 兜底（N 可配，默认 10 或按时间 2s）；只要标志在，就一定会感知到。</td></tr>
+<tr><td><b>重复取消 / 多 Pod 同时收到</b></td><td>Redis SET NX 让只有一个广播生效；执行方 <code>AtomicBoolean</code> compareAndSet 保证只触发一次 SDK interrupt；终态收口幂等（已终态不再改写）。</td></tr>
+<tr><td><b>取消时执行 Pod 已挂</b></td><td>无执行方可通知，但 Redis 标志仍在。轮次卡 RUNNING 靠租约 TTL 自愈；落地 INTERRUPTED 需要兜底扫描（见 §6，本阶段不做）。不假装已取消。</td></tr>
+<tr><td><b>Redis 不可达</b></td><td>cancel 端点 fail-closed：写标志失败返回 503，明确告知「取消未生效，请重试」，不返回假成功。共享存储故障不能让取消静默丢失。</td></tr>
+<tr><td><b>SDK 中断后工具仍在跑</b></td><td>SDK 是协作式中断——工具调用跑到当前 checkpoint 才停，不会强杀线程。这是 SDK 既有语义，方案如实接受，不额外造强杀逻辑。</td></tr>
+<tr><td><b>在途已上屏 delta</b></td><td>不撤回（和 3.4「不出半截」不同——这里是用户主动取消，已显示的内容如实保留，只停止后续输出）。</td></tr>
+</table></div>
+
+<h2 id="s6">6 · 边界：本阶段不做什么</h2>
+<ul>
+<li><b>不做客户端断连 = 取消</b>：关页面 / 网络断只断连接，轮次继续跑。合并式链路的连接层 <code>doOnCancel</code> 不接到业务取消路径。</li>
+<li><b>不做执行 Pod 挂掉后的中断终态兜底扫描</b>：轮次卡 RUNNING 靠租约 TTL 自愈让新轮次能进；把僵死轮次改为 INTERRUPTED 留待 2.9/9.x 的超时扫描统一做，避免本任务引入全局定时任务。</li>
+<li><b>不做 token 退还</b>：取消前已消耗的 token 计入账本（与 3.4「已消耗不返还」一致），不回滚用量。</li>
+<li><b>不做取消后重新生成 / 重试</b>：取消就是终止，不提供"撤销取消"或"基于已生成部分继续"。</li>
+<li><b>不接企微渠道的取消信号</b>：<code>WecomFeedbackProcessor</code> 的 type=3「取消」目前映射为评分 cancel，与轮次中断是两回事；企微侧接入留后续渠道任务，本阶段只做 HTTP API。</li>
+<li><b>不改 spec / design</b>：沿用已定稿规格，requirements 与 scenarios 原样满足。</li>
+</ul>
+
+<h2 id="s7">7 · 验证方案（对应 2.10 判据）</h2>
+<div class="tw"><table>
+<tr><th>验证项</th><th>方法</th><th>判据</th></tr>
+<tr><td>取消后停止模型输出</td><td>发一个长回答轮次，流式出几个 delta 后调 cancel</td><td>terminal 后不再有 delta；turn.status=INTERRUPTED；日志见 SDK InterruptedException</td></tr>
+<tr><td>租约释放</td><td>取消后立即同会话提交新一轮</td><td>不再 SESSION_BUSY，新轮次正常进入（证明租约已释放）</td></tr>
+<tr><td>terminal 事件收尾</td><td>SSE events 端点观察</td><td>收到 terminal(status=INTERRUPTED, finishReason=cancelled)，连接正常 close</td></tr>
+<tr><td><b>双实例取消</b>（强制）</td><td>起 7070/7071 两实例共享 Redis/MySQL，轮次在 A 执行、cancel 打到 B</td><td>A 收到广播后中断；终态正确落库；这是本任务最重要的 E2E，单实例通过不算</td></tr>
+<tr><td>幂等</td><td>连续调 cancel 两次 / 对已终态轮次取消</td><td>均返回当前状态，不重复广播、不改终态</td></tr>
+<tr><td>越权防护</td><td>用租户 2 的身份取消租户 1 的轮次</td><td>404，轮次不受影响</td></tr>
+</table></div>
+
+<h2 id="s8">8 · 变更清单（已实施）</h2>
+<div class="tw"><table>
+<tr><th>文件</th><th>类型</th><th>职责</th></tr>
+<tr><td><code>controller/TurnController.java</code></td><td>修改</td><td>新增 <code>POST /{turnId}/cancel</code> 端点</td></tr>
+<tr><td><code>service/TurnCancelService.java</code></td><td>新增</td><td>取消核心：归属校验、状态判定、写 Redis 标志 + Pub/Sub</td></tr>
+<tr><td><code>service/impl/TurnServiceImpl.java</code> / <code>TurnChatServiceImpl.java</code></td><td>修改</td><td>两条链路执行循环接取消感知，终态收口落 INTERRUPTED</td></tr>
+<tr><td><code>agent/HarnessAgentRuntime.java</code></td><td>修改</td><td>订阅取消信号、事件循环检查、调 SDK <code>agent.interrupt(ctx)</code></td></tr>
+<tr><td><code>common/RedisKeys.java</code></td><td>修改</td><td>新增 cancel 标志 key 与 Pub/Sub 频道常量</td></tr>
+<tr><td><code>config/RedisPubSubConfig.java</code></td><td>修改</td><td>新增取消频道订阅（若复用现有 Pub/Sub 容器则小改）</td></tr>
+<tr><td><code>common/ErrorCode.java</code></td><td>修改</td><td>取消相关错误码（如 Redis 故障、状态冲突）</td></tr>
+<tr><td>前端 <code>static/index.html</code> / <code>app.css</code></td><td>修改</td><td>流式期间显示取消按钮，terminal=INTERRUPTED 显示"已取消"</td></tr>
+<tr><td><code>src/test/.../TurnCancelServiceTest.java</code></td><td>新增</td><td>幂等、状态判定、越权、Redis 故障单测</td></tr>
+</table></div>
+
+<h2 id="s9">9 · 决策记录（待拍板）</h2>
+<div class="good"><b>6 项决策已于 2026-12-09 全部确认，用户选择「按你推荐的来」</b>——方案已实现并验证，见下表"最终决定"列与 tasks 2.10 完成备注。沿用 3.4 的流程：先方案 → 拍板 → 实现 → 验证 → 勾选。</div>
+<div class="tw"><table>
+<tr><th>#</th><th>决策点</th><th>我的推荐</th><th>理由</th><th>你的决定</th></tr>
+<tr><td>1</td><td>取消粒度</td><td>按 turnId，跨会话不取消</td><td>租约保证同会话同时一轮；按 turnId 语义精确，避免误 Cancel 用户新的轮次</td><td><b>按推荐确认</b></td></tr>
+<tr><td>2</td><td>跨实例信号通道</td><td>Redis 标志 + Pub/Sub，且加每 N 事件轮询兜底</td><td>SDK 中断是进程内的，必须跨实例；Pub/Sub at-most-once 会丢，需兜底</td><td><b>按推荐确认</b></td></tr>
+<tr><td>3</td><td>端点响应语义</td><td>同步 202 Accepted + 当前状态，中断异步完成</td><td>SDK 到 checkpoint 才停，同步等会超时</td><td><b>按推荐确认</b></td></tr>
+<tr><td>4</td><td>取消权限</td><td>仅轮次所属 tenantId + userId，跨租户 404</td><td>防越权取消他人轮次</td><td><b>按推荐确认</b></td></tr>
+<tr><td>5</td><td>已上屏 delta</td><td>不撤回，保留到取消时刻</td><td>delta 已发出不可撤回；用户主动取消不必伪造"干净"输出</td><td><b>按推荐确认</b></td></tr>
+<tr><td>6</td><td>执行 Pod 挂掉的僵死轮次</td><td>本阶段不做兜底扫描，靠租约 TTL 自愈</td><td>避免引入全局定时任务；归 2.9/9.x 超时扫描统一处理</td><td><b>按推荐确认</b></td></tr>
+</table></div>
+
+<footer>方案生成：2026-12-09 ｜ 归属 R1 第 2 组 · 2.10 ｜ 状态：6 项决策已确认，已实现 + 双实例 E2E 验证 + 勾选 tasks 2.10（2026-12-09）</footer>
+</main>
+</div>
+</body>
+</html>

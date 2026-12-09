@@ -1,9 +1,11 @@
 package com.ai.controller;
 
 import com.ai.common.ApiResponse;
+import com.ai.dto.TurnCancelResponse;
 import com.ai.dto.TurnSubmitRequest;
 import com.ai.dto.TurnSubmitResponse;
-import com.ai.entity.Turn;
+import com.ai.dto.TurnView;
+import com.ai.service.TurnCancelService;
 import com.ai.service.TurnChatService;
 import com.ai.service.TurnService;
 import com.ai.service.TurnStreamService;
@@ -38,6 +40,7 @@ public class TurnController {
     private final TurnService turnService;
     private final TurnStreamService turnStreamService;
     private final TurnChatService turnChatService;
+    private final TurnCancelService turnCancelService;
 
     /**
      * 提交提问。身份由过滤器注入 TenantContext，不读请求体身份。
@@ -66,10 +69,23 @@ public class TurnController {
 
     /**
      * 查询轮次终态（SSE 断线兜底）。归属校验在 service 层，跨租户一律 404。
+     * 返回 {@link TurnView} 只读视图（tasks 0.12：entity 不出 service 层）。
      */
     @GetMapping("/{turnId}")
-    public ResponseEntity<ApiResponse<Turn>> getTurn(@PathVariable Long turnId) {
+    public ResponseEntity<ApiResponse<TurnView>> getTurn(@PathVariable Long turnId) {
         return ResponseEntity.ok(ApiResponse.success(turnStreamService.getTurn(turnId)));
+    }
+
+    /**
+     * 取消正在执行的轮次（tasks 2.10）。
+     *
+     * <p>同步返回 202 + 当前状态：SDK 是协作式中断，要跑到下一个 checkpoint 才真正停下，
+     * 同步等待会超时。调用方凭 turnId 订阅 SSE 拿 terminal(status=INTERRUPTED) 终态。
+     * 归属校验与跨租户 404 在 service 层，身份取 TenantContext 不信任请求体。
+     */
+    @PostMapping("/{turnId}/cancel")
+    public ResponseEntity<ApiResponse<TurnCancelResponse>> cancel(@PathVariable Long turnId) {
+        return ResponseEntity.status(202).body(ApiResponse.success(turnCancelService.requestCancel(turnId)));
     }
 
     /**

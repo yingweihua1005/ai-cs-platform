@@ -42,7 +42,16 @@ import org.java_websocket.handshake.ServerHandshake;
 public class WecomWsClient {
 
     /** 客户端状态机：NEW → CONNECTING → SUBSCRIBED →（断开）RECONNECT_SCHEDULED → CONNECTING ... */
-    public enum State { NEW, CONNECTING, SUBSCRIBED, CLOSED }
+    public enum State {
+        /** 初始态：尚未发起连接。 */
+        NEW,
+        /** 连接/订阅进行中。 */
+        CONNECTING,
+        /** 订阅成功，正在收发心跳。 */
+        SUBSCRIBED,
+        /** 终态：显式关闭，不再重连。 */
+        CLOSED
+    }
 
     /** 协议常量：心跳间隔（官方建议 30s）。 */
     private static final long HEARTBEAT_INTERVAL_MS = 30_000L;
@@ -233,6 +242,7 @@ public class WecomWsClient {
      * <p>心跳失败=连接已不可用（服务端踢掉/网络断开）。此时主动 close 底层连接
      * 并走 onDown → 上层触发重连，避免「TCP 半开连接上继续发帧全部静默丢失」。
      */
+    @SuppressWarnings("PMD.AvoidManuallyCreateThreadRule")
     private void startHeartbeat() {
         stopThread(heartbeatThread);
         heartbeatThread = new Thread(() -> {
@@ -288,6 +298,7 @@ public class WecomWsClient {
      * <p>为什么加抖动：主实例切换瞬间，多实例同时进入重连（或主备同时抢建连），
      * 无抖动会同时打到服务端形成连接风暴。
      */
+    @SuppressWarnings("PMD.AvoidManuallyCreateThreadRule")
     private void scheduleReconnect() {
         long delay = Math.min(RECONNECT_BASE_MS * (1L << Math.min(backoffExponent, 5)), RECONNECT_MAX_MS);
         // 抖动 ±20%：避免多线程精确同刻重连

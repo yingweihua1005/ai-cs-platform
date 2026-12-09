@@ -465,6 +465,74 @@ public class DiagnosticRecorder {
     }
 
     /**
+     * 记录 token 用量节点（tasks 3.4）：把本轮 token 汇总与每次调用明细合并进
+     * detail_json 的 {@code usage} 节点，与 guard/tools/subtasks 同一棵 JSON 树。
+     *
+     * <p><b>双写口径</b>：本方法写<b>明细</b>（usage.calls[] 每次模型调用一条），
+     * turn 表四列写<b>汇总</b>（input/output/total/calls）——两者在轮次收口同一处调用、
+     * 数值同源（都来自 Redis 轮账本快照），V1 验证会对账一致。缺一不可：
+     * 列供前端展示与 SQL 对账，明细供排障核对供应商账单。
+     *
+     * <p>读-合并-写语义与 {@link #recordGuardNode} 一致：不覆盖既有节点。观测数据，
+     * 写失败只记 error、不回滚轮次终态。
+     *
+     * @param turnId   轮次 ID
+     * @param input    本轮输入 token 合计
+     * @param output   本轮输出 token 合计
+     * @param total    本轮合计 token
+     * @param calls    每次调用的明细 JSON 字符串列表（来自轮账本 LIST）
+     * @return true 写入成功；false 写入失败（已记日志，调用方无需处理）
+     */
+    public boolean recordUsage(long turnId, int input, int output, int total,
+                               java.util.List<String> calls) {
+        try {
+            LocalDateTime now = LocalDateTime.now();
+            TurnDiagnostic d = findByTurnId(turnId);
+            boolean isNew = false;
+            if (d == null) {
+                d = new TurnDiagnostic();
+                d.setTurnId(turnId);
+                d.setStatus("RUNNING");
+                d.setCreatedAt(now);
+                isNew = true;
+            }
+            ObjectNode root = parseRoot(d.getDetailJson());
+            ObjectNode usage = root.putObject("usage");
+            ObjectNode totals = usage.putObject("total");
+            totals.put("input", input);
+            totals.put("output", output);
+            totals.put("total", total);
+            ArrayNode callArray = usage.putArray("calls");
+            if (calls != null) {
+                for (String detail : calls) {
+                    // 明细由采集侧拼成固定结构（无 PII），坏 JSON 按原始字符串落，不让单条脏数据毁整棵树
+                    if (detail == null || detail.isBlank()) {
+                        continue;
+                    }
+                    try {
+                        callArray.add(objectMapper.readTree(detail));
+                    } catch (Exception parseErr) {
+                        ObjectNode bad = callArray.addObject();
+                        bad.put("raw", PiiPatterns.mask(detail));
+                    }
+                }
+            }
+            d.setDetailJson(objectMapper.writeValueAsString(root));
+            d.setUpdatedAt(now);
+            if (isNew) {
+                diagnosticRepository.save(d);
+            } else {
+                diagnosticRepository.updateById(d);
+            }
+            return true;
+        } catch (Exception e) {
+            log.error("token 用量诊断节点落库失败（不影响轮次）：turnId={} err={}",
+                    turnId, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
      * 按 turn_id 列查诊断行（实体主键是自增 id，{@code getById(turnId)} 语义错误——
      * E2E 实测会查不到已有行而走插入，撞 turn_id 唯一键 DuplicateKeyException）。
      *

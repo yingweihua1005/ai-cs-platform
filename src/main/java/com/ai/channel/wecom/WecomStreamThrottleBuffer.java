@@ -32,6 +32,12 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class WecomStreamThrottleBuffer {
 
+    /** UTF-8 后续字节掩码：后续字节始终满足 (b & 0xC0) == 0x80。 */
+    private static final int UTF8_CONTINUATION_MASK = 0xC0;
+
+    /** UTF-8 后续字节判定值：与掩码按位与的结果。 */
+    private static final int UTF8_CONTINUATION_VALUE = 0x80;
+
     /** 时间窗（毫秒）：窗口内的 flush 只累加不产出。 */
     private final long windowMs;
 
@@ -124,7 +130,7 @@ public class WecomStreamThrottleBuffer {
         }
         // 从 maxBytes 处回退，直到落在字符边界（UTF-8 后续字节以 10 开头）
         int cut = maxBytes;
-        while (cut > 0 && (bytes[cut] & 0xC0) == 0x80) {
+        while (cut > 0 && (bytes[cut] & UTF8_CONTINUATION_MASK) == UTF8_CONTINUATION_VALUE) {
             cut--;
         }
         String result = new String(bytes, 0, cut, StandardCharsets.UTF_8);

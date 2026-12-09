@@ -1,5 +1,7 @@
 package com.ai.channel.wecom;
 
+import com.ai.dto.TurnEvent;
+
 import com.ai.common.RedisKeys;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -150,6 +152,7 @@ public class WecomStreamPusher {
      *
      * @param event 回传事件（turnId + type + content）
      */
+    @SuppressWarnings("PMD.SwitchStatementRule")
     private void onRelayEvent(WecomStreamRelay.StreamRelayEvent event) {
         // 按 turnId 反查渠道上下文：映射过期/不存在 → 明确放弃（不错推旧 req_id）
         Optional<WecomStreamRelay.ChannelContext> ctxOpt = streamRelay.contextOf(event.turnId());
@@ -161,8 +164,8 @@ public class WecomStreamPusher {
         WecomStreamRelay.ChannelContext ctx = ctxOpt.get();
 
         switch (event.type()) {
-            case "delta" -> onDelta(event.turnId(), ctx, event.content());
-            case "terminal" -> onTerminal(event.turnId(), ctx, event.content());
+            case TurnEvent.TYPE_DELTA -> onDelta(event.turnId(), ctx, event.content());
+            case TurnEvent.TYPE_TERMINAL -> onTerminal(event.turnId(), ctx, event.content());
             default -> log.debug("忽略未知回传事件类型：type={}", event.type());
         }
     }

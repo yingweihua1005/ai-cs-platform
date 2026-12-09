@@ -54,6 +54,12 @@ import redis.clients.jedis.JedisPooled;
 @Slf4j
 public class GuardedCompactionMiddleware implements MiddlewareBase {
 
+    /** SDK 压缩占位串 1：摘要不可用（G1 守卫识别为无效摘要）。 */
+    private static final String PLACEHOLDER_SUMMARY_UNAVAILABLE = "(Summary unavailable)";
+
+    /** SDK 压缩占位串 2 前缀：压缩失败信息（G1 守卫识别为无效摘要）。 */
+    private static final String PLACEHOLDER_SUMMARY_FAILED_PREFIX = "(Summarization failed:";
+
     /** 比 SDK 默认压缩中间件（order=1）更外层，先执行。 */
     @Override
     public int order() {
@@ -102,6 +108,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
      * @return 原始或压缩后的事件流；压缩失败时返回未改动 input 对应的流
      */
     @Override
+    @SuppressWarnings("PMD.MethodTooLongRule")
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
                                         Function<ReasoningInput, Flux<AgentEvent>> next) {
         // 只有 ReActAgent 持有可压缩的 AgentState；其他 Agent 类型无状态可提交，直接放行不干预。
@@ -217,8 +224,8 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
         if (summaryText.isEmpty()) {
             return "empty_summary";
         }
-        if (summaryText.contains("(Summary unavailable)")
-                || summaryText.contains("(Summarization failed:")) {
+        if (summaryText.contains(PLACEHOLDER_SUMMARY_UNAVAILABLE)
+                || summaryText.contains(PLACEHOLDER_SUMMARY_FAILED_PREFIX)) {
             return "placeholder_summary";
         }
 

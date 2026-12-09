@@ -30,6 +30,15 @@ public class Tenant {
     /** 状态：ACTIVE / DISABLED。 */
     private String status;
 
+    /**
+     * 单用户每日 token 额度（tasks 3.4，V8 migration）。
+     *
+     * <p>NULL 表示用 {@code ai.cs.model.token.daily-user-quota} 全局默认值——
+     * 多数租户无需单独配置；只有签了不同额度合同的租户才在表里覆盖。
+     * 准入层每次读该列（短 TTL 缓存由 service 层控制），改列即时生效、无需重启。
+     */
+    private Integer dailyTokenQuota;
+
     /** 创建时间。 */
     private LocalDateTime createdAt;
 

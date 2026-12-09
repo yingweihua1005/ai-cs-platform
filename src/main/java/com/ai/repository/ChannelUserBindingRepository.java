@@ -25,6 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ChannelUserBindingRepository extends BaseRepository<ChannelUserBinding> {
 
+    /** 竞态窗口读取重试次数：对方事务毫秒级提交，5 次 × 20ms = 100ms 足够覆盖真实场景。 */
+    private static final int RACED_ROW_MAX_ATTEMPTS = 5;
+
     /** 主账号号源：绑定行创建时从这里分配全局唯一 id。 */
     private final PlatformUserRepository platformUserRepository;
 
@@ -68,7 +71,7 @@ public class ChannelUserBindingRepository extends BaseRepository<ChannelUserBind
      * @param externalUserId  渠道凭证
      * @return 平台主账号 ID（纯数字）
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Long resolveOrCreate(String channel, String externalUserId) {
         // 1) 绝大多数消息命中已有绑定：一次 SELECT 返回，不碰号源
         ChannelUserBinding existing = find(channel, externalUserId);
@@ -108,7 +111,7 @@ public class ChannelUserBindingRepository extends BaseRepository<ChannelUserBind
      * @param externalUserId  渠道凭证
      * @return 胜者绑定行；重试窗口内不可见返回 null
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public ChannelUserBinding readRacedRow(String channel, String externalUserId) {
         return find(channel, externalUserId);
     }
@@ -122,7 +125,7 @@ public class ChannelUserBindingRepository extends BaseRepository<ChannelUserBind
      */
     private ChannelUserBinding waitForRacedRow(String channel, String externalUserId) {
         // 5 次 × 20ms：对方是毫秒级短事务，100ms 窗口足够覆盖真实提交延迟
-        for (int attempt = 0; attempt < 5; attempt++) {
+        for (int attempt = 0; attempt < RACED_ROW_MAX_ATTEMPTS; attempt++) {
             ChannelUserBinding row = selfProvider.getObject().readRacedRow(channel, externalUserId);
             if (row != null) {
                 return row;

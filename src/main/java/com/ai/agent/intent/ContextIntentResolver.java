@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
  * 绝不阻断主链路；补判只补标签不推翻规则（本层仅在规则零命中时被调用，天然满足）。
  *
  * <p>多实例：无状态——会话近况由调用方从 turn 表读取后传入，本类不查存储。
+ * @author ai-cs-platform
  */
 @Component
 public class ContextIntentResolver {
@@ -42,6 +43,12 @@ public class ContextIntentResolver {
     private static final String[] CONTINUATION_PREFIXES = {"那", "再", "帮", "顺便", "然后", "接着",
             "还要", "继续", "另外"};
 
+    /** 补判触发文本长度上限：长句通常自带完整语义，指代词在长句中多指句内成分（限长防误触发）。 */
+    private static final int MAX_TRIGGER_TEXT_LEN = 30;
+
+    /** 标签行分隔符：模型返回的标签串按逗号类符号拆分（中英文逗号、顿号）。 */
+    private static final String TAG_SEPARATOR = "[,，、]";
+
     /**
      * 判定本轮是否需要上下文补判（纯代码判据，零模型调用）。
      *
@@ -60,7 +67,7 @@ public class ContextIntentResolver {
         String trimmed = message.trim();
         int len = trimmed.length();
         // 长文本默认不补判：长句通常自带完整语义，指代词在长句中多指句内成分（限长防误触发）
-        if (len > 30) {
+        if (len > MAX_TRIGGER_TEXT_LEN) {
             return Trigger.NOT_NEEDED;
         }
         // 指代词：出现即依赖上文（长句已在前面临界返回 NOT_NEEDED，此处命中都属短句）
@@ -123,7 +130,7 @@ public class ContextIntentResolver {
         }
         // 只取第一行：模型偶尔输出多行解释时第一行是标签行
         String firstLine = raw.strip().split("\n")[0];
-        for (String part : firstLine.split("[,，、]")) {
+        for (String part : firstLine.split(TAG_SEPARATOR)) {
             String tag = part.strip().toUpperCase();
             if (!tag.isEmpty() && knownTags.contains(tag) && !result.contains(tag)) {
                 result.add(tag);

@@ -26,6 +26,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceIdFilter extends OncePerRequestFilter {
 
+    /** 外部传入 trace-id 的最大可信长度：超长视为异常值丢弃（防日志注入与爆行）。 */
+    private static final int MAX_TRACE_ID_LEN = 64;
+
     /**
      * 为当前请求绑定 traceId，并在请求结束后清理。
      *
@@ -65,7 +68,7 @@ public class TraceIdFilter extends OncePerRequestFilter {
      * @return true 表示可安全使用
      */
     private boolean isAcceptable(String value) {
-        if (value == null || value.isEmpty() || value.length() > 64) {
+        if (value == null || value.isEmpty() || value.length() > MAX_TRACE_ID_LEN) {
             return false;
         }
         for (int i = 0; i < value.length(); i++) {

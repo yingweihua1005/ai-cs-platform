@@ -28,9 +28,14 @@ import org.springframework.context.annotation.Configuration;
  *   <li>多 server 形态（R3）：领域 Agent 按 client id 绑定 server（design §2），
  *       工具集从所绑 server 动态全量注册——工具名不出现在任何配置里。</li>
  * </ul>
+ * @author ai-cs-platform
  */
 @Configuration
 public class McpToolkitConfig {
+
+    /** base-url 裸 host:port（无路径）判定：命中则补默认端点 /mcp，有路径则尊重原值。 */
+    private static final java.util.regex.Pattern BARE_HOST_PATTERN =
+            java.util.regex.Pattern.compile("https?://[^/]+");
 
     private static final Logger log = LoggerFactory.getLogger(McpToolkitConfig.class);
 
@@ -73,7 +78,7 @@ public class McpToolkitConfig {
     private static String joinUrl(String baseUrl, String endpoint) {
         String root = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         // base-url 无任何路径（裸 host:port）时补默认端点；有路径（如已含 /mcp）则尊重原值
-        if (root.matches("https?://[^/]+")) {
+        if (BARE_HOST_PATTERN.matcher(root).matches()) {
             String path = (endpoint == null || endpoint.isBlank()) ? "/mcp"
                     : (endpoint.startsWith("/") ? endpoint : "/" + endpoint);
             return root + path;

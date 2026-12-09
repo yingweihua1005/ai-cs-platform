@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
  * </ul>
  *
  * <p>线程安全：关键词表在构造期预编译为不可变结构；Pattern 线程安全可并发匹配。
+ * @author ai-cs-platform
  */
 @Component
 public class IntentRouter {

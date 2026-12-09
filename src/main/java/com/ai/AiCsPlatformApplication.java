@@ -24,12 +24,14 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * <p>多实例语义：本应用是无状态服务，任意实例可处理任意请求；跨请求/跨轮次/跨会话状态一律在
  * MySQL / Redis / Kafka，进程内只保留请求级与单轮级状态且必然清理（CONSTITUTION §4）。
  *
+ * <p>类上注解说明：{@code @ConfigurationPropertiesScan} 扫描 com.ai.config 包的类型化
+ * 配置类，避免散落 @Value（后期接 Apollo 时无需满工程改造）；{@code @EnableScheduling}
+ * 开启定时补偿任务（M2 记忆向量化 PENDING 重试），多实例语义靠 Redis 分布式锁保证单执行。
+ *
  * @author ai-cs-platform
  */
 @SpringBootApplication
-// 扫描 @ConfigurationProperties 类型化配置类，避免散落 @Value（后期接 Apollo 时无需满工程改造）
 @ConfigurationPropertiesScan("com.ai.config")
-// 定时补偿任务（M2 记忆向量化 PENDING 重试）；多实例靠 Redis 分布式锁保证单执行
 @EnableScheduling
 public class AiCsPlatformApplication {
 

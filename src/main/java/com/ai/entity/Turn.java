@@ -60,6 +60,30 @@ public class Turn {
     /** 本轮召回命中的长期记忆 ID 列表（JSON 数组，M2 可观测）。 */
     private String recalledMemoryIds;
 
+    /*
+     * ── token 计量四列（tasks 3.4，V8 migration）────────────────────────
+     * 值来自 Redis 轮级账本（aics:token:turn:{turnId}），在轮次收口时一次写入。
+     * 这四列是平台对账（SQL SUM）与前端展示的唯一事实源；detail_json.usage.calls[]
+     * 另存每次调用明细供排障。守卫拦截/失败轮次为 0，不污染对账。
+     */
+    /** 本轮输入 token 合计（各次模型调用累加，供应商 usage 口径）。 */
+    private Integer inputTokens;
+
+    /** 本轮输出 token 合计（各次模型调用累加）。 */
+    private Integer outputTokens;
+
+    /** 本轮 token 合计（input + output，与供应商 total_tokens 对齐）。 */
+    private Integer totalTokens;
+
+    /** 本轮模型调用次数（按 replyId 幂等去重后的次数）。 */
+    private Integer modelCalls;
+
+    /**
+     * 本轮费用（万分之一元，整数）：V8 已预留列但本阶段不写入（用户拍板只显示 token）。
+     * 定价/换算留 R6 计费阶段；先留字段避免届时要再改一轮 migration 与实体。
+     */
+    private Long costMicroCny;
+
     /** 链路追踪号。 */
     private String traceId;
 

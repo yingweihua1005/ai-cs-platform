@@ -44,6 +44,7 @@ import org.springframework.stereotype.Component;
  * <p><b>多实例</b>：构建产物是无状态单例（call 之间无状态，按 (userId, sessionId)
  * 隔离），与主 Agent 相同的多 Pod 语义；启动期构建在每 Pod 各执行一次，工具快照
  * 一致（同一 server 的 tools/list）。
+ * @author ai-cs-platform
  */
 @Slf4j
 @Component
@@ -100,6 +101,7 @@ public class DomainAgentRegistry {
      *
      * @param domain 领域配置
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private void buildDomainAgent(AiCsProperties.Agent.Domain domain) {
         // ── 1) Toolkit：所绑 server 动态全量注册（fail-fast）──
         Toolkit toolkit = new Toolkit();
@@ -275,6 +277,11 @@ public class DomainAgentRegistry {
     /**
      * 构建模型实例（与主 Runtime buildModel 同构，代理按端点配置）。
      *
+     * <p>超时/重试同构接线（tasks 3.2）：注入 SDK ExecutionConfig，领域 Agent 属对话主链路，
+     * 用端点自身的 timeout-ms/max-retries 预算（primary 端点值）；retryOn 用 SDK 原生
+     * RETRYABLE_ERRORS 谓词（429/5xx/超时/网络错误可重试，其余 4xx 不重试），
+     * 退避与主 Runtime 一致写死 1s 起 / 8s 封顶。
+     *
      * @param ep 端点配置
      * @return 模型实例
      */
@@ -288,6 +295,15 @@ public class DomainAgentRegistry {
                         .maxCompletionTokens(ep.getMaxCompletionTokens())
                         .reasoningEffort(ep.getReasoningEffort() == null || ep.getReasoningEffort().isBlank()
                                 ? null : ep.getReasoningEffort())
+                        // 超时/重试预算（tasks 3.2）：与主 Runtime 同构注入，避免领域 Agent
+                        // 跑在 SDK 默认的 5 分钟/3 次上
+                        .executionConfig(io.agentscope.core.model.ExecutionConfig.builder()
+                                .timeout(java.time.Duration.ofMillis(ep.getTimeoutMs()))
+                                .maxAttempts(ep.getMaxRetries() + 1)
+                                .initialBackoff(java.time.Duration.ofSeconds(1))
+                                .maxBackoff(java.time.Duration.ofSeconds(8))
+                                .retryOn(io.agentscope.core.model.ExecutionConfig.RETRYABLE_ERRORS)
+                                .build())
                         .build());
         if (ep.getProxyHost() != null && !ep.getProxyHost().isBlank()) {
             builder.proxy(io.agentscope.core.model.transport.ProxyConfig.http(

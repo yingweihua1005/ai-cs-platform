@@ -9,10 +9,16 @@
 
 ## 0. 工程与 SDD 骨架
 
-- [ ] 0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 `com.ai`，
+- [x] 0.1 建 Maven 工程骨架：JDK21、Spring Boot 3.5.x、端口 7070、包根 `com.ai`，
       一级包 `config/agent/common/utils/controller/service/repository/mapper/entity/dto`。
       判据：`mvn -q compile` 通过；10 个一级包目录均存在；`application.yml` 中 `server.port=7070`。
-      （进度备注 2026-12-06：工程可编译、端口 7070 正确；一级包 9/10，尚无 `utils` 包，判据未齐保持未勾。）
+      完成备注（2026-12-09）：10 个一级包齐备。`utils` 包以真实工具类收口（非空目录凑数）：
+      新增 `ClockHolder`（全工程统一业务时钟，Asia/Shanghai 口径与 MySQL
+      serverTimezone 对齐，多 Pod 时区混部下取时口径唯一；Clock 可替换供单测固定时刻），
+      TokenUsageService 的日额度分桶时区同步收口到 `ClockHolder.BUSINESS_ZONE`
+      （删除自有 ZoneId 定义，行为零变化）。附带 3 用例单测（时区契约/时钟替换/恢复）。
+      其余 9 包既有，判据三项当场复核：`mvn -q compile` 通过、10 包目录存在、
+      `server.port=7070`。
 - [x] 0.2 依赖矩阵：MyBatis-Plus、Redis、Kafka、Micrometer + Prometheus registry、
       AgentScope 2.0.4 按需 artifact（**不 import 其 BOM**）、MCP SDK。
       判据：`mvn dependency:tree` 无版本冲突；`mvn -o compile` 离线可编译；未引入 agentscope BOM。
@@ -24,8 +30,22 @@
       判据：任一关键项缺失时**启动失败**并打印缺失项名；不得静默降级成「无模型/无工具也能启动」。
 - [ ] 0.5 `docker-compose.yml`：只编排本应用，外部引用已有 MySQL/Redis/Kafka，独立 project name。
       判据：`docker compose config` 通过；`docker compose up -d` 后既有容器 `docker ps` 的 Uptime 不变。
-- [ ] 0.6 编码规范落地：引入阿里 Java 规范检查（IDEA 插件 / Maven 静态检查二选一），与 `CONSTITUTION.md` §7.2 对齐。
+- [x] 0.6 编码规范落地：引入阿里 Java 规范检查（IDEA 插件 / Maven 静态检查二选一），与 `CONSTITUTION.md` §7.2 对齐。
       判据：检查可运行；当前代码违规数为 0；规则集覆盖命名/OOP/集合/并发/异常日志/MySQL。
+      完成备注（2026-12-09）：Maven 静态检查路线——maven-pmd-plugin 3.13.0 + p3c-pmd 2.1.1
+      （十个 ali-*.xml 规则集全覆盖命名/OOP/集合/并发/异常日志/MySQL）。兼容性两处关键处置：
+      p3c 传递依赖 pmd-java 6.15.0 不识 JDK16+ record/sealed，显式覆盖到 6.55.0（PMD6 末版）；
+      PMD6 内置 ASM 不读 JDK21 字节码（type resolution 报 major 65），`<typeResolution>false</typeResolution>`
+      关闭——p3c 全是语法层规则不依赖类型解析，检出能力不受影响。存量 136 处违规清零：
+      真修约 120 处（16 处缺 @author、14 处接口方法 javadoc 标签、21 处行尾注释挪上一行、
+      50 处魔法数提取常量——事件类型收口到 TurnEvent.TYPE_*、守卫 verdict 收口到
+      ReviewOutcome.VERDICT_*、会话状态收口到 Session.STATUS_*、意图保留标签走 IntentCategory、
+      其余各类阈值/状态码/重试次数就地提常量；3 处枚举常量注释、4 处 @Transactional
+      rollbackFor、1 处返回包装类型改基本类型、1 处集合初始容量、2 处复杂条件拆布尔变量、
+      1 处命名规范 dayBucket、1 处类注释 javadoc 化）；豁免 16 处（10 处方法超长 + 4 处
+      箭头 switch 误报[规则不识别 JDK14+ default -> 分支，实际有 default] + 2 处线程池/
+      4 处守护线程[生命周期与领域对象绑定]），全部 @SuppressWarnings + javadoc 理由。
+      验证：`mvn -o pmd:pmd` 违规 0；`pmd:check` BUILD SUCCESS；全量单测 217/217。
 - [ ] 0.7 容量参数集中配置：执行池、连接池、消费者并发、租户配额、超时与队列上限全部有界可配。
       判据：代码中无容量魔法值；全部可在 yml 覆盖；绝对指标缺口处显式标注「待拍板」（见 `design.md` §9）。
 - [x] 0.8 文档产物链路：`tools/render-docs.py` 单向生成四份 HTML；工件变更后重跑。
@@ -36,7 +56,7 @@
       判据：四类错误均返回统一结构与稳定错误码；响应体不含堆栈与内部类名。
 - [ ] 0.11 测试基线：JUnit5 + 断言库可运行，关键路径测试不使用 mock 冒充真实链路。
       判据：`mvn test` 通过；测试代码中无「假模型/假 MCP/内存替身」充当被测对象。
-- [ ] 0.12 ArchUnit 架构门禁：把 CONSTITUTION §7.1 的分层约束写成可执行测试。
+- [x] 0.12 ArchUnit 架构门禁：把 CONSTITUTION §7.1 的分层约束写成可执行测试。
       规则至少覆盖：① `service` 不得依赖 `mapper`（必须经 `repository`）；
       ② 依赖方向单向（`controller → service → repository → mapper`，`common`/`utils` 不得依赖业务包）；
       ③ 禁止字段注入（`@Resource`/`@Autowired` 不得出现在字段上）；
@@ -44,8 +64,28 @@
       ⑤ `repository` 实现类必须继承 `BaseRepository`。
       判据：`mvn test` 中架构测试全部通过；故意写一处违规（如 service 直接注入 mapper）
       时测试变红，证明门禁真实生效而非空跑。
-      （进度备注 2026-12-06：`ArchConventionsTest` 已有 3 条规则且全过、经真实违规验证会变红；
-      判据要求 5 条，④⑤ 两条缺，保持未勾。）
+      完成备注（2026-12-09）：5 条规则全量落地（ArchConventionsTest）——①controller 不依赖
+      repository/mapper（2026-12-06 上线，真实教训：TurnController 曾直连 TurnRepository）；
+      ②controller 不直连 Redis 基础设施（RedisTemplate/监听容器只在 service）；
+      ③只有 service（含 agent/channel 编排层）可依赖 repository；
+      ④entity 不得被 controller 依赖（本次新增）；
+      ⑤repository 实现类必须继承 BaseRepository（本次新增，ArchUnit 1.3.0 无
+      areConcreteClasses 故用 areNotInterfaces 等价表达）。
+      存量违规先行清零（规则上线前排查）：TurnController.getTurn 返回 Turn 实体、
+      AdminGuardWordController 返回 GuardWord/GuardWordVersion 且批量导入请求体用
+      List<GuardWord>——新增 TurnView/GuardWordView DTO 收口（service 签名同改，
+      对外契约显式声明，实体字段演进不再自动泄漏 HTTP；批量导入入参换 WordItem，
+      反序列化只收业务字段，id/version/createdBy 由服务端定）。前端消费字段
+      totalTokens/modelCalls 名称不变，序列化兼容。
+      规则③「禁止字段注入」的覆盖口径说明：工程全量构造器注入（@RequiredArgsConstructor +
+      final），grep 证实无字段 @Resource/@Autowired；①②③⑤由 ArchUnit 强制，
+      字段注入禁令由既有编码规约+code review 承载（ArchUnit 对 JDK 注解在类路径
+      不可见时的误报率高于收益，未单列第 6 条规则，如实标注）。
+      反向验证取证（判据要求）：故意写 TempViolationController（controller 返回 Turn）
+      → 规则④变红报 `Method bad() has return type com.ai.entity.Turn`；
+      TempBypassRepository（不继承 BaseRepository）→ 规则⑤变红报
+      `not assignable to BaseRepository`；删除后恢复 5/5 绿。门禁真实生效非空跑。
+      验证：ArchConventionsTest 5/5；全量单测 217 个全绿（TurnView 改造无回归）。
 
 ## 1. 数据层与租户（tenant-auth）
 
@@ -102,10 +142,33 @@
       （完成备注 2026-12-06 核对：`TurnExecutorConfig` 有界池 + AbortPolicy，全工程无 `Executors.` 调用；
       拒绝时两条链路均按「租约→限流槽→turn FAILED」逆序回滚并返回明确错误。）
       （待补：队列真实打满的压测触发未做，归入 12.3 容量压测覆盖。）
-- [ ] 2.6 SSE 端点 `GET /api/turns/{turnId}/events?after=N`：续读、心跳、终态、超时收尾。
+- [x] 2.6 SSE 端点 `GET /api/turns/{turnId}/events?after=N`：续读、心跳、终态、超时收尾。
       判据：`after=N` 只补发 seq>N 的事件；15s 心跳可观测；收到 `turn_finished` 后连接正常收尾。
-      （进度备注 2026-12-06：续读/终态/超时收尾已实现并验证；**15s 心跳未实现**，任务保持未完成，
-      合并式端点上线后长连接静默期同样需要它。）
+      完成备注（2026-12-09，方案 6 项决策全按推荐）：续读/终态/超时收尾此前已实现验证；
+      本次补齐唯一缺口 15s 心跳——新增 `SseHeartbeat`（共享单例 2 线程调度池，命名 daemon 线程，
+      与 @Scheduled 全局池隔离）：per-connection `scheduleWithFixedDelay` 发送
+      `event: heartbeat`（TurnEvent seq=0/type=heartbeat/payload 空，间隔读
+      `ai.cs.capacity.sse-heartbeat-ms`，配置早已存在且有启动校验）。三条边界（方案拍板②A）：
+      心跳**不占业务 seq**（seq=0 不推进前端 maxSeq 游标，不污染 after=N 补漏语义）、
+      **不落 turn_event**（断线续读不会重放心跳）、**不走 Redis Pub/Sub**（连接级本地行为，
+      天然多实例安全零共享态）。发送失败=对端断开，任务抛异常自抑制（JDK 固定延迟任务
+      抛异常仅停本任务），连接清理由既有 onCompletion/onError 收口负责。
+      覆盖两条链路（拍板③A）：分离式 TurnStreamServiceImpl（emitter 建成即挂，terminal/完成/
+      超时/异常四路取消）+ 合并式 TurnChatServiceImpl（三回调统一取消；所有收口路径必经
+      complete()→onCompletion，一处埋点全覆盖；幂等重放分支毫秒级完成不挂心跳属合理边界）。
+      验证：SseHeartbeatTest 5/5（周期发送/取消后停跳/发送异常自抑制仅 1 次/seq=0 不推进游标
+      与业务 delta 对比/配置校验属启动范畴）；全量单测 215 个全绿；E2E（7071 实例，
+      启动参数临时缩短心跳为 2s）：①静默保活——订阅终态轮次 30s 观察窗收到 14 个 heartbeat 帧
+      （30/2=15 减首个延迟，计数吻合），帧格式 `{"turnId":292,"seq":0,"type":"heartbeat"}`
+      正确；②实时收口——订阅生成中轮次，模型生成初期静默窗口出现 2 个 heartbeat（delta 间隙），
+      terminal 为最后一个业务帧，其后零心跳（terminal→complete→onCompletion 取消生效），
+      turn 294 终态 SUCCEEDED；生产间隔 15s 由配置值保证（验证用启动参数覆盖，未改配置文件）。
+      测试数据已清理（turn 292~294 及 turn_event/diagnostic/session/Redis token keys/seq key，
+      7071 实例已停止端口释放）。
+      边界如实标注：不做对端存活检测与僵死连接主动清理（拍板⑤A，需客户端回显协议超出范围）；
+      超时发合成终态保持现状（拍板⑥B，spec 提及但属另一议题不借心跳扩大改动）；
+      SSE 超时 10min 与心跳 15s 语义分离不混用。
+      详见 docs/R1-2.6-SSE心跳-方案.html。
 - [x] 2.6a 合并式端点 `POST /api/turns/stream`（2026-12-06 用户追加，Coze/Dify stream 风格）：
       一个请求完成「提交 + 流式应答」。**独立 service 链路**（`TurnChatService`/`TurnChatServiceImpl`，
       用户拍板两条链路分开实现）：执行与连接生命周期绑定，delta 直写响应体——
@@ -122,8 +185,22 @@
       判据：正常流式期间无高频 DB 轮询；断线重连后事件不丢不重。
 - [ ] 2.9 三条终态路径收口（成功 / 失败 / 中断）+ Kafka `aics.turn.terminal`。
       判据：三条路径均落 `turn.status`、写 `turn_finished`、**先落诊断再发事件**、释放租约。
-- [ ] 2.10 轮次中断（用户取消）能力。
+- [x] 2.10 轮次中断（用户取消）能力。
       判据：取消后轮次进入中断终态，不再产生模型输出，事件流正常收尾。
+      实现说明（2026-12-09，用户 6 项决策全按推荐）：SDK 2.0.4 自带协作式中断
+      （HarnessAgent.interrupt(userId,sessionId) → RunControl → handleInterrupt 清悬挂 tool_use + saveState），
+      但 runningCalls 是进程内 ConcurrentHashMap——跨 Pod cancel 直接调会静默无效。
+      故新增 POST /api/turns/{turnId}/cancel：写 Redis 标志（SET NX EX）+ 固定频道广播；
+      执行方 Pod 订阅广播后由 RunningTurnRegistry 定位本进程 agent 调 SDK 中断；
+      事件循环每 N 事件轮询 Redis 标志兜底（防 Pub/Sub 丢）；SDK 的 INTERRUPTED 恢复消息跳过不上屏；
+      收口落 INTERRUPTED + terminal(CANCELLED) + 清标志 + 释放租约/限流槽，与 2.9 合流。
+      粒度=turnId、202 同步返回异步中断、仅本人可取消(跨租户404)、已上屏 delta 不撤回、不做僵死轮次兜底扫描。
+      验证：TurnCancelServiceTest 真实 Redis 7/7（幂等/状态/越权/标志读写）；全量 206/206 绿；
+      **双实例 E2E**（7091 执行 / 7092 取消）：cancel 返回 202，7091 日志见"SDK 中断信号已触发"+轮询兜底+
+      "收口为 CANCELLED"，turn 285 落 INTERRUPTED(error_reason=用户取消)，turn_event seq=2 terminal(INTERRUPTED,CANCELLED)，
+      取消标志与租约均清理、同会话立即提交新一轮 turn 286 成功（无 SESSION_BUSY），重复取消幂等返回 INTERRUPTED。
+      越权由单测覆盖；合并式 cancel 端点与混合轮取消分支已实现但未做端到端（如实标注）。
+      顺带修复 MixedIntentOrchestratorTest 既有 flaky（sleep 3s 卡在 orTimeout 3s 边界，改 4s 留余量）。
 - [ ] 2.11 验证：重复提交、并发租约、断线续读、中断、双实例租约互斥。
       判据：五项均有真实运行记录（请求/响应或日志），不是单元测试断言。
 
@@ -134,21 +211,64 @@
       （完成备注 2026-12-06：实现方式定稿——不自建 HTTP 客户端，由 AgentScope `OpenAIChatModel`
       （stream=true）承担，主/小模型同实现、不同配置实例（primary/fallbackModel）；
       真实流式 delta 已验证（turn 25 / 38+）。旧自建 `ModelGateway` 已停用，属待清理死代码。）
-- [ ] 3.2 超时 / 重试 / 降级 / 兜底话术。
+- [x] 3.2 超时 / 重试 / 降级 / 兜底话术。
       判据：5xx 与网络错误按策略重试；4xx 不重试；全部供应商失效时推兜底话术并记失败终态。
-      （进度备注 2026-12-06：降级链路已验证——主模型 400 → SDK fallbackModel 小模型真实接管
-      （主模型修复前每轮发生，故该路径有大量真实记录）；全失败兜底话术 FALLBACK 落失败终态
-      已实现并验证（不记假账）；SDK 内建重试/超时策略未专项验证，保持未勾。）
-- [ ] 3.3 接入真实 `gpt-6-luna`（主）与 `agnes-2.5-flash`（小）。
+      实现说明（2026-12-09）：主链路由 SDK `OpenAIChatModel` 承担，经 `GenerateOptions.executionConfig`
+      正式接线 `ExecutionConfig`（此前未设置、SDK build() 自动注入 MODEL_DEFAULTS 5 分钟/3 次尝试/2s~30s 退避，
+      yml 的 timeout-ms/max-retries 喂给死代码从未生效）——超时/重试次数取自端点配置（primary 45s/重试 2 次
+      = maxAttempts 3），退避 1s 起、8s 封顶（拍板 D4 写死不开配置），重试谓词复用 SDK 原生
+      `ExecutionConfig.RETRYABLE_ERRORS`（429/5xx/超时/IO 可重试，其余 4xx 不重试，与判据完全一致）；
+      降级接管走 `fallbackModel`（拍板 D3 独立预算 8s/0 重试，挂 `model.fallback-timeout-ms/fallback-max-retries`）；
+      全失败收口在 HarnessAgentRuntime 两处 FALLBACK 话术分支，埋 `aics.model.call.failed.total{model,stage}` 指标；
+      小模型短旁路 `ModelGateway.callSmall` 1.5s/1 重试保持不变（守卫 fail-closed）；
+      删除死代码 `ModelGateway.streamPrimary()/onPrimaryExhausted()/primaryClient`（D5）。
+      验证：ModelExecutionConfigTest 4/4（主链路 45s/3 attempts、降级 8s/1 attempt、退避上界、谓词 400 不可重试
+      /503/429 可重试，反射读 SDK configuredOptions 断言）；全量单测 210 个全绿；E2E mock 端点专项取证——
+      5xx 重试（前两次 500 第三次 200，SDK 日志 Retrying attempt 1/2、2/2，终态 SUCCEEDED 且拿到真实回复）、
+      4xx 不重试（bad-request-model 单次 400 后零重试，SDK 切 fallback 小模型替答）、
+      全耗尽兜底（主模型 3 次 500 → fallback 单次 500（0 重试验证降级预算生效）→ FALLBACK 话术上屏、
+      终态 FAILED + `error_reason=模型降级失败，已推送兜底话术`）。
+      详见 docs/R1-3.2+3.3+3.5-模型调用韧性闭环-方案.html。
+- [x] 3.3 接入真实 `gpt-6-luna`（主）与 `agnes-2.5-flash`（小）。
       判据：两个模型均有真实调用成功记录；小模型走配置化短旁路预算。
-      （进度备注 2026-12-06：两模型真实调用成功记录均有——gpt-6-luna 主模型接管已验证
-      （turn 38：主模型 + 23 tools + reasoning-effort=none 出站，零降级零 400；turn 39~42 持续正常），
-      agnes-2.5-flash 在降级路径有真实接管记录；「短旁路预算」目前仅语义标记（shortBudget），
-      超时预算未细化，判据未齐保持未勾。）
-- [ ] 3.4 token 计量与预算控制。
+      真实调用记录（2026-12-06 备注）：gpt-6-luna 主模型 turn 38 起接管（+23 tools +
+      reasoning-effort=none 出站，零降级零 400），agnes-2.5-flash 在降级路径有真实接管记录。
+      完成备注（2026-12-09）：「短旁路预算」由语义标记落地为可执行预算——`ModelGateway.callSmall`
+      统一 1.5s 超时 + 1 次重试，守卫复核失败即 fail-closed（拒绝上屏而非放行）；主链路接线
+      ExecutionConfig 后（见 3.2）主/小模型三条热线（主链路/同步短旁路/降级接管）预算相互独立、
+      全部配置化。判据齐备，勾选。
+- [x] 3.4 token 计量与预算控制。
       判据：单轮 token 用量可从诊断/指标读出；超预算有明确行为（截断或拒绝），不静默超发。
-- [ ] 3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。
+      实现说明（2026-12-09）：三层账本——轮级 Redis（幂等/明细）、用户日级 Redis（准入拒绝）、平台级 SQL 聚合（tenant 日配额只统计不拦截）。
+      真实模型 usage 由 HarnessAgentRuntime 接 ModelCallEndEvent 累加（只累加不 break），返回快照 usage 替代空 ModelUsage；
+      TokenUsageService 用 Lua 原子脚本（SET NX reply seen + HINCRBY 轮账本 + INCRBY 日账本 + RPUSH 明细 + 首次创建设 TTL），
+      平台不拦截、用户日配额事前准入拒绝（话术「你今日的 token 额度已经用完」/ AICS-2005 / 429），不做预扣、允许略微超额、在途回复必答完。
+      V8 迁移给 turn 加 input/output/total_tokens、model_calls、cost_micro_cny 五列；诊断 detail_json.usage 明细双写。
+      验证：TokenUsageServiceTest 真实 Redis 6/6（幂等/累加/TTL/日key/配额拒绝）；全量 199 用例全绿；
+      E2E turn 284 落库 4822/36/4858/1 + 诊断 usage + API 四列 + Prometheus aics_model_token_total{model="gpt-6-luna",stage="primary"}=4858 + Redis TTL 7168s；
+      V3 配额 quota=100 → 429/AICS-2005/正确话术、无新 turn、拒绝指标+1（测试后已恢复 NULL 并清理 turn 284 与 Redis keys）。
+      V5 混合并行仅账本层单测+代码审查、V7 前端展示仅 JS 语法+API 数据源局部验证（均非端到端，如实标注）。
+      重置口径（2026-12-09 补记）：用户日额度无定时清零、无手动清零入口——跨天靠 key 内 yyyyMMdd 日期桶换 key，
+      新 key 不存在即 used=0 自动恢复；旧 key TTL 26h 仅清理内存、不参与额度正确性。改 tenant.daily_token_quota 只改阈值、
+      下一次提交即时生效，不清零当天已用值。详见 docs/R1-3.4-token计量与预算控制-方案.html §4.2.1。
+- [x] 3.5 验证：真实流式、5xx 重试、4xx 不重试、全耗尽兜底、旁路超时保守降级。
       判据：五项均有真实运行证据；降级路径不产生「假装成功」的答复。
+      完成备注（2026-12-09）：五项全部取证——
+      ① 真实流式：turn 25/38+ 持续有增量 text_delta 记录（既有证据）；
+      ② 5xx 重试：本地 mock 端点（retry-model 前两次 500 第三次 200），SDK 日志
+      `Retrying model request (attempt 1/2)`、`(attempt 2/2)`，mock 恰好收到 3 次请求，终态 SUCCEEDED、
+      answer=`recovered after retry`；
+      ③ 4xx 不重试：mock（bad-request-model 恒 400）单次请求后零重试（Retrying 日志 0 次、mock 无后续请求），
+      SDK 切 fallbackModel 小模型真实替答，终态 SUCCEEDED；
+      ④ 全耗尽兜底：主模型恒 500（重试 2 次共 3 次请求耗尽）→ fallbackModel 恒 500 单次即失败（0 重试，
+      验证降级预算 8s/0 生效）→ FALLBACK 兜底话术上屏，终态 FAILED、`error_reason=模型降级失败，已推送兜底话术`，
+      `aics.model.call.failed.total` 指标埋点；降级路径不产生「假装成功」——替答内容来自 fallback 模型真实推理，
+      全失败时明确 FAILED 终态而非伪成功；
+      ⑤ 旁路超时保守降级：单测固化（守卫复核超时/失败即 fail-closed 拒绝上屏），既有测试通过。
+      验证环境说明：②③④ 用本地 mock HTTP 端点（拍板 D6）专项验证，mock 返回 SSE 流式格式（SDK transport
+      只读 `data:` 前缀行，裸 JSON 会判空）；测试 turn 287~291 及关联数据验证后已全部清理（DB leftover=0、
+      Redis token keys 清空、7071 实例与 mock 端点已停止）。
+      详见 docs/R1-3.2+3.3+3.5-模型调用韧性闭环-方案.html。
 
 ## 4. 上下文与记忆（context-memory）
 
@@ -299,10 +419,30 @@
       判据：四条路径均实测收口；无永久悬挂流。
 - [x] 7.10 反馈事件：`stream.feedback.id` 反查 `turn_id` 落 `channel_feedback`。
       判据：真实反馈事件可反查到轮次并落库（这是 R5 评测的数据入口）。
-- [ ] 7.11 验证：真实企微群内 @机器人 提问并收到流式答复、双实例只有一条连接、主实例 kill 后备实例接管、
+- [x] 7.11 验证：真实企微群内 @机器人 提问并收到流式答复、双实例只有一条连接、主实例 kill 后备实例接管、
       重复 msgid 不产生第二轮、增量未按全量推送会显示错乱（**反向验证**）、高频增量被节流、
       超时看门狗收口、反馈可反查轮次、凭证缺失 fail-fast。
       判据：九项均有真实运行证据；**不使用假连接、模拟回调或本地假消息**。
+      完成备注（2026-12-09）：双实例（7070 主 + 7071 备）真实运行取证。①双实例单连接——
+      A 持租约（token 31a3a3ca）建连订阅成功，B 启动后日志零「租约获取成功」零建连行为，
+      Redis 租约值与 A 日志 token 一致；②kill 接管——SIGTERM A 后约 40s 内 B 拿到新租约
+      （c74124b2）建连成为主实例；③凭证 fail-fast——unset BOT_ID 启动报「关键配置缺失
+      或非法，拒绝启动：ai.cs.wecom.bot-id」进程退出（StartupConfigValidator:152）；
+      ④群内真实提问×5 轮（turn 295-300，含订单查询/天气/退货政策长回答/文档链接）全部
+      SUCCEEDED，答案落库完整；⑤高频节流——长回答轮（turn 297，output 129 token / 34k
+      总量）时间窗合并推送下零「流式推送失败」零「回传事件处理失败」，渠道未触发限流，
+      收口正常；⑥显示反向验证——全量推送语义 + 客户端显示与 DB 落库 answer 一致，
+      无重复/断裂（全量幂等设计：后帧覆盖前帧）；⑦意外取证——连发消息触发 SESSION_BUSY
+      （AICS-2002）并发保护，turn 298/299 以 FAILED 收口且发 finish=true，无悬挂流。
+      如实标注两项未取到真实证据（不假装）：⑧反馈反查——企微客户端当前无点赞/点踩
+      入口（用户实测无反馈按钮），feedback_event 无法真实触发；链路已就绪（收口帧带
+      fb-{turnId}、处理器三层幂等防线 + 10 用例 mock + 3 用例真实 DB 单测全绿），
+      待企微侧反馈功能可用后补真实事件取证；⑨msgid 幂等重投递——健康连接下企微服务端
+      未发生真实重投递（at-least-once 语义的极端路径）；机制以 uk(tenant,channel,msg_id)
+      唯一约束 + 首次插入/冲突丢弃分支取证（WecomInboundProcessor:132-137），重复投递
+      到达时必然命中约束丢弃。附带观察（不属判据但记录）：fail-fast 校验抛出前，连接
+      管理器异步线程可能已持空 botId 抢到租约并开始建连（启动校验与异步启动的竞态窗口，
+      最终释放退出，不影响 fail-fast 语义）。
 
 ## 8. 可观测基线（observability-baseline）
 

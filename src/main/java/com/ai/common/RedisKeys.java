@@ -49,6 +49,24 @@ public final class RedisKeys {
     /** 会话蒸馏定时扫描的分布式锁（M3）：多 Pod 单执行，TTL 兜底自愈。 */
     public static final String SESSION_DISTILLATION_LOCK = PREFIX + "session:distillation:lock";
 
+    /** 轮级 token 账本前缀，后接 turnId：Redis HASH，INCRBY 原子累加，TTL 2h（tasks 3.4）。 */
+    public static final String TURN_TOKEN = PREFIX + "token:turn:";
+
+    /** 用户日 token 账本前缀，后接 tenantId:userId:yyyyMMdd：Redis STRING，TTL 次日+2h（tasks 3.4）。 */
+    public static final String USER_TOKEN_DAY = PREFIX + "token:user:";
+
+    /** replyId 幂等键前缀，后接 replyId：SET NX EX，防 SDK 重放重复计数（tasks 3.4）。 */
+    public static final String TOKEN_REPLY_SEEN = PREFIX + "token:reply:seen:";
+
+    /** 轮级 token 调用明细 LIST 前缀，后接 turnId：每次模型调用一条 JSON，供诊断 usage.calls[]。 */
+    public static final String TURN_TOKEN_CALLS = PREFIX + "token:turn:calls:";
+
+    /** 轮次取消标志前缀，后接 turnId：SET NX EX 标记"本轮要取消"（tasks 2.10），跨实例共享、轮询兜底读。 */
+    public static final String TURN_CANCEL = PREFIX + "turn:cancel:";
+
+    /** 轮次取消广播频道（固定频道，非按 turnId 分片）：消息体带 turnId，所有执行 Pod 订阅（tasks 2.10）。 */
+    public static final String TURN_CANCEL_CHANNEL = PREFIX + "turn:cancel:channel";
+
     /** 本轮召回命中 id 的跨线程传递（M2）：后接 userKey:sessionId，短 TTL 自动清理。
      *  SDK 内部会复制 RuntimeContext（buildMergedRuntimeContext），ctx.put 无法回传给调用方，
      *  故走 Redis 共享存储——天然跨线程/跨实例，符合多实例铁律。 */
@@ -96,5 +114,36 @@ public final class RedisKeys {
     /** 轮次事件序号键。 */
     public static String turnEventSeq(long turnId) {
         return TURN_EVENT_SEQ + turnId;
+    }
+
+    /** 轮级 token 账本键：按 turnId 分片，跨线程/跨 Pod 汇总同一次对话的用量。 */
+    public static String turnToken(long turnId) {
+        return TURN_TOKEN + turnId;
+    }
+
+    /**
+     * 用户日 token 账本键：租户 + 用户 + 日期分桶，天然按天隔离、跨天额度重置。
+     *
+     * @param tenantId 租户 ID
+     * @param userId   用户 ID（租户内唯一）
+     * @param dayBucket 日期桶，yyyyMMdd 格式（Asia/Shanghai），如 20261209
+     */
+    public static String userTokenDay(Long tenantId, String userId, String dayBucket) {
+        return USER_TOKEN_DAY + tenantId + ":" + userId + ":" + dayBucket;
+    }
+
+    /** replyId 幂等键：一次模型调用的唯一 id，SET NX EX 防重复计数。 */
+    public static String tokenReplySeen(String replyId) {
+        return TOKEN_REPLY_SEEN + replyId;
+    }
+
+    /** 轮级 token 调用明细 LIST 键：按 turnId 分片，收口时读入诊断 usage.calls[]。 */
+    public static String turnTokenCalls(long turnId) {
+        return TURN_TOKEN_CALLS + turnId;
+    }
+
+    /** 轮次取消标志键：按 turnId 分片，SET NX EX 写入、执行方轮询读取（tasks 2.10）。 */
+    public static String turnCancel(long turnId) {
+        return TURN_CANCEL + turnId;
     }
 }

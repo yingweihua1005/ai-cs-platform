@@ -30,6 +30,7 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>无替身红线</b>：LLM 路径调真实小模型（调用方传入执行函数），本类不 mock 结果；
  * 纯逻辑部分（提示词组装、防御性解析）与 IO 分离，可单测。
+ * @author ai-cs-platform
  */
 @Slf4j
 @Component

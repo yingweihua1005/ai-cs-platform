@@ -29,6 +29,7 @@ import java.util.Map;
  * <p>实现说明：AgentScope 2.0.4 无 ToolCallInterceptor，这里通过实现 AgentTool 接口
  * 包装原 McpTool 并在 Toolkit 注册表替换，效果等价：参数在离开模型、进入真实执行前
  * 被确定性改写。
+ * @author ai-cs-platform
  */
 public final class IdentityGuardedTool implements AgentTool {
 

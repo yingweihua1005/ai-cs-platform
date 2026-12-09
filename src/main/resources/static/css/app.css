@@ -98,6 +98,19 @@ a:hover { text-decoration: underline; }
   vertical-align: middle; animation: blink 1s infinite;
 }
 @keyframes blink { 50% { opacity: 0; } }
+/* token 用量 meta 行（tasks 3.4）：气泡下方小字，不干扰正文阅读 */
+.msg.assistant .msg-meta {
+  font-size: 11px; color: #a9aeb8; margin-top: 5px; padding-left: 2px;
+  line-height: 1.4;
+}
+/* 取消终态标记（tasks 2.10）：与 token meta 同位置，用暖色区分"已取消" */
+.msg.assistant .msg-meta.cancelled { color: #b45309; font-weight: 600; }
+/* 停止按钮（tasks 2.10）：运行中显示，次要样式避免误触 */
+#cancelBtn {
+  padding: 0 18px; border: 1px solid #e5e6eb; border-radius: 8px;
+  background: #fff; color: #6b7280; cursor: pointer; font-size: 14px; white-space: nowrap;
+}
+#cancelBtn:hover { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .composer { border-top: 1px solid #e5e6eb; background: #fff; padding: 16px 24px; flex-shrink: 0; }
 .composer .inner { max-width: 860px; margin: 0 auto; display: flex; gap: 10px; }
 .composer textarea {

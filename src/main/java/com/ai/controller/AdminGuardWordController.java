@@ -1,8 +1,7 @@
 package com.ai.controller;
 
 import com.ai.common.ApiResponse;
-import com.ai.entity.GuardWord;
-import com.ai.entity.GuardWordVersion;
+import com.ai.dto.GuardWordView;
 import com.ai.service.GuardWordAdminService;
 import com.ai.service.GuardWordLibraryService;
 import java.time.LocalDateTime;
@@ -25,6 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
  * 并写审计）/ 停用（误杀止血）/ 动作调整（误杀缓释）/ 版本历史 / 命中分布聚合查询。
  * 管理 UI 留 §10 前端组，本 API 是其唯一后端契约；热更新随每次改动自动发生（无需重启）。
  *
+ * <p>对外契约（tasks 0.12 架构门禁）：词条列表/版本历史返回 {@link GuardWordView}
+ * 只读视图，批量导入收 {@link GuardWordView.WordItem}——ORM 实体不出 service 层。
+ *
  * <p>鉴权：非公开路径，走统一 AuthFilter 凭证校验（与其它 /api 端点同款）。
  * 多实例语义：改动落 MySQL 事实源 + Redis 广播，任意实例改词全部实例生效（轮询兜底）。
  *
@@ -45,10 +47,10 @@ public class AdminGuardWordController {
     /**
      * 全量词条列表（含停用行，运营要看全貌）。
      *
-     * @return 统一响应体，data 为词条数组
+     * @return 统一响应体，data 为词条视图数组（entity 不对外）
      */
     @GetMapping
-    public ApiResponse<List<GuardWord>> listWords() {
+    public ApiResponse<List<GuardWordView.Word>> listWords() {
         return ApiResponse.success(adminService.listWords());
     }
 
@@ -110,10 +112,10 @@ public class AdminGuardWordController {
      * 版本审计历史（倒序，回滚排查用）。
      *
      * @param limit 条数上限（默认 20，硬顶 200）
-     * @return 统一响应体，data 为版本审计行数组
+     * @return 统一响应体，data 为版本审计视图数组（entity 不对外）
      */
     @GetMapping("/versions")
-    public ApiResponse<List<GuardWordVersion>> versions(
+    public ApiResponse<List<GuardWordView.Version>> versions(
             @RequestParam(defaultValue = "20") int limit) {
         return ApiResponse.success(adminService.listVersions(limit));
     }
@@ -162,11 +164,11 @@ public class AdminGuardWordController {
         private String operator;
     }
 
-    /** 批量导入请求体。 */
+    /** 批量导入请求体（words 为词条业务字段项，ORM 实体不作请求体——tasks 0.12）。 */
     @Data
     public static class BatchRequest {
-        /** 词条数组（同单条字段）。 */
-        private List<GuardWord> words;
+        /** 词条数组（WordItem：category/word/matchMode/action/remark）。 */
+        private List<GuardWordView.WordItem> words;
         /** 批量改动摘要（审计）。 */
         private String changeDesc;
         /** 操作人。 */

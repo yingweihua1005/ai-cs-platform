@@ -26,7 +26,11 @@ public interface WordLibrary {
      */
     GuardWordMatcher current();
 
-    /** 词库关闭时的空实现：匹配恒为空，不抛异常。 */
+    /**
+     * 词库关闭时的空实现：匹配恒为空，不抛异常。
+     *
+     * @return 空词库实例（current() 返回零命中匹配器）
+     */
     static WordLibrary empty() {
         return new WordLibrary() {
             @Override

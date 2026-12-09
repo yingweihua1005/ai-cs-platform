@@ -32,6 +32,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 @org.springframework.stereotype.Component
 public class WecomInboundParser {
 
+    /** 企微消息类型：文本（text.content 为正文）。 */
+    private static final String MSG_TYPE_TEXT = "text";
+
+    /** 企微消息类型：语音（voice.content 为服务端转写文本）。 */
+    private static final String MSG_TYPE_VOICE = "voice";
+
+    /** @ 提及前缀：半角 @。 */
+    private static final char MENTION_AT = '@';
+
+    /** @ 提及前缀：全角 ＠。 */
+    private static final char MENTION_AT_FULLWIDTH = '＠';
+
     /**
      * 解析回调帧为类型化入站消息。
      *
@@ -91,14 +103,14 @@ public class WecomInboundParser {
      */
     private String extractText(JsonNode body, String msgType, String chatType) {
         boolean group = WecomInboundMessage.CHAT_TYPE_GROUP.equals(chatType);
-        if ("text".equals(msgType)) {
+        if (MSG_TYPE_TEXT.equals(msgType)) {
             String content = textOrNull(body.path("text").get("content"));
             if (content == null) {
                 return null;
             }
             return group ? stripMentionPrefix(content) : content.trim();
         }
-        if ("voice".equals(msgType)) {
+        if (MSG_TYPE_VOICE.equals(msgType)) {
             // voice 特例：content 是服务端语音转写文本，直接可用；单聊场景为主，群聊同样可能带 @前缀
             String content = textOrNull(body.path("voice").get("content"));
             if (content == null) {
@@ -130,7 +142,7 @@ public class WecomInboundParser {
         }
         // 只处理首段：@ 在消息中间（如"你好@机器人"）是正文语义，不是提及前缀
         char first = s.charAt(0);
-        if (first != '@' && first != '＠') {
+        if (first != MENTION_AT && first != MENTION_AT_FULLWIDTH) {
             return s;
         }
         int i = 1;

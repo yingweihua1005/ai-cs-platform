@@ -98,7 +98,8 @@ public class LongTermMemoryService {
         entity.setStatus("ACTIVE");
         entity.setEmbeddingStatus("PENDING");
         entity.setSourceTurnId(sourceTurnId);
-        memoryRepository.save(entity); // MyBatis-Plus 回填自增 id 到 entity
+        // MyBatis-Plus 回填自增 id 到 entity
+        memoryRepository.save(entity);
         Long id = entity.getId();
         writtenCounter.increment();
         log.info("长期记忆入库：id={} tenant={} user={} status=PENDING", id, tenantId, userId);
@@ -196,6 +197,15 @@ public class LongTermMemoryService {
 
     /** 写入结果枚举：不吞语义，调用方据此决定是否提示用户。 */
     public enum WriteResult {
-        OK, DEGRADED, REJECTED_PII, REJECTED_EMPTY, REJECTED_DISABLED
+        /** 全链路成功（MySQL + ES 都落）。 */
+        OK,
+        /** 主事实源成功但向量索引降级（补偿任务会补）。 */
+        DEGRADED,
+        /** 拒写：命中 PII。 */
+        REJECTED_PII,
+        /** 拒写：蒸馏产物为空。 */
+        REJECTED_EMPTY,
+        /** 拒写：租户/用户记忆功能停用。 */
+        REJECTED_DISABLED
     }
 }

@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>分层归属：intent 包纯逻辑类不得依赖 repository（ArchUnit 门禁同 guard 包口径），
  * 上下文读取放 service 层——本类在 service 层组装事实，意图包只消费结果。
+ * @author ai-cs-platform
  */
 @Slf4j
 @Service

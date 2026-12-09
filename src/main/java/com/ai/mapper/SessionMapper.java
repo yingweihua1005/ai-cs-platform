@@ -29,6 +29,10 @@ public interface SessionMapper extends BaseMapper<Session> {
      * <p><b>空闲基准（D-M3-10）</b>：用该会话最新一轮 turn 的 created_at；
      * 无 turn 的空会话回退 session.created_at。<b>不用 session.updated_at</b>——
      * 实测它只在建会话时写入，不随每轮更新。
+     *
+     * @param cutoff 空闲判定的时间下限（早于此时刻最后活跃的会话入选）
+     * @param limit  返回条数上限（扫描批大小，平台级任务有界）
+     * @return 空闲且 ACTIVE 的会话列表（按 id 升序）
      */
     @InterceptorIgnore(tenantLine = "true")
     @Select("SELECT s.* FROM session s "
@@ -49,6 +53,15 @@ public interface SessionMapper extends BaseMapper<Session> {
      * （failedRecheckIntervalMs，默认 1h），让依赖恢复后能在下个窗口续跑
      * （design-m3 §7"恢复端点后下个窗口可续"）。两种 FAILED 条件合并进扫描，
      * 超时限者命中长冷却分支而非被永久排除。
+     *
+     * @param maxRetries 短退避的最大重试次数（超过走长冷却）
+     * @param now        扫描时刻（退避窗口判定的当前时间）
+     * @param delay1Ms   第 1 次失败后的退避间隔（毫秒）
+     * @param delay2Ms   第 2 次失败后的退避间隔（毫秒）
+     * @param delay3Ms   第 3 次及以后失败的退避间隔（毫秒）
+     * @param recheckMs  重试超限后的长冷却间隔（毫秒，默认 1h）
+     * @param limit      返回条数上限（扫描批大小，平台级任务有界）
+     * @return 待蒸馏会话列表（按 id 升序）
      */
     @InterceptorIgnore(tenantLine = "true")
     @Select("SELECT s.* FROM session s "

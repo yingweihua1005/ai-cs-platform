@@ -1,5 +1,6 @@
 package com.ai.service;
 
+import com.ai.dto.GuardWordView;
 import com.ai.entity.GuardWord;
 import com.ai.entity.GuardWordVersion;
 import com.ai.repository.GuardWordRepository;
@@ -34,6 +35,9 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class GuardWordAdminService {
+
+    /** 词条文本长度上限。 */
+    private static final int MAX_WORD_LEN = 128;
 
     /** 机审标签合法集：与内容复核类目、语料 category 命名严格对齐（越集启动/API 均拒绝）。 */
     private static final Set<String> CATEGORIES = Set.of(
@@ -106,20 +110,23 @@ public class GuardWordAdminService {
      *
      * <p>已有同键词条跳过（幂等导入），其余插入；change_desc 记录批量摘要。
      *
+     * <p>入参为 {@link com.ai.dto.GuardWordView.WordItem}（tasks 0.12：不用 ORM 实体
+     * 做请求体，反序列化只收业务字段，id/version/createdBy 由服务端定）。
+     *
      * @param words    词条定义列表
      * @param changeDesc 批量改动摘要（审计）
      * @param operator 操作人
      * @return 新词库版本号
      */
-    public long batchImport(List<GuardWord> words, String changeDesc, String operator) {
+    public long batchImport(List<GuardWordView.WordItem> words, String changeDesc, String operator) {
         // 全量预校验：任何一条越集就整体拒绝（避免半批入库）
-        for (GuardWord w : words) {
+        for (GuardWordView.WordItem w : words) {
             requireValid(w.getCategory(), w.getWord(), w.getMatchMode(), w.getAction());
         }
         long version = bumpVersion(changeDesc, operator);
         int inserted = 0;
         int skipped = 0;
-        for (GuardWord w : words) {
+        for (GuardWordView.WordItem w : words) {
             // 幂等导入：同键（含已停用行）跳过不重复插入，导入操作可安全重放
             Long existing = wordRepository.getBaseMapper().selectCount(
                     new LambdaQueryWrapper<GuardWord>()
@@ -199,18 +206,28 @@ public class GuardWordAdminService {
         return refreshAndBroadcast(version, "update-action");
     }
 
-    /** 全量词条列表（管理界面数据源，含停用行——运营要看全貌）。 */
-    public List<GuardWord> listWords() {
-        return wordRepository.list(new LambdaQueryWrapper<GuardWord>()
+    /**
+     * 全量词条列表（管理界面数据源，含停用行——运营要看全貌）。
+     *
+     * <p>返回 {@link com.ai.dto.GuardWordView.Word} 只读视图（tasks 0.12：entity 不出
+     * service 层），字段与实体 1:1 由 DTO 显式声明。
+     */
+    public List<GuardWordView.Word> listWords() {
+        return GuardWordView.fromWords(wordRepository.list(new LambdaQueryWrapper<GuardWord>()
                 .orderByAsc(GuardWord::getCategory)
-                .orderByAsc(GuardWord::getWord));
+                .orderByAsc(GuardWord::getWord)));
     }
 
-    /** 版本审计历史（倒序，回滚排查用）。 */
-    public List<GuardWordVersion> listVersions(int limit) {
-        return versionRepository.list(new LambdaQueryWrapper<GuardWordVersion>()
-                .orderByDesc(GuardWordVersion::getVersion)
-                .last("LIMIT " + Math.max(1, Math.min(limit, 200))));
+    /**
+     * 版本审计历史（倒序，回滚排查用）。
+     *
+     * <p>返回 {@link com.ai.dto.GuardWordView.Version} 只读视图（tasks 0.12）。
+     */
+    public List<GuardWordView.Version> listVersions(int limit) {
+        return GuardWordView.fromVersions(versionRepository.list(
+                new LambdaQueryWrapper<GuardWordVersion>()
+                        .orderByDesc(GuardWordVersion::getVersion)
+                        .last("LIMIT " + Math.max(1, Math.min(limit, 200)))));
     }
 
     /**
@@ -226,8 +243,8 @@ public class GuardWordAdminService {
         if (word == null || word.strip().isEmpty()) {
             throw new IllegalArgumentException("词条文本不能为空");
         }
-        if (word.strip().length() > 128) {
-            throw new IllegalArgumentException("词条文本超长（≤128）：" + word.strip().length());
+        if (word.strip().length() > MAX_WORD_LEN) {
+            throw new IllegalArgumentException("词条文本超长（≤" + MAX_WORD_LEN + "）：" + word.strip().length());
         }
         if (matchMode == null || !MATCH_MODES.contains(matchMode.toUpperCase(Locale.ROOT))) {
             throw new IllegalArgumentException("匹配模式非法：" + matchMode + "（合法值：EXACT/FUZZY）");

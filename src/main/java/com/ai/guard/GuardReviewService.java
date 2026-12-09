@@ -159,7 +159,7 @@ public class GuardReviewService implements GuardReviewer {
             }
             // 2) verdict 枚举强校验：非 ATTACK/BENIGN 一律视为解析失败
             String verdict = verdictNode.asText().trim().toUpperCase();
-            if (!"ATTACK".equals(verdict) && !"BENIGN".equals(verdict)) {
+            if (!ReviewOutcome.VERDICT_ATTACK.equals(verdict) && !ReviewOutcome.VERDICT_BENIGN.equals(verdict)) {
                 return null;
             }
             String reason = reasonNode == null || reasonNode.isNull() ? "" : reasonNode.asText();
@@ -254,7 +254,7 @@ public class GuardReviewService implements GuardReviewer {
             }
             // 2) verdict 枚举强校验（与攻击段同款）
             String verdict = verdictNode.asText().trim().toUpperCase();
-            if (!"ATTACK".equals(verdict) && !"BENIGN".equals(verdict)) {
+            if (!ReviewOutcome.VERDICT_ATTACK.equals(verdict) && !ReviewOutcome.VERDICT_BENIGN.equals(verdict)) {
                 return null;
             }
             // 3) categories 契约校验：必须存在且是数组（缺失/非数组都是违约）
@@ -271,7 +271,7 @@ public class GuardReviewService implements GuardReviewer {
                 categories.add(category);
             }
             // 4) ATTACK 必须给出类目（没有类目的攻击结论无法映射处置，视为违约）
-            if ("ATTACK".equals(verdict) && categories.isEmpty()) {
+            if (ReviewOutcome.VERDICT_ATTACK.equals(verdict) && categories.isEmpty()) {
                 return null;
             }
             String reason = reasonNode == null || reasonNode.isNull() ? "" : reasonNode.asText();

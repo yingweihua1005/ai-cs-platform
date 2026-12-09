@@ -16,6 +16,7 @@ package com.ai.agent.intent;
  * 若配置了 CHITCHAT 关键词规则行，「你好」会命中 CHITCHAT 而非 GENERAL，
  * 短路安全线永不满足（旧平台同款结论：IntentCategory 无 CHITCHAT 枚举）。
  * application.yml 的 rules 里禁止配置 CHITCHAT 行（yml 内有注释说明）。
+ * @author ai-cs-platform
  */
 public enum IntentCategory {
 

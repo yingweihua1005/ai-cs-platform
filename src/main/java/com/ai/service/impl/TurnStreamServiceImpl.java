@@ -5,9 +5,11 @@ import com.ai.common.ErrorCode;
 import com.ai.common.RedisKeys;
 import com.ai.common.TenantContext;
 import com.ai.dto.TurnEvent;
+import com.ai.dto.TurnView;
 import com.ai.entity.Turn;
 import com.ai.repository.TurnEventRepository;
 import com.ai.repository.TurnRepository;
+import com.ai.service.SseHeartbeat;
 import com.ai.service.TurnStreamService;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ScheduledFuture;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.connection.Message;
@@ -45,16 +48,21 @@ public class TurnStreamServiceImpl implements TurnStreamService {
     private final TurnEventRepository turnEventRepository;
     private final RedisMessageListenerContainer listenerContainer;
     private final ObjectMapper objectMapper;
+    /** SSE 心跳（tasks 2.6）：连接级保活帧，防中间代理掐断静默期连接。 */
+    private final SseHeartbeat sseHeartbeat;
 
     /** SSE 超时：给足时间等长回答；前端终态后会主动 close。 */
     private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
 
     /**
      * 查询轮次终态（SSE 断线兜底）。跨租户一律 404，不泄漏资源存在性。
+     *
+     * <p>返回 {@link com.ai.dto.TurnView} 只读视图（tasks 0.12）：entity 不出 service 层，
+     * 对外契约由 DTO 显式声明，实体字段演进不经评审不再自动泄漏到 HTTP 响应。
      */
     @Override
-    public Turn getTurn(long turnId) {
-        return requireOwnedTurn(turnId);
+    public TurnView getTurn(long turnId) {
+        return TurnView.from(requireOwnedTurn(turnId));
     }
 
     /**
@@ -100,7 +108,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
                     push(emitter, event);
                     sentSeq.add(event.getSeq());
                     cursor[0] = event.getSeq();
-                    if ("terminal".equals(event.getType())) {
+                    if (TurnEvent.TYPE_TERMINAL.equals(event.getType())) {
                         emitter.complete();
                         unsubscribe(topic, holder[0]);
                     }
@@ -112,9 +120,24 @@ public class TurnStreamServiceImpl implements TurnStreamService {
         holder[0] = listener;
         listenerContainer.addMessageListener(listener, topic);
 
-        emitter.onCompletion(() -> unsubscribe(topic, holder[0]));
-        emitter.onTimeout(() -> unsubscribe(topic, holder[0]));
-        emitter.onError(e -> unsubscribe(topic, holder[0]));
+        // ③ 心跳（tasks 2.6）：连接建成即挂保活帧；订阅期模型思考/工具执行可能
+        //    静默十几秒，无心跳会被中间代理掐断，前端拿不到 terminal。
+        //    心跳不占业务 seq、不落库、不走 Pub/Sub（见 SseHeartbeat 类注释）。
+        ScheduledFuture<?> heartbeatFuture = sseHeartbeat.start(emitter, turnId);
+        // 收口点统一取消心跳：terminal 到达（onMessage 内）、正常完成、超时、异常四路均覆盖；
+        // cancel 幂等，多处调用安全
+        emitter.onCompletion(() -> {
+            sseHeartbeat.cancel(heartbeatFuture);
+            unsubscribe(topic, holder[0]);
+        });
+        emitter.onTimeout(() -> {
+            sseHeartbeat.cancel(heartbeatFuture);
+            unsubscribe(topic, holder[0]);
+        });
+        emitter.onError(e -> {
+            sseHeartbeat.cancel(heartbeatFuture);
+            unsubscribe(topic, holder[0]);
+        });
         return emitter;
     }
 

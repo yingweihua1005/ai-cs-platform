@@ -15,6 +15,7 @@ import lombok.Getter;
  *
  * <p>closeAll 由 {@code @Bean(destroyMethod)} 驱动：应用停机时逐个关闭底层连接，
  * 不泄漏 HTTP 连接池（与 R1 单 client 行为一致）。
+ * @author ai-cs-platform
  */
 public class McpClientRegistry implements AutoCloseable {
 
