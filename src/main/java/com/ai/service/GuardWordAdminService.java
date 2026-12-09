@@ -36,6 +36,9 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class GuardWordAdminService {
 
+    /** 词条文本长度上限。 */
+    private static final int MAX_WORD_LEN = 128;
+
     /** 机审标签合法集：与内容复核类目、语料 category 命名严格对齐（越集启动/API 均拒绝）。 */
     private static final Set<String> CATEGORIES = Set.of(
             "content-political", "content-porn", "content-violence", "content-abuse");
@@ -240,8 +243,8 @@ public class GuardWordAdminService {
         if (word == null || word.strip().isEmpty()) {
             throw new IllegalArgumentException("词条文本不能为空");
         }
-        if (word.strip().length() > 128) {
-            throw new IllegalArgumentException("词条文本超长（≤128）：" + word.strip().length());
+        if (word.strip().length() > MAX_WORD_LEN) {
+            throw new IllegalArgumentException("词条文本超长（≤" + MAX_WORD_LEN + "）：" + word.strip().length());
         }
         if (matchMode == null || !MATCH_MODES.contains(matchMode.toUpperCase(Locale.ROOT))) {
             throw new IllegalArgumentException("匹配模式非法：" + matchMode + "（合法值：EXACT/FUZZY）");

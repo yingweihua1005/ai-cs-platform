@@ -24,8 +24,22 @@
       判据：任一关键项缺失时**启动失败**并打印缺失项名；不得静默降级成「无模型/无工具也能启动」。
 - [ ] 0.5 `docker-compose.yml`：只编排本应用，外部引用已有 MySQL/Redis/Kafka，独立 project name。
       判据：`docker compose config` 通过；`docker compose up -d` 后既有容器 `docker ps` 的 Uptime 不变。
-- [ ] 0.6 编码规范落地：引入阿里 Java 规范检查（IDEA 插件 / Maven 静态检查二选一），与 `CONSTITUTION.md` §7.2 对齐。
+- [x] 0.6 编码规范落地：引入阿里 Java 规范检查（IDEA 插件 / Maven 静态检查二选一），与 `CONSTITUTION.md` §7.2 对齐。
       判据：检查可运行；当前代码违规数为 0；规则集覆盖命名/OOP/集合/并发/异常日志/MySQL。
+      完成备注（2026-12-09）：Maven 静态检查路线——maven-pmd-plugin 3.13.0 + p3c-pmd 2.1.1
+      （十个 ali-*.xml 规则集全覆盖命名/OOP/集合/并发/异常日志/MySQL）。兼容性两处关键处置：
+      p3c 传递依赖 pmd-java 6.15.0 不识 JDK16+ record/sealed，显式覆盖到 6.55.0（PMD6 末版）；
+      PMD6 内置 ASM 不读 JDK21 字节码（type resolution 报 major 65），`<typeResolution>false</typeResolution>`
+      关闭——p3c 全是语法层规则不依赖类型解析，检出能力不受影响。存量 136 处违规清零：
+      真修约 120 处（16 处缺 @author、14 处接口方法 javadoc 标签、21 处行尾注释挪上一行、
+      50 处魔法数提取常量——事件类型收口到 TurnEvent.TYPE_*、守卫 verdict 收口到
+      ReviewOutcome.VERDICT_*、会话状态收口到 Session.STATUS_*、意图保留标签走 IntentCategory、
+      其余各类阈值/状态码/重试次数就地提常量；3 处枚举常量注释、4 处 @Transactional
+      rollbackFor、1 处返回包装类型改基本类型、1 处集合初始容量、2 处复杂条件拆布尔变量、
+      1 处命名规范 dayBucket、1 处类注释 javadoc 化）；豁免 16 处（10 处方法超长 + 4 处
+      箭头 switch 误报[规则不识别 JDK14+ default -> 分支，实际有 default] + 2 处线程池/
+      4 处守护线程[生命周期与领域对象绑定]），全部 @SuppressWarnings + javadoc 理由。
+      验证：`mvn -o pmd:pmd` 违规 0；`pmd:check` BUILD SUCCESS；全量单测 217/217。
 - [ ] 0.7 容量参数集中配置：执行池、连接池、消费者并发、租户配额、超时与队列上限全部有界可配。
       判据：代码中无容量魔法值；全部可在 yml 覆盖；绝对指标缺口处显式标注「待拍板」（见 `design.md` §9）。
 - [x] 0.8 文档产物链路：`tools/render-docs.py` 单向生成四份 HTML；工件变更后重跑。

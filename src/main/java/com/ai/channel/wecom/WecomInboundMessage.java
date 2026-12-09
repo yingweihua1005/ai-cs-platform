@@ -19,6 +19,9 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public class WecomInboundMessage {
 
+    /** 回调帧头部的请求 ID 键（企微协议字段名）。 */
+    private static final String HEADER_REQ_ID = "req_id";
+
     /** 会话类型：单聊。与协议帧 {@code chattype} 取值一致。 */
     public static final String CHAT_TYPE_SINGLE = "single";
 
@@ -134,9 +137,9 @@ public class WecomInboundMessage {
      */
     public static String extractReqId(JsonNode rawFrame) {
         JsonNode headers = rawFrame.get("headers");
-        if (headers == null || headers.get("req_id") == null) {
+        if (headers == null || headers.get(HEADER_REQ_ID) == null) {
             return null;
         }
-        return headers.get("req_id").asText();
+        return headers.get(HEADER_REQ_ID).asText();
     }
 }

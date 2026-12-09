@@ -53,6 +53,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class WecomIdentityService {
 
+    /** 竞态窗口读取重试次数：对方事务毫秒级提交，5 次 × 20ms = 100ms 足够覆盖真实场景。 */
+    private static final int RACED_ROW_MAX_ATTEMPTS = 5;
+
     /** 渠道标识：channel_identity.channel 与 channel_msg_dedup.channel 共用。 */
     public static final String CHANNEL_WECOM = "wecom";
 
@@ -87,7 +90,7 @@ public class WecomIdentityService {
      * @param chatType       会话类型（single / group）
      * @return 内部用户 ID 与会话 ID
      */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public ResolvedIdentity resolveOrCreate(String externalUserId, String chatId, String chatType) {
         // 1) 先查既有映射：绝大多数消息走这条快路径，一次 SELECT 即返回
         Optional<ChannelIdentity> existing =
@@ -168,7 +171,7 @@ public class WecomIdentityService {
      * @param chatId         群 chatid（单聊空串）
      * @return 对方已提交的映射行；重试窗口内仍不可见返回 null
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public ChannelIdentity readRacedRow(String externalUserId, String chatId) {
         return identityRepository.getOneOpt(new ChannelIdentityQuery(externalUserId, chatId).toWrapper())
                 .orElse(null);
@@ -188,7 +191,7 @@ public class WecomIdentityService {
      */
     private ChannelIdentity waitForRacedRow(String externalUserId, String chatId) {
         // 最多 5 次 × 20ms：对方事务毫秒级提交，100ms 窗口足够覆盖真实场景
-        for (int attempt = 0; attempt < 5; attempt++) {
+        for (int attempt = 0; attempt < RACED_ROW_MAX_ATTEMPTS; attempt++) {
             ChannelIdentity row = selfProxy().readRacedRow(externalUserId, chatId);
             if (row != null) {
                 return row;

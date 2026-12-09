@@ -1,5 +1,6 @@
 package com.ai.agent;
 
+import com.ai.agent.intent.IntentCategory;
 import com.ai.agent.intent.IntentResult;
 import com.ai.agent.intent.SlotExtractor;
 import com.ai.config.AiCsProperties;
@@ -48,6 +49,7 @@ import org.springframework.stereotype.Component;
  * <p><b>执行体注入（决策/执行分离）</b>：本类不依赖 HarnessAgentRuntime——分支执行
  * 通过 {@link SubtaskExecutor} 函数接口注入（链路层用 streamDomain / streamPrimary
  * 实现），保持编排器可单测、执行体可流式。
+ * @author ai-cs-platform
  */
 @Slf4j
 @Component
@@ -58,6 +60,24 @@ public class MixedIntentOrchestrator {
 
     /** 分支截断提示：超上限轮次的汇总尾部提示。 */
     static final String TRUNCATED_TEXT = "本轮先处理了上述几项，如还有其他事项请继续提问。";
+
+    /** 分支失败码：订单号槽位门拦截（statusOf 归类为 gated）。 */
+    private static final String FAILURE_ORDER_SLOT_GATE = "order_slot_gate";
+
+    /** 分支失败码：分支返回空答案（statusOf 归类为 empty）。 */
+    private static final String FAILURE_EMPTY_ANSWER = "empty_answer";
+
+    /** 分支失败码前缀：超时类失败（interrupted-by-timeout / timeout-swallowed 等）。 */
+    private static final String FAILURE_PREFIX_TIMEOUT = "timeout";
+
+    /** 标签 → 分支显示名（混合意图汇总用）：GENERAL 为保留标签，其余为当前已配置的业务标签。 */
+    private static final java.util.Map<String, String> TAG_LABELS = java.util.Map.of(
+            "ORDER", "订单查询",
+            "LOGISTICS", "物流查询",
+            "TICKET", "工单服务",
+            "GEO", "城市信息",
+            "WEATHER", "天气查询",
+            IntentCategory.GENERAL.name(), "其他问题");
 
     /** 平台配置（max-subtasks / subtask-timeout-seconds / 澄清话术模板）。 */
     private final AiCsProperties properties;
@@ -72,6 +92,7 @@ public class MixedIntentOrchestrator {
      * 虚拟线程池：分支几乎全是模型/MCP IO（秒级阻塞），虚拟线程比占用有界平台线程合适
      * （JDK21）；每分支一个，随轮次生灭。
      */
+    @SuppressWarnings("PMD.ThreadPoolCreationRule")
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
 
     /**
@@ -138,13 +159,13 @@ public class MixedIntentOrchestrator {
         if (o.succeeded()) {
             return "success";
         }
-        if ("order_slot_gate".equals(o.failure())) {
+        if (FAILURE_ORDER_SLOT_GATE.equals(o.failure())) {
             return "gated";
         }
-        if ("empty_answer".equals(o.failure())) {
+        if (FAILURE_EMPTY_ANSWER.equals(o.failure())) {
             return "empty";
         }
-        if (o.failure() != null && o.failure().startsWith("timeout")) {
+        if (o.failure() != null && o.failure().startsWith(FAILURE_PREFIX_TIMEOUT)) {
             return "timeout";
         }
         return "error";
@@ -436,15 +457,9 @@ public class MixedIntentOrchestrator {
      * @return 中文标签（GENERAL=其他问题）
      */
     public static String labelFor(String tag) {
-        return switch (tag) {
-            case "ORDER" -> "订单查询";
-            case "LOGISTICS" -> "物流查询";
-            case "TICKET" -> "工单服务";
-            case "GEO" -> "城市信息";
-            case "WEATHER" -> "天气查询";
-            case "GENERAL" -> "其他问题";
-            default -> tag;
-        };
+        String label = TAG_LABELS.get(tag);
+        // 未配置的业务标签原样返回（标签由配置定义，代码不穷举）
+        return label != null ? label : tag;
     }
 
     /**

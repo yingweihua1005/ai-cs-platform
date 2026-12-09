@@ -20,6 +20,12 @@ import lombok.Data;
 @Data
 @TableName("session")
 public class Session {
+
+    /** 会话状态：活跃（可继续提问，蒸馏前置校验要求此状态）。 */
+    public static final String STATUS_ACTIVE = "ACTIVE";
+
+    /** 会话状态：已关闭（蒸馏触发的置位；CLOSED 后不再产生新摘要）。 */
+    public static final String STATUS_CLOSED = "CLOSED";
     /** 会话 ID。 */
     @TableId(type = IdType.AUTO)
     private Long id;

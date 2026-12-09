@@ -23,15 +23,28 @@ import java.util.regex.Pattern;
  */
 public final class PiiPatterns {
 
+    /** 银行卡判定最小长度：Luhn 校验只对 16 位以上数字串执行（防订单序号/时间戳误杀）。 */
+    private static final int BANK_CARD_MIN_LEN = 16;
+
+    /** 掩码保留尾部位数：银行卡保留后 4 位。 */
+    private static final int MASK_KEEP_TAIL = 4;
+
+    /** 命中模式的分组数（分组1=头段 + 分组2=尾段）：身份证与手机号的 2 分组模式。 */
+    private static final int GROUPED_PATTERN_GROUPS = 2;
+
     /**
      * 记忆拒写集（M2 语义，正则从 LongTermMemoryService 逐字平移）：
      * 手机号 / 身份证 / 订单号 / 单笔金额（带货币符号）。任一命中即拒绝写入长期记忆。
      */
     private static final Pattern[] MEMORY_REJECT_PATTERNS = {
-            Pattern.compile("1[3-9]\\d{9}"),                              // 中国大陆手机号
-            Pattern.compile("\\d{17}[\\dXx]"),                            // 身份证号
-            Pattern.compile("(ORD|ORDER)-?\\d{6,}"),                      // 订单号
-            Pattern.compile("[¥￥$]\\s?\\d{3,}(?:\\.\\d{1,2})?")          // 单笔金额
+            // 中国大陆手机号
+            Pattern.compile("1[3-9]\\d{9}"),
+            // 身份证号
+            Pattern.compile("\\d{17}[\\dXx]"),
+            // 订单号
+            Pattern.compile("(ORD|ORDER)-?\\d{6,}"),
+            // 单笔金额
+            Pattern.compile("[¥￥$]\\s?\\d{3,}(?:\\.\\d{1,2})?")
     };
 
     /** 身份证（18 位，末位可为 X）：保留前 4 后 4，中间 10 位掩码。 */
@@ -111,12 +124,12 @@ public final class PiiPatterns {
     private static String maskOne(java.util.regex.MatchResult m) {
         String matched = m.group();
         // 银行卡：Luhn 不通过视为普通数字串（订单序号、时间戳等），不打码防误杀
-        if (matched.length() >= 16 && isLuhnValid(matched)) {
+        if (matched.length() >= BANK_CARD_MIN_LEN && isLuhnValid(matched)) {
             // 除后 4 位全遮，长度不变不破坏排版
-            return "*".repeat(matched.length() - 4) + matched.substring(matched.length() - 4);
+            return "*".repeat(matched.length() - MASK_KEEP_TAIL) + matched.substring(matched.length() - MASK_KEEP_TAIL);
         }
         // 身份证（分组1=前4）与手机号（分组1=前3）：保留分组1 + 掩码 + 分组2（后4）
-        if (m.groupCount() == 2) {
+        if (m.groupCount() == GROUPED_PATTERN_GROUPS) {
             String head = m.group(1);
             String tail = m.group(2);
             int maskLen = matched.length() - head.length() - tail.length();

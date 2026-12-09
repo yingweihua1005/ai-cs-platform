@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
  * <p>与 mcp-test-server 的 CallerAuth 严格对齐（同一算法与格式）；令牌由平台在
  * 「模型 → MCP」调用边界注入（{@link IdentityGuardedTool}），模型不可见、不可伪造。
  * server 端校验签名并把数据归属过滤放进 SQL，双端防御（tasks 6.4 安全红线）。
+ * @author ai-cs-platform
  */
 public final class CallerTokenSigner {
 

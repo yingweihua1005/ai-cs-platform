@@ -126,10 +126,10 @@ public final class RedisKeys {
      *
      * @param tenantId 租户 ID
      * @param userId   用户 ID（租户内唯一）
-     * @param yyyyMMdd 日期桶（Asia/Shanghai），如 20261209
+     * @param dayBucket 日期桶，yyyyMMdd 格式（Asia/Shanghai），如 20261209
      */
-    public static String userTokenDay(Long tenantId, String userId, String yyyyMMdd) {
-        return USER_TOKEN_DAY + tenantId + ":" + userId + ":" + yyyyMMdd;
+    public static String userTokenDay(Long tenantId, String userId, String dayBucket) {
+        return USER_TOKEN_DAY + tenantId + ":" + userId + ":" + dayBucket;
     }
 
     /** replyId 幂等键：一次模型调用的唯一 id，SET NX EX 防重复计数。 */

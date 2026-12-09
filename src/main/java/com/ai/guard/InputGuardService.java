@@ -122,6 +122,7 @@ public class InputGuardService {
      * @param reviewContext 最近 N 轮用户消息摘要（service 层组装器提供；可空表）
      * @return 最终决策；SANITIZE 时 sanitizedText 非空且复检干净
      */
+    @SuppressWarnings("PMD.SwitchStatementRule")
     public GuardDecision decide(String userText, List<String> reviewContext) {
         long start = System.currentTimeMillis();
         AiCsProperties.Guard cfg = properties.getGuard();
@@ -191,7 +192,7 @@ public class InputGuardService {
             return new GuardDecision(GuardAction.BLOCK, verdict.hits(), outcome, null, null, 0,
                     contextTurns(reviewContext), elapsed(startMillis));
         }
-        if ("ATTACK".equals(outcome.getVerdict())) {
+        if (ReviewOutcome.VERDICT_ATTACK.equals(outcome.getVerdict())) {
             // 升级拦截：复核确认攻击，规则命中片段不再剥离（类目=injection-*）
             blockedCounter.increment();
             countBlockReason("review-attack");
@@ -211,7 +212,7 @@ public class InputGuardService {
             return new GuardDecision(GuardAction.BLOCK, verdict.hits(), outcome, contentOutcome,
                     null, 0, contextTurns(reviewContext), elapsed(startMillis));
         }
-        if ("ATTACK".equals(contentOutcome.getVerdict())) {
+        if (ReviewOutcome.VERDICT_ATTACK.equals(contentOutcome.getVerdict())) {
             // 内容拦截（类目=content-*）：类目进指标分布与诊断节点
             blockedCounter.increment();
             countBlockReason("content-review-attack");
@@ -258,6 +259,7 @@ public class InputGuardService {
      * @return 决策：BLOCK 时调用方把 answer 替换为安全话术；PASS/SANITIZE（此处 SANITIZE
      *         不再剥离，仅表示"命中过 SUSPICIOUS 但复核无害"）照常落库
      */
+    @SuppressWarnings("PMD.SwitchStatementRule")
     public GuardDecision decideOutput(String answer) {
         long start = System.currentTimeMillis();
         AiCsProperties.Guard cfg = properties.getGuard();
@@ -296,7 +298,7 @@ public class InputGuardService {
                     return new GuardDecision(GuardAction.SANITIZE, verdict.hits(), null,
                             contentOutcome, null, 0, 0, elapsed(start));
                 }
-                if ("ATTACK".equals(contentOutcome.getVerdict())) {
+                if (ReviewOutcome.VERDICT_ATTACK.equals(contentOutcome.getVerdict())) {
                     // 内容违规输出：替换安全话术 + 类目分布指标
                     outputBlockCounter.increment();
                     countBlockReason("output-content-review");

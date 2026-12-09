@@ -45,7 +45,12 @@ import org.springframework.stereotype.Component;
 public class WecomConnectionManager {
 
     /** 管理器状态：待命（未持租约）/ 主实例（持连接）。 */
-    private enum Phase { STANDBY, PRIMARY }
+    private enum Phase {
+        /** 未持有租约：轮询等待接管。 */
+        STANDBY,
+        /** 持有租约并维护 WS 连接。 */
+        PRIMARY
+    }
 
     /** 租约 TTL：30s。看门狗按 ttl/3（10s）续期，单次失败仍有 20s 缓冲。 */
     private static final Duration LEASE_TTL = Duration.ofSeconds(30);
@@ -100,6 +105,7 @@ public class WecomConnectionManager {
      * 循环自然暂停（不需要并发选主——同一实例同一时刻只有一个连接尝试）。
      */
     @jakarta.annotation.PostConstruct
+    @SuppressWarnings("PMD.AvoidManuallyCreateThreadRule")
     public void start() {
         String botId = properties.getWecom().getBotId();
         managerThread = new Thread(() -> runLoop(botId), "wecom-conn-manager-" + botId);
@@ -151,8 +157,10 @@ public class WecomConnectionManager {
         AiCsProperties.Wecom wc = properties.getWecom();
         WecomWsClient newClient = new WecomWsClient(
                 wc.getWsUrl(), wc.getBotId(), wc.getSecret(),
-                this::onFrame, // 收帧回调：转交入站编排器
-                this::onConnectionDown); // 断开回调：退位（不主动重连——重连由选主循环统一裁决）
+                // 收帧回调：转交入站编排器
+                this::onFrame,
+                // 断开回调：退位（不主动重连——重连由选主循环统一裁决）
+                this::onConnectionDown);
         try {
             // 阻塞式订阅：凭证错误抛 WecomSubscribeException，网络错误抛 IllegalStateException
             newClient.connectAndSubscribe();

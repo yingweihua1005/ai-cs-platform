@@ -15,12 +15,15 @@ import java.util.List;
  * @param orderNoSrc 订单号来源：CURRENT（当前句正则）/ CONTEXT（会话上文兜底）/ NONE（无）
  * @param city       城市槽位（弱格式，LLM 抽取优先）；null 表示本轮无城市槽位
  * @param ctxResolved 本轮是否触发了小模型上下文补判（false=纯规则结果）
+ * @author ai-cs-platform
  */
 public record IntentResult(List<String> tags, String orderNo, OrderNoSource orderNoSrc,
                            String city, boolean ctxResolved) {
 
     /**
      * 订单号槽位来源。
+     *
+     * @author ai-cs-platform
      */
     public enum OrderNoSource {
         /** 当前句正则提取（强格式槽位唯一权威路径）。 */

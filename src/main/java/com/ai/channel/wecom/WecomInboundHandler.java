@@ -41,6 +41,9 @@ public interface WecomInboundHandler {
 
     /**
      * 从帧提取命令名（cmd），缺失返回 empty。
+     *
+     * @param frame 收到的完整帧 JSON
+     * @return 命令名；帧无 cmd 字段时返回 Optional.empty()
      */
     static Optional<String> cmdOf(JsonNode frame) {
         JsonNode cmd = frame.get("cmd");

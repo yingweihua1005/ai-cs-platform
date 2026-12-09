@@ -41,6 +41,15 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class EmbeddingClient {
 
+    /** HTTP 成功状态下限（2xx）。 */
+    private static final int HTTP_OK_MIN = 200;
+
+    /** HTTP 成功状态上限（3xx 起视为失败）。 */
+    private static final int HTTP_OK_MAX = 300;
+
+    /** 连通性探测重试次数：启动期 fail-fast 判定（带退避），3 次都失败才判启动失败。 */
+    private static final int PROBE_MAX_ATTEMPTS = 3;
+
     private final AiCsProperties properties;
     private final ObjectMapper objectMapper;
     private final MeterRegistry meterRegistry;
@@ -102,7 +111,7 @@ public class EmbeddingClient {
 
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
                 failCounter.increment();
                 throw new EmbeddingException("http_" + response.statusCode(),
                         "embedding HTTP " + response.statusCode() + ": " + truncate(response.body()));
@@ -146,7 +155,7 @@ public class EmbeddingClient {
      */
     public void probe() {
         EmbeddingException last = null;
-        for (int attempt = 1; attempt <= 3; attempt++) {
+        for (int attempt = 1; attempt <= PROBE_MAX_ATTEMPTS; attempt++) {
             try {
                 float[] v = embed("connectivity probe");
                 if (v.length != properties.getMemory().getEmbeddingDims()) {

@@ -34,6 +34,7 @@ import org.springframework.stereotype.Service;
  *
  * <p><b>多实例</b>：无状态——上下文从 turn 表读、补判是无状态单轮小模型调用，
  * 不维护任何进程内会话状态（design §5「意图层上下文 vs 主模型会话状态」）。
+ * @author ai-cs-platform
  */
 @Slf4j
 @Service
@@ -152,7 +153,7 @@ public class IntentOrchestrationService {
         //         规则表配置了 CHITCHAT 标签时由 classify 命中，归 GENERAL 的验证见下）
         // 条件 2/3：无当前句订单号、无上下文订单号（orderNoFromCtx 已含）
         // 条件 4：白名单匹配（归一化后完全由寒暄 token 组成）
-        if (result.isOnly("GENERAL") && !result.hasOrderNo()) {
+        if (result.isOnly(IntentCategory.GENERAL.name()) && !result.hasOrderNo()) {
             if (ChitchatShortcutter.matches(message)) {
                 String kind = ChitchatShortcutter.kindOf(message);
                 String reply = ChitchatShortcutter.replyFor(message);
@@ -164,7 +165,7 @@ public class IntentOrchestrationService {
         }
 
         // ── 4) 小模型上下文补判：仅规则零命中且句子依赖上文 ──
-        boolean ruleZeroHit = result.isOnly("GENERAL");
+        boolean ruleZeroHit = result.isOnly(IntentCategory.GENERAL.name());
         if (ruleZeroHit) {
             int maxShortChars = properties.getAgent().getIntent().getChitchatMaxChars() == null
                     ? 10 : properties.getAgent().getIntent().getChitchatMaxChars();

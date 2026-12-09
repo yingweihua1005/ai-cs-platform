@@ -1,5 +1,7 @@
 package com.ai.channel.wecom;
 
+import com.ai.dto.TurnEvent;
+
 import com.ai.common.RedisKeys;
 import com.ai.service.TurnEventRelay;
 import java.time.Duration;
@@ -220,7 +222,7 @@ public class WecomStreamRelay implements TurnEventRelay {
     @Override
     public void relay(long turnId, String type, String content) {
         // 第一层：status 是 SSE 内部状态帧，企微侧 pusher 的 switch 也不认它——源头就不发
-        if (!"delta".equals(type) && !"terminal".equals(type)) {
+        if (!TurnEvent.TYPE_DELTA.equals(type) && !TurnEvent.TYPE_TERMINAL.equals(type)) {
             return;
         }
         // 第二层：turnId 映射只在企微入站消费时写入；查不到 = 非企微 turn 或已过期，跳过

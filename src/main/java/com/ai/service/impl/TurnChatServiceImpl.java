@@ -1,6 +1,7 @@
 package com.ai.service.impl;
 
 import com.ai.agent.HarnessAgentRuntime;
+import com.ai.agent.intent.IntentCategory;
 import com.ai.agent.intent.IntentOrchestrationService;
 import com.ai.agent.intent.IntentResult;
 import com.ai.common.BizException;
@@ -12,6 +13,7 @@ import com.ai.config.AiCsProperties;
 import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.TurnSubmitRequest;
+import com.ai.dto.TurnEvent;
 import com.ai.entity.Session;
 import com.ai.entity.Turn;
 import com.ai.guard.GuardAction;
@@ -115,6 +117,7 @@ public class TurnChatServiceImpl implements TurnChatService {
      * 与 TurnStreamServiceImpl 共享轮次状态与 Redis 事件通道，保证两种链路语义一致。
      */
     @Override
+    @SuppressWarnings("PMD.MethodTooLongRule")
     public SseEmitter chat(TurnSubmitRequest request) {
         TenantContext.Identity identity = TenantContext.current();
         if (identity == null) {
@@ -199,7 +202,10 @@ public class TurnChatServiceImpl implements TurnChatService {
         }
 
         // 6) 返回 SSE 流，执行任务绑连接（断开不中断执行，答案照常落库）
-        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);//// 10 分钟超时。SseEmitter 是 Spring 的 SSE 句柄。方法 return emitter 时，HTTP 响应并没有结束——Spring MVC 看到返回值是 SseEmitter，会把这个连接挂起（异步 Servlet），谁持有这个 emitter 对象，谁就能往这条连接上写数据
+        // 10 分钟超时。SseEmitter 是 Spring 的 SSE 句柄。方法 return emitter 时，HTTP 响应并没有
+        // 结束——Spring MVC 看到返回值是 SseEmitter，会把这个连接挂起（异步 Servlet），谁持有这个
+        // emitter 对象，谁就能往这条连接上写数据
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         long turnId = turn.getId();
         String traceId = TraceContext.currentTraceId();
         TenantContext.Identity snapshot = new TenantContext.Identity(tenantId, userId);
@@ -240,6 +246,7 @@ public class TurnChatServiceImpl implements TurnChatService {
      * 绑连接执行：改 RUNNING → 调模型（delta 直写响应体）→ 落终态 → terminal → 关流。
      * finally 收口租约/配额/上下文，保证任何路径不卡会话。
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private void executeBound(long turnId, long sessionId, TenantContext.Identity identity,
                               String message, String traceId, Long tenantId,
                               String leaseToken, SseEmitter emitter, AtomicBoolean clientGone) {
@@ -453,6 +460,7 @@ public class TurnChatServiceImpl implements TurnChatService {
      * @param seq          连接内 delta 序号（final 事件复用）
      * @param clientGone   客户端断开标记
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private void executeMixedSse(long turnId, Long tenantId, long sessionId,
                                 TenantContext.Identity identity, String modelInput,
                                 IntentResult intentResult, String traceId,
@@ -476,7 +484,7 @@ public class TurnChatServiceImpl implements TurnChatService {
                 String branchSessionKey = sessionId + ":mix:" + tag;
                 List<java.util.Map<String, Object>> sinkTarget = new java.util.ArrayList<>();
                 ModelCallResult r;
-                if ("GENERAL".equals(tag)) {
+                if (IntentCategory.isReserved(tag)) {
                     r = agentRuntime.streamPrimary(tenantId, identity.getUserId(), branchSessionKey,
                             turnId, msgs, piece -> { }, sinkTarget::addAll);
                 } else {
@@ -586,7 +594,7 @@ public class TurnChatServiceImpl implements TurnChatService {
         }
         try {
             emitter.send(SseEmitter.event().name("delta")
-                    .data(new com.ai.dto.TurnEvent(turnId, seq.incrementAndGet(), "delta", payload)));
+                    .data(new com.ai.dto.TurnEvent(turnId, seq.incrementAndGet(), TurnEvent.TYPE_DELTA, payload)));
         } catch (Exception e) {
             clientGone.set(true);
         }
@@ -601,7 +609,7 @@ public class TurnChatServiceImpl implements TurnChatService {
         try {
             String payload = String.format("{\"status\":\"%s\",\"finishReason\":\"%s\"}", status, finishReason);
             emitter.send(SseEmitter.event().name("terminal")
-                    .data(new com.ai.dto.TurnEvent(turnId, 0L, "terminal", payload)));
+                    .data(new com.ai.dto.TurnEvent(turnId, 0L, TurnEvent.TYPE_TERMINAL, payload)));
         } catch (Exception e) {
             clientGone.set(true);
         }

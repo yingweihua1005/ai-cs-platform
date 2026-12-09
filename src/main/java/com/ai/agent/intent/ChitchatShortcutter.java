@@ -24,6 +24,7 @@ import java.util.regex.Pattern;
  *
  * <p>「到哪了」这类极短句不会命中白名单（非寒暄 token），旧平台踩过的
  * 「极短句误短路」坑（AgentTurnRunner.java:346-355 注释）在结构上不可能复现。
+ * @author ai-cs-platform
  */
 public final class ChitchatShortcutter {
 
@@ -32,6 +33,9 @@ public final class ChitchatShortcutter {
 
     /** 归一化时剔除的字符：空白与中英文常用标点（含句内分隔符）。 */
     private static final String STRIPPED = "[\\s!！?？.。,，、;；:：'\"“”‘’~～·…-]+";
+
+    /** 寒暄文本长度上限（归一化后）：超过必含白名单外内容，直接不命中。 */
+    private static final int MAX_CHITCHAT_LEN = 12;
 
     /** 问候类白名单（判定与取答复共用同一份归一化口径）。 */
     private static final List<String> GREETING_TOKENS = List.of(
@@ -123,7 +127,7 @@ public final class ChitchatShortcutter {
      * @return 类别；非寒暄返回 null
      */
     private static Kind kind(String norm) {
-        if (norm.isEmpty() || norm.length() > 12) {
+        if (norm.isEmpty() || norm.length() > MAX_CHITCHAT_LEN) {
             return null;
         }
         if (GREETING.matcher(norm).matches()) {

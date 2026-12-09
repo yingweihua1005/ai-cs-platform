@@ -21,6 +21,27 @@ import lombok.Data;
 @AllArgsConstructor
 public class TurnEvent {
 
+    /** 事件类型：文本增量（载荷为文本片段）。 */
+    public static final String TYPE_DELTA = "delta";
+
+    /** 事件类型：状态变更。 */
+    public static final String TYPE_STATUS = "status";
+
+    /** 事件类型：终态（载荷为终态详情 JSON）。 */
+    public static final String TYPE_TERMINAL = "terminal";
+
+    /** 事件类型：SSE 心跳保活（不占业务 seq、不落库，seq=0）。 */
+    public static final String TYPE_HEARTBEAT = "heartbeat";
+
+    /** 事件类型：混合意图分支开始（载荷含 tag/subtaskSeq）。 */
+    public static final String TYPE_SUBTASK_STARTED = "subtask_started";
+
+    /** 事件类型：混合意图分支结束（载荷含 tag/status/answer）。 */
+    public static final String TYPE_SUBTASK_FINISHED = "subtask_finished";
+
+    /** 事件类型：混合意图最终汇总答案。 */
+    public static final String TYPE_FINAL = "final";
+
     /** 轮次 ID。 */
     private Long turnId;
 

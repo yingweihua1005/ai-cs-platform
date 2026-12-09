@@ -149,7 +149,8 @@ public class ModelGateway {
                     ModelCallException failure = new ModelCallException(
                             "HTTP " + status + " model=" + endpoint.getModelId(), isRetryable(status));
                     if (!failure.isRetryable()) {
-                        throw failure; // 4xx 立即失败
+                        // 4xx 立即失败
+                        throw failure;
                     }
                     lastFailure = failure;
                     if (attempt < maxAttempts) {
@@ -231,7 +232,8 @@ public class ModelGateway {
                             if (content != null && !content.isNull() && !content.asText().isEmpty()) {
                                 String piece = content.asText();
                                 text.append(piece);
-                                deltaSink.accept(piece); // 逐片推送
+                                // 逐片推送
+                                deltaSink.accept(piece);
                             }
                         }
                         JsonNode fr = first.get("finish_reason");

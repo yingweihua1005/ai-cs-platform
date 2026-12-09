@@ -44,7 +44,9 @@ public class RunningTurnRegistry {
      * @param userKey    SDK 中断键的用户段（tenantId:userId）
      */
     public void register(long turnId, String sessionKey, HarnessAgent target, String userKey) {
-        Map<String, ExecutionHandle> branches = running.computeIfAbsent(turnId, k -> new ConcurrentHashMap<>());
+        // 容量 4：单轮分支数上限（主轮 + 最多 3 混合分支），避免运行期 rehash
+        Map<String, ExecutionHandle> branches = running.computeIfAbsent(turnId,
+                k -> new ConcurrentHashMap<>(4));
         branches.put(sessionKey, new ExecutionHandle(target, userKey, sessionKey));
     }
 

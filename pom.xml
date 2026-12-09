@@ -283,6 +283,58 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+            <!-- 阿里 Java 规约静态检查（tasks 0.6，CONSTITUTION §7.2 对齐）：
+                 p3c-pmd 2.1.1 基于 PMD 6 内核，必须配 maven-pmd-plugin 3.13.x
+                 （3.21+ 默认 PMD 7，加载 p3c 2.1.1 会失败——版本配套是暗坑）。
+                 10 个 ali-*.xml 规则集覆盖判据要求的命名/OOP/集合/并发/异常日志/MySQL(orm)。
+                 绑定 verify 阶段 + failOnViolation：违规即构建失败，门禁而非报告。
+                 targetJdk 不设 21（PMD6 不认识高版本号；语法级别由 compiler.release 管）。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-pmd-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <!-- 关闭类型解析（auxclasspath）：PMD6 内置 ASM 不认 JDK21 字节码（major 65），
+                         读依赖 jar 会 175 个 IllegalArgument。p3c 十个规则集全是语法层规则
+                         （命名/集合/并发/异常/常量），不依赖类型解析，关闭不影响检出能力。 -->
+                    <typeResolution>false</typeResolution>
+                    <rulesets>
+                        <ruleset>rulesets/java/ali-comment.xml</ruleset>
+                        <ruleset>rulesets/java/ali-concurrent.xml</ruleset>
+                        <ruleset>rulesets/java/ali-constant.xml</ruleset>
+                        <ruleset>rulesets/java/ali-exception.xml</ruleset>
+                        <ruleset>rulesets/java/ali-flowcontrol.xml</ruleset>
+                        <ruleset>rulesets/java/ali-naming.xml</ruleset>
+                        <ruleset>rulesets/java/ali-oop.xml</ruleset>
+                        <ruleset>rulesets/java/ali-orm.xml</ruleset>
+                        <ruleset>rulesets/java/ali-other.xml</ruleset>
+                        <ruleset>rulesets/java/ali-set.xml</ruleset>
+                    </rulesets>
+                    <printFailingErrors>true</printFailingErrors>
+                    <failOnViolation>true</failOnViolation>
+                    <skipPmdError>false</skipPmdError>
+                </configuration>
+                <dependencies>
+                    <dependency>
+                        <groupId>com.alibaba.p3c</groupId>
+                        <artifactId>p3c-pmd</artifactId>
+                        <version>2.1.1</version>
+                    </dependency>
+                    <!-- 覆盖 p3c 传递的 pmd-java 6.15.0（不认识 JDK16+ record / JDK17 sealed，
+                         本工程 DTO 大量用 record，会 175 个 parse error）。6.55.0 是 PMD6 末版，
+                         支持到 Java 19/20 语法，与 p3c 规则集兼容（同为 PMD6 内核）。 -->
+                    <dependency>
+                        <groupId>net.sourceforge.pmd</groupId>
+                        <artifactId>pmd-java</artifactId>
+                        <version>6.55.0</version>
+                    </dependency>
+                    <dependency>
+                        <groupId>net.sourceforge.pmd</groupId>
+                        <artifactId>pmd-core</artifactId>
+                        <version>6.55.0</version>
+                    </dependency>
+                </dependencies>
+            </plugin>
         </plugins>
     </build>
 </project>

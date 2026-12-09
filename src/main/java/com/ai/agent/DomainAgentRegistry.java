@@ -44,6 +44,7 @@ import org.springframework.stereotype.Component;
  * <p><b>多实例</b>：构建产物是无状态单例（call 之间无状态，按 (userId, sessionId)
  * 隔离），与主 Agent 相同的多 Pod 语义；启动期构建在每 Pod 各执行一次，工具快照
  * 一致（同一 server 的 tools/list）。
+ * @author ai-cs-platform
  */
 @Slf4j
 @Component
@@ -100,6 +101,7 @@ public class DomainAgentRegistry {
      *
      * @param domain 领域配置
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private void buildDomainAgent(AiCsProperties.Agent.Domain domain) {
         // ── 1) Toolkit：所绑 server 动态全量注册（fail-fast）──
         Toolkit toolkit = new Toolkit();

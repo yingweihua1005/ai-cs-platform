@@ -49,6 +49,15 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class EsLtmStore {
 
+    /** ES 状态码：bad request（索引已存在时 create 返回 400，多 Pod 并发 bootstrap 视为成功）。 */
+    private static final int ES_STATUS_BAD_REQUEST = 400;
+
+    /** ES 状态码：not found（delete 目标不存在视为幂等成功）。 */
+    private static final int ES_STATUS_NOT_FOUND = 404;
+
+    /** ES 索引已存在错误消息片段：多 Pod 并发 bootstrap 的幂等判定依据。 */
+    private static final String ES_MSG_ALREADY_EXISTS = "already exists";
+
     private final AiCsProperties properties;
     private final ObjectMapper objectMapper;
 
@@ -102,7 +111,7 @@ public class EsLtmStore {
                     log.info("ES 索引已创建：{}", index);
                 } catch (co.elastic.clients.elasticsearch._types.ElasticsearchException e) {
                     // 多 Pod 并发 bootstrap：另一个实例刚创建完毕，视为成功
-                    if (e.status() != 400 || !String.valueOf(e.getMessage()).contains("already exists")) {
+                    if (e.status() != ES_STATUS_BAD_REQUEST || !String.valueOf(e.getMessage()).contains(ES_MSG_ALREADY_EXISTS)) {
                         throw e;
                     }
                     log.info("ES 索引已由其他实例创建：{}", index);
@@ -151,7 +160,7 @@ public class EsLtmStore {
         try {
             client.delete(b -> b.index(index).id(String.valueOf(memoryId)));
         } catch (co.elastic.clients.elasticsearch._types.ElasticsearchException e) {
-            if (e.status() != 404) {
+            if (e.status() != ES_STATUS_NOT_FOUND) {
                 throw new EsLtmException("delete 失败: " + e.getMessage(), e);
             }
         } catch (IOException e) {

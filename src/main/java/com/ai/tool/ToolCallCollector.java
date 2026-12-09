@@ -28,6 +28,7 @@ import java.util.Map;
  * 不跨轮共享、不依赖 ThreadLocal，天然免疫线程池复用串轮；轮次终态后对象即被丢弃。
  *
  * <p>降级语义：采集失败只记日志、不影响轮次终态（观测降级，同 DiagnosticRecorder 口径）。
+ * @author ai-cs-platform
  */
 public class ToolCallCollector {
 

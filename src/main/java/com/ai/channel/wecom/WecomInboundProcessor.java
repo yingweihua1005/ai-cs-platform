@@ -38,6 +38,9 @@ public class WecomInboundProcessor implements WecomInboundHandler {
     /** 事件回调命令名：按 eventtype 分发，feedback_event 走反馈处理器（tasks 7.10）。 */
     private static final String CMD_EVENT_CALLBACK = "aibot_event_callback";
 
+    /** 企微事件回调类型：反馈事件（点赞/点踩，tasks 7.10）。 */
+    private static final String EVENT_TYPE_FEEDBACK = "feedback_event";
+
     private final WecomInboundParser parser;
     private final WecomIdentityService identityService;
     private final ChannelMsgDedupRepository dedupRepository;
@@ -72,6 +75,7 @@ public class WecomInboundProcessor implements WecomInboundHandler {
      * 处理一帧：按 cmd 分发，任何异常都限制在本帧内。
      */
     @Override
+    @SuppressWarnings("PMD.SwitchStatementRule")
     public void handle(JsonNode frame) {
         Optional<String> cmdOpt = WecomInboundHandler.cmdOf(frame);
         if (cmdOpt.isEmpty()) {
@@ -97,7 +101,7 @@ public class WecomInboundProcessor implements WecomInboundHandler {
      */
     private void handleEventCallback(JsonNode frame) {
         String eventType = frame.path("body").path("event").path("eventtype").asText("");
-        if ("feedback_event".equals(eventType)) {
+        if (EVENT_TYPE_FEEDBACK.equals(eventType)) {
             // 反馈事件同样需要租户身份（去重与落库的租户拦截器从 TenantContext 读），
             // 身份注入模式与 handleMsgCallback 一致：finally clear 防回调线程串租户
             TenantContext.set(propertiesSupplier.tenantId(), "wecom-channel");

@@ -52,6 +52,7 @@ public class SseHeartbeat {
     /**
      * 构造：读配置建池。间隔配置非法时启动校验已拦截（fail-fast），此处不再重复校验。
      */
+    @SuppressWarnings("PMD.ThreadPoolCreationRule")
     public SseHeartbeat(AiCsProperties properties) {
         this.heartbeatMs = properties.getCapacity().getSseHeartbeatMs();
         // 命名线程 + daemon：日志可辨识；停机不阻塞 JVM 退出
@@ -78,7 +79,7 @@ public class SseHeartbeat {
             try {
                 // 心跳帧：seq=0（不推进前端游标），payload 为空串保持结构统一
                 emitter.send(SseEmitter.event().name("heartbeat")
-                        .data(new com.ai.dto.TurnEvent(turnId, 0L, "heartbeat", "")));
+                        .data(new com.ai.dto.TurnEvent(turnId, 0L, com.ai.dto.TurnEvent.TYPE_HEARTBEAT, "")));
             } catch (Exception e) {
                 // 对端已断（典型：浏览器关页/网络切换）：连接清理由既有
                 // onCompletion/onError 收口负责，这里不上抛重试；利用 JDK

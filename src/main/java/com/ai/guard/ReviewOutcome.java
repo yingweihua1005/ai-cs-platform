@@ -39,6 +39,12 @@ public class ReviewOutcome {
     /** 复核段标识：ATTACK_REVIEW 攻击复核 / CONTENT_REVIEW 内容复核（诊断区分两段）。 */
     String stage;
 
+    /** 复核结论：攻击（升级拦截）。 */
+    public static final String VERDICT_ATTACK = "ATTACK";
+
+    /** 复核结论：无害（允许剥离放行）。 */
+    public static final String VERDICT_BENIGN = "BENIGN";
+
     /** 攻击复核段名。 */
     public static final String STAGE_ATTACK = "ATTACK_REVIEW";
 

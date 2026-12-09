@@ -48,6 +48,12 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SessionDistillationService {
 
+    /** 小模型输出可能包裹的 markdown 代码围栏开头（```json ... ```）。 */
+    private static final String CODE_FENCE = "```";
+
+    /** 会话摘要状态：蒸馏完成（终态，幂等跳过判定）。 */
+    private static final String SUMMARY_STATUS_DISTILL_DONE = "DISTILL_DONE";
+
     private final SessionSummaryRepository summaryRepository;
     private final TurnRepository turnRepository;
     private final SessionRepository sessionRepository;
@@ -91,7 +97,7 @@ public class SessionDistillationService {
             // 静默影响 0 行（M2 已踩过同一陷阱）。用 session 自带的 tenant/user，不用外部传参。
             TenantContext.set(s.getTenantId(), s.getUserId());
             try {
-                s.setStatus("CLOSED");
+                s.setStatus(Session.STATUS_CLOSED);
                 s.setClosedAt(LocalDateTime.now());
                 s.setUpdatedAt(LocalDateTime.now());
                 sessionRepository.updateById(s);
@@ -135,10 +141,11 @@ public class SessionDistillationService {
                     || !userId.equals(s.getUserId())) {
                 throw new com.ai.common.BizException(com.ai.common.ErrorCode.NOT_FOUND);
             }
-            if ("CLOSED".equals(s.getStatus())) {
-                return false; // 重复关闭幂等：不重复置位，不产生第二条摘要
+            if (Session.STATUS_CLOSED.equals(s.getStatus())) {
+                // 重复关闭幂等：不重复置位，不产生第二条摘要
+                return false;
             }
-            s.setStatus("CLOSED");
+            s.setStatus(Session.STATUS_CLOSED);
             s.setClosedAt(LocalDateTime.now());
             s.setUpdatedAt(LocalDateTime.now());
             sessionRepository.updateById(s);
@@ -165,7 +172,7 @@ public class SessionDistillationService {
         TenantContext.set(tenantId, userId);
         try {
             SessionSummary summary = findOrCreatePlaceholder(session, tenantId, userId);
-            if (summary != null && "DISTILL_DONE".equals(summary.getStatus())) {
+            if (summary != null && SUMMARY_STATUS_DISTILL_DONE.equals(summary.getStatus())) {
                 log.debug("会话蒸馏已 DONE，跳过：sessionId={}", sessionId);
                 return new Outcome(summary.getSummaryJson(), 0);
             }
@@ -211,7 +218,8 @@ public class SessionDistillationService {
             for (DistillationResult.Memory m : accepted) {
                 LongTermMemoryService.WriteResult result =
                         memoryService.save(tenantId, userId, m.getContent(), "DISTILL", null);
-                TenantContext.set(tenantId, userId); // 恢复save()清理掉的上下文
+                // 恢复 save() 清理掉的上下文（save 内部 finally 清 TenantContext，此处循环还要继续用）
+                TenantContext.set(tenantId, userId);
                 if (result == LongTermMemoryService.WriteResult.OK
                         || result == LongTermMemoryService.WriteResult.DEGRADED) {
                     written++;
@@ -353,13 +361,13 @@ public class SessionDistillationService {
         ModelCallResult result = modelGateway.callSmall(List.of(
                 ModelMessage.system(system), ModelMessage.user(user)));
         String text = result.getText() == null ? "" : result.getText().trim();
-        if (text.startsWith("```")) {
+        if (text.startsWith(CODE_FENCE)) {
             int nl = text.indexOf('\n');
             if (nl > 0) {
                 text = text.substring(nl + 1).trim();
             }
-            if (text.endsWith("```")) {
-                text = text.substring(0, text.length() - 3).trim();
+            if (text.endsWith(CODE_FENCE)) {
+                text = text.substring(0, text.length() - CODE_FENCE.length()).trim();
             }
         }
         return text;

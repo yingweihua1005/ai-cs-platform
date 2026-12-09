@@ -167,7 +167,7 @@ public class GuardWordLibraryService implements WordLibrary {
      */
     public long refresh(String reason) {
         // 1) 版本号：取审计表最大版本（没有行则 0 = 空库合法状态）
-        Long dbVersion = currentDbVersion();
+        long dbVersion = currentDbVersion();
         // 2) 全量启用词条 → 契约对象（排序稳定，多实例构建结果可复现）
         List<WordEntry> entries = wordRepository.loadEnabledWords().stream()
                 .map(w -> new WordEntry(w.getCategory(), w.getWord(),
@@ -204,8 +204,13 @@ public class GuardWordLibraryService implements WordLibrary {
         }
     }
 
-    /** 查询当前 DB 最大词库版本号；审计表为空（空库）返回 0。 */
-    private Long currentDbVersion() {
+    /**
+     * 查询当前 DB 最大词库版本号；审计表为空（空库）返回 0。
+     *
+     * <p>返回基本类型 long（非 Long）：调用方 refresh/pollAndRefreshIfStale 均按值比较，
+     * 不存在 null 语义；DB 列 NOT NULL，防御性兜底空值为 0。
+     */
+    private long currentDbVersion() {
         // 不用 selectOne：MP 新版 SELECT_ONE 语句对 last("LIMIT 1") 的处理与 selectList
         // 语义不一致（E2E 实测审计表 2 行时抛 TooManyResultsException），selectList + 取首行
         // 行为确定且与 LIMIT 1 兼容
@@ -213,7 +218,12 @@ public class GuardWordLibraryService implements WordLibrary {
                 new LambdaQueryWrapper<GuardWordVersion>()
                         .orderByDesc(GuardWordVersion::getVersion)
                         .last("LIMIT 1"));
-        return rows.isEmpty() ? 0L : rows.get(0).getVersion();
+        if (rows.isEmpty()) {
+            return 0L;
+        }
+        // 实体字段是包装类型 Long；DB 列 NOT NULL 下不会为 null，此处显式拆箱兜底 0
+        Long raw = rows.get(0).getVersion();
+        return raw == null ? 0L : raw.longValue();
     }
 
     /**

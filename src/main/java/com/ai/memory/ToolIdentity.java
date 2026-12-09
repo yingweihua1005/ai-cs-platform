@@ -19,16 +19,19 @@ import io.agentscope.core.agent.RuntimeContext;
  */
 public record ToolIdentity(long tenantId, String userId, String sessionId, Long sessionIdAsLong) {
 
+    /** RuntimeContext.userId 的复合格式分隔符：tenant:user。 */
+    private static final char IDENTITY_SEPARATOR = ':';
+
     /** 从 RuntimeContext 解析身份；缺失即抛异常（fail-closed）。 */
     public static ToolIdentity from(RuntimeContext ctx) {
         if (ctx == null) {
             throw new IllegalStateException("无 RuntimeContext，拒绝执行记忆工具（身份缺失）");
         }
         String userKey = ctx.getUserId();
-        if (userKey == null || !userKey.contains(":")) {
+        if (userKey == null || userKey.indexOf(IDENTITY_SEPARATOR) < 0) {
             throw new IllegalStateException("RuntimeContext.userId 非 tenant:user 复合格式，拒绝执行记忆工具");
         }
-        int sep = userKey.indexOf(':');
+        int sep = userKey.indexOf(IDENTITY_SEPARATOR);
         long tenantId;
         try {
             tenantId = Long.parseLong(userKey.substring(0, sep));

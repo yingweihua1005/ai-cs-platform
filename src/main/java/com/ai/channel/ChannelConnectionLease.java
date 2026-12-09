@@ -165,6 +165,7 @@ public class ChannelConnectionLease {
      * @param onLeaseLost 失去主身份时的回调（上层在此断开 WebSocket）；可能在看门狗线程执行
      * @return 看门狗对象，测试与优雅停机时可调用 {@link Watchdog#stop()} 停止
      */
+    @SuppressWarnings("PMD.AvoidManuallyCreateThreadRule")
     public Watchdog startWatchdog(String botId, String token, Duration ttl,
                                   long intervalMs, Runnable onLeaseLost) {
         // daemon=true：看门狗不阻止 JVM 退出；优雅停机靠 release，崩溃靠 TTL 自愈

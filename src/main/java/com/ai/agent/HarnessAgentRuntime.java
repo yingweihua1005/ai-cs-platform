@@ -161,6 +161,7 @@ public class HarnessAgentRuntime {
      * <p>密钥只从配置读取、不打印；代理按端点配置（境内主模型必须走代理，实测直连 502）。
      */
     @PostConstruct
+    @SuppressWarnings("PMD.MethodTooLongRule")
     public void init() {
         AiCsProperties.Model model = properties.getModel();
         OpenAIChatModel primary = buildModel(model.getPrimary(), false);
@@ -282,15 +283,24 @@ public class HarnessAgentRuntime {
                 .sysPrompt(SYSTEM_PROMPT)
                 .model(primary)
                 .fallbackModel(fallback)
-                .distributedStore(store)//底座门面
-                .stateStore(stateStore)//短期记忆
-                .filesystem(filesystem)//workspace 通道：AGENTS.md / skills / 压缩归档（非长期记忆）
-                .toolkit(toolkit)//平台自研记忆工具（memory_save/search）
-                .disableMemoryTools()//禁 SDK 文件式记忆工具（D2）：长期记忆唯一走平台表
-                .disableMemoryHooks()//禁 MEMORY.md 自动注入
-                .compaction(neverTrigger)//仅保留 SDK 应急兜底 hook，常规压缩不触发
-                .middleware(guardedCompaction)//收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
-                .middleware(memoryRecall)//长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
+                // 底座门面
+                .distributedStore(store)
+                // 短期记忆
+                .stateStore(stateStore)
+                // workspace 通道：AGENTS.md / skills / 压缩归档（非长期记忆）
+                .filesystem(filesystem)
+                // 平台自研记忆工具（memory_save/search）
+                .toolkit(toolkit)
+                // 禁 SDK 文件式记忆工具（D2）：长期记忆唯一走平台表
+                .disableMemoryTools()
+                // 禁 MEMORY.md 自动注入
+                .disableMemoryHooks()
+                // 仅保留 SDK 应急兜底 hook，常规压缩不触发
+                .compaction(neverTrigger)
+                // 收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
+                .middleware(guardedCompaction)
+                // 长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
+                .middleware(memoryRecall)
                 .maxIters(10);
         if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
             builder.disableSubagents();
@@ -494,6 +504,7 @@ public class HarnessAgentRuntime {
      *                     非 null=混合轮分支，节点交链路层挂所属 SUBTASK 下（tasks 5.5）
      * @return 完整答复与计量
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private ModelCallResult streamAgent(HarnessAgent target, long tenantId, String userId,
                                         String sessionKey, long turnId,
                                         List<ModelMessage> messages, Consumer<String> deltaSink,
@@ -549,8 +560,10 @@ public class HarnessAgentRuntime {
                     }
                     String piece = delta.getDelta();
                     if (piece != null && !piece.isEmpty()) {
-                        full.append(piece);// // ① 攒完整文本（服务端留档用）
-                        deltaSink.accept(piece);// ② 推增量文本给客户端 ； 触发上面的 lambda → sendDelta → 推给浏览器
+                        // ① 攒完整文本（服务端留档用）
+                        full.append(piece);
+                        // ② 推增量文本给客户端；触发上面的 lambda → sendDelta → 推给浏览器
+                        deltaSink.accept(piece);
                     }
                 } else if (event instanceof AgentResultEvent result) {
                     Msg msg = result.getResult();

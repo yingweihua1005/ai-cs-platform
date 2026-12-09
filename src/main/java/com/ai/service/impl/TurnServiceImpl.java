@@ -7,6 +7,7 @@ import com.ai.common.TenantContext;
 import com.ai.common.TraceContext;
 import com.ai.agent.HarnessAgentRuntime;
 import com.ai.agent.MixedIntentOrchestrator;
+import com.ai.agent.intent.IntentCategory;
 import com.ai.agent.intent.IntentOrchestrationService;
 import com.ai.agent.intent.IntentResult;
 import com.ai.config.AiCsProperties;
@@ -14,6 +15,7 @@ import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.TurnSubmitRequest;
 import com.ai.dto.TurnSubmitResponse;
+import com.ai.dto.TurnEvent;
 import com.ai.entity.Session;
 import com.ai.entity.Turn;
 import com.ai.guard.GuardAction;
@@ -191,6 +193,7 @@ public class TurnServiceImpl implements TurnService {
      * <p><b>finally 保证三条终态路径都收口</b>（tasks 2.9）：成功、失败、异常都落明确终态，
      * 并释放租约与租户配额，避免会话卡死。
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private void executeTurn(long turnId, TenantContext.Identity identity, String message,
                              String traceId, Long tenantId) {
         String leaseToken = null;
@@ -219,7 +222,7 @@ public class TurnServiceImpl implements TurnService {
             running.setStatus(ST_RUNNING);
             running.setUpdatedAt(LocalDateTime.now());
             turnRepository.updateById(running);
-            eventPublisher.publish(turnId, tenantId, "status", ST_RUNNING);
+            eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_STATUS, ST_RUNNING);
 
             // 2.5) 输入守卫（tasks §5 + 守卫增强）：三级判定。守卫在执行线程内做——此时 turnId 已存在、
             //      TenantContext 已恢复（诊断落库需要租户身份），且不阻塞 HTTP 线程。
@@ -242,8 +245,8 @@ public class TurnServiceImpl implements TurnService {
                 blocked.setUpdatedAt(LocalDateTime.now());
                 turnRepository.updateById(blocked);
                 // 向用户推安全话术 + 带守卫标记的终态（前端/渠道可据 finishReason 区分拦截）
-                eventPublisher.publish(turnId, tenantId, "delta", properties.getGuard().getBlockText());
-                eventPublisher.publish(turnId, tenantId, "terminal",
+                eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, properties.getGuard().getBlockText());
+                eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                         "{\"status\":\"SUCCEEDED\",\"finishReason\":\"GUARD_BLOCKED\"}");
                 log.info("守卫拦截终态：turnId={} action={} tenantId={}", turnId, guard.getAction(), tenantId);
                 return;
@@ -276,8 +279,8 @@ public class TurnServiceImpl implements TurnService {
                     shorted.setFinishedAt(LocalDateTime.now());
                     shorted.setUpdatedAt(LocalDateTime.now());
                     turnRepository.updateById(shorted);
-                    eventPublisher.publish(turnId, tenantId, "delta", outcome.chitchatReply());
-                    eventPublisher.publish(turnId, tenantId, "terminal",
+                    eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, outcome.chitchatReply());
+                    eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                             "{\"status\":\"SUCCEEDED\",\"finishReason\":\"CHITCHAT_SHORTCUT\"}");
                     log.info("寒暄短路终态：turnId={} kind={}", turnId, outcome.chitchatKind());
                     return;
@@ -298,8 +301,8 @@ public class TurnServiceImpl implements TurnService {
                     gated.setFinishedAt(LocalDateTime.now());
                     gated.setUpdatedAt(LocalDateTime.now());
                     turnRepository.updateById(gated);
-                    eventPublisher.publish(turnId, tenantId, "delta", decision.gateReply());
-                    eventPublisher.publish(turnId, tenantId, "terminal",
+                    eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, decision.gateReply());
+                    eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                             "{\"status\":\"SUCCEEDED\",\"finishReason\":\"ORDER_SLOT_GATE\"}");
                     log.info("槽位门澄清终态：turnId={} tag={}", turnId, intentResult.tags().get(0));
                     return;
@@ -330,10 +333,10 @@ public class TurnServiceImpl implements TurnService {
             ModelCallResult result = decision != null && decision.domainAgent() != null
                     ? agentRuntime.streamDomain(decision.domainAgent(),
                             tenantId, identity.getUserId(), sessionId, turnId, messages,
-                            delta -> eventPublisher.publish(turnId, tenantId, "delta", delta))
+                            delta -> eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, delta))
                     : agentRuntime.streamPrimary(
                             tenantId, identity.getUserId(), sessionId, turnId, messages,
-                            delta -> eventPublisher.publish(turnId, tenantId, "delta", delta));
+                            delta -> eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, delta));
 
             // 4) 终态三分支（tasks 2.9 + 2.10）：CANCELLED=用户取消落 INTERRUPTED；
             //    FALLBACK=模型全耗尽落失败；否则成功。
@@ -349,7 +352,7 @@ public class TurnServiceImpl implements TurnService {
                 interrupted.setFinishedAt(LocalDateTime.now());
                 interrupted.setUpdatedAt(LocalDateTime.now());
                 turnRepository.updateById(interrupted);
-                eventPublisher.publish(turnId, tenantId, "terminal",
+                eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                         "{\"status\":\"INTERRUPTED\",\"finishReason\":\"CANCELLED\"}");
                 // 清理 turn 级取消标志：混合轮各分支已在 Runtime 注销句柄，这里统一删标志
                 turnCancelService.clearCancel(turnId);
@@ -400,7 +403,7 @@ public class TurnServiceImpl implements TurnService {
 
             String terminalPayload = String.format("{\"status\":\"%s\",\"finishReason\":\"%s\"}",
                     done.getStatus(), result.getFinishReason() == null ? "" : result.getFinishReason());
-            eventPublisher.publish(turnId, tenantId, "terminal", terminalPayload);
+            eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL, terminalPayload);
             log.info("轮次终态：turnId={} status={} tenantId={}", turnId, done.getStatus(), tenantId);
         } catch (Exception e) {
             log.error("轮次执行异常：turnId={} err={}", turnId, e.getClass().getSimpleName(), e);
@@ -444,6 +447,7 @@ public class TurnServiceImpl implements TurnService {
      * @param intentResult 意图结果（多标签）
      * @param traceId      提交时快照的 traceId（分支线程 MDC 恢复用）
      */
+    @SuppressWarnings("PMD.MethodTooLongRule")
     private void executeMixedTurn(long turnId, Long tenantId, long sessionId,
                                   TenantContext.Identity identity, String modelInput,
                                   IntentResult intentResult, String traceId) {
@@ -467,7 +471,7 @@ public class TurnServiceImpl implements TurnService {
                 String branchSessionKey = sessionId + ":mix:" + tag;
                 List<java.util.Map<String, Object>> sinkTarget = new java.util.ArrayList<>();
                 com.ai.dto.ModelCallResult r;
-                if ("GENERAL".equals(tag)) {
+                if (IntentCategory.isReserved(tag)) {
                     r = agentRuntime.streamPrimary(tenantId, identity.getUserId(), branchSessionKey,
                             turnId, msgs, piece -> { }, sinkTarget::addAll);
                 } else {
@@ -496,16 +500,16 @@ public class TurnServiceImpl implements TurnService {
         MixedIntentOrchestrator.SubtaskObserver observer = new MixedIntentOrchestrator.SubtaskObserver() {
             @Override
             public void onStart(String tag) {
-                eventPublisher.publish(turnId, tenantId, "subtask_started",
+                eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_SUBTASK_STARTED,
                         String.format("{\"intent\":\"%s\",\"label\":\"%s\",\"agent\":\"%s\"}",
                                 tag, MixedIntentOrchestrator.labelFor(tag),
-                                "GENERAL".equals(tag) ? "main"
+                                IntentCategory.isReserved(tag) ? "main"
                                         : String.valueOf(domainAgentRegistry.domainIdForTag(tag))));
             }
 
             @Override
             public void onFinish(MixedIntentOrchestrator.SubtaskOutcome outcome) {
-                eventPublisher.publish(turnId, tenantId, "subtask_finished",
+                eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_SUBTASK_FINISHED,
                         String.format("{\"intent\":\"%s\",\"status\":\"%s\",\"elapsedMs\":%d%s}",
                                 outcome.tag(), MixedIntentOrchestrator.statusOf(outcome),
                                 outcome.elapsedMs(),
@@ -536,7 +540,7 @@ public class TurnServiceImpl implements TurnService {
             interrupted.setFinishedAt(LocalDateTime.now());
             interrupted.setUpdatedAt(LocalDateTime.now());
             turnRepository.updateById(interrupted);
-            eventPublisher.publish(turnId, tenantId, "terminal",
+            eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                     "{\"status\":\"INTERRUPTED\",\"finishReason\":\"CANCELLED\"}");
             turnCancelService.clearCancel(turnId);
             log.info("混合轮取消终态：turnId={} tenantId={} 分支数={}", turnId, tenantId, merged.outcomes().size());
@@ -584,8 +588,8 @@ public class TurnServiceImpl implements TurnService {
         turnRepository.updateById(done);
 
         // 子任务期间无 delta，汇总完成统一推 final（spec「流式语义」）
-        eventPublisher.publish(turnId, tenantId, "final", finalAnswer);
-        eventPublisher.publish(turnId, tenantId, "terminal",
+        eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_FINAL, finalAnswer);
+        eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                 String.format("{\"status\":\"SUCCEEDED\",\"finishReason\":\"%s\"}",
                         merged.allFailed() ? "MIXED_ALL_DEGRADED" : "MIXED_MERGED"));
         log.info("混合轮终态：turnId={} 分支 {}/{} 成功 汇总 {} 字",
@@ -605,8 +609,8 @@ public class TurnServiceImpl implements TurnService {
             t.setFinishedAt(LocalDateTime.now());
             t.setUpdatedAt(LocalDateTime.now());
             turnRepository.updateById(t);
-            eventPublisher.publish(turnId, tenantId, "delta", properties.getModel().getFallbackText());
-            eventPublisher.publish(turnId, tenantId, "terminal",
+            eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_DELTA, properties.getModel().getFallbackText());
+            eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
                     String.format("{\"status\":\"FAILED\",\"reason\":\"%s\"}", reason));
         } catch (Exception e) {
             log.error("失败收口自身出错：turnId={}", turnId, e);

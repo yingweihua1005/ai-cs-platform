@@ -26,19 +26,39 @@ public final class WecomSubscribeSmoke {
         // 工具类禁止实例化
     }
 
+    /** 心跳等待时长（秒）：心跳间隔 30s，等 40s 保证至少一轮 ping/pong 完成。 */
+    private static final long HEARTBEAT_WAIT_SECONDS = 40;
+
+    /** 退出码：订阅成功且心跳存活。 */
+    private static final int EXIT_OK = 0;
+
+    /** 退出码：订阅被拒（凭证/参数问题）。 */
+    private static final int EXIT_SUBSCRIBE_FAILED = 1;
+
+    /** 退出码：其他异常（超时/网络）。 */
+    private static final int EXIT_ERROR = 2;
+
+    /** 命令行参数个数：botId + secret。 */
+    private static final int ARGS_REQUIRED = 2;
+
+    /** 企微回调成功错误码。 */
+    private static final int WECOM_ERR_OK = 0;
+
+    /** 主动 ping 帧的 cmd 值。 */
+    private static final String CMD_PING = "ping";
+
     /**
      * 冒烟主流程：连接 → 订阅 → 收一轮心跳 ACK → 优雅退出。
      *
      * <p>退出码：0=订阅成功且心跳存活；1=订阅失败；2=超时未完成。
      */
     public static void main(String[] args) throws Exception {
-        if (args.length < 2) {
+        if (args.length < ARGS_REQUIRED) {
             System.err.println("用法: WecomSubscribeSmoke <botId> <secret>");
-            System.exit(1);
+            System.exit(EXIT_SUBSCRIBE_FAILED);
         }
         String botId = args[0];
         String secret = args[1];
-        CountDownLatch subscribed = new CountDownLatch(1);
         CountDownLatch heartbeatAcked = new CountDownLatch(1);
         AtomicReference<String> failure = new AtomicReference<>();
 
@@ -47,7 +67,12 @@ public final class WecomSubscribeSmoke {
                 frame -> {
                     System.out.println("[帧] cmd=" + frame.cmd() + " errcode=" + frame.errcode()
                             + " errmsg=" + frame.errmsg());
-                    if ("ping".equals(frame.cmd()) || frame.errcode() == 0 && frame.cmd() == null) {
+                    // 心跳存活判定：显式括号区分两类帧——主动 ping 帧，或无 cmd 的成功回调帧
+                    // （&& 优先级高于 ||，不写括号时语义相同但可读性差，此处显式化）
+                    // 拆开判定：主动 ping 帧，或无 cmd 的成功回调帧（&& 优先级高于 ||）
+                    boolean isPing = CMD_PING.equals(frame.cmd());
+                    boolean isOkCallback = frame.cmd() == null && frame.errcode() == WECOM_ERR_OK;
+                    if (isPing || isOkCallback) {
                         heartbeatAcked.countDown();
                     }
                 },
@@ -57,22 +82,21 @@ public final class WecomSubscribeSmoke {
             System.out.println("[1] 建连并订阅：botId=" + botId);
             client.connectAndSubscribe();
             System.out.println("[2] 订阅成功（errcode=0），等待心跳保活验证…");
-            subscribed.countDown();
             // 心跳间隔 30s：等 40s 让至少一轮 ping/pong 完成
-            if (!heartbeatAcked.await(40, TimeUnit.SECONDS)) {
-                System.out.println("[3] 40s 内未观察到心跳 ACK 帧（连接可能仍健康，仅取证不足）");
+            if (!heartbeatAcked.await(HEARTBEAT_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                System.out.println("[3] " + HEARTBEAT_WAIT_SECONDS + "s 内未观察到心跳 ACK 帧（连接可能仍健康，仅取证不足）");
             } else {
                 System.out.println("[3] 心跳保活验证通过");
             }
             System.out.println("[结果] 冒烟成功");
             client.close();
-            System.exit(0);
+            System.exit(EXIT_OK);
         } catch (WecomWsClient.WecomSubscribeException e) {
             System.err.println("[失败] 订阅被拒：" + e.getMessage());
-            System.exit(1);
+            System.exit(EXIT_SUBSCRIBE_FAILED);
         } catch (Exception e) {
             System.err.println("[失败] " + e.getMessage());
-            System.exit(2);
+            System.exit(EXIT_ERROR);
         }
     }
 }

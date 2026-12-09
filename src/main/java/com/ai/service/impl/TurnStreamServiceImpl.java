@@ -108,7 +108,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
                     push(emitter, event);
                     sentSeq.add(event.getSeq());
                     cursor[0] = event.getSeq();
-                    if ("terminal".equals(event.getType())) {
+                    if (TurnEvent.TYPE_TERMINAL.equals(event.getType())) {
                         emitter.complete();
                         unsubscribe(topic, holder[0]);
                     }

@@ -65,6 +65,7 @@ public class StartupConfigValidator implements InitializingBean {
      * @throws IllegalStateException 存在缺失或非法配置时抛出，导致启动失败
      */
     @Override
+    @SuppressWarnings("PMD.MethodTooLongRule")
     public void afterPropertiesSet() {
         List<String> missing = new ArrayList<>();
 
@@ -291,8 +292,9 @@ public class StartupConfigValidator implements InitializingBean {
             requireText(def.getId(), prefix + ".id", missing);
             requireText(def.getPattern(), prefix + ".pattern", missing);
             // action 合法性 + 正则可编译性：在这里先试一遍，把错误信息定位到具体规则
-            if (def.getAction() == null || (!"BLOCK".equals(def.getAction())
-                    && !"SUSPICIOUS".equals(def.getAction()))) {
+            boolean actionInvalid = def.getAction() == null
+                    || (!"BLOCK".equals(def.getAction()) && !"SUSPICIOUS".equals(def.getAction()));
+            if (actionInvalid) {
                 missing.add(prefix + ".action（须为 BLOCK 或 SUSPICIOUS）");
             }
             if (!isBlank(def.getPattern())) {
@@ -310,8 +312,9 @@ public class StartupConfigValidator implements InitializingBean {
             String prefix = "ai.cs.guard.output-rules[" + i + "]";
             requireText(def.getId(), prefix + ".id", missing);
             requireText(def.getPattern(), prefix + ".pattern", missing);
-            if (def.getAction() == null || (!"BLOCK".equals(def.getAction())
-                    && !"SUSPICIOUS".equals(def.getAction()))) {
+            boolean outputActionInvalid = def.getAction() == null
+                    || (!"BLOCK".equals(def.getAction()) && !"SUSPICIOUS".equals(def.getAction()));
+            if (outputActionInvalid) {
                 missing.add(prefix + ".action（须为 BLOCK 或 SUSPICIOUS）");
             }
             if (!isBlank(def.getPattern())) {

@@ -19,6 +19,7 @@ import java.util.Map;
  *
  * <p>降级语义：turnId 缺失（离线评测、诊断关闭等场景）时原样透传，不打扰调用。
  * traceId 在 server 端 schema 里是可选参数，不传时返回内容与历史版本一致。
+ * @author ai-cs-platform
  */
 public final class TracedTool implements AgentTool {
 
