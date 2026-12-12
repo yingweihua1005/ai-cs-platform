@@ -181,7 +181,7 @@ ai:
       # 调用前输入准入（修复 9）：整包输入 token 硬上限，超过 fail-closed 拒绝本轮调用。
       # 留空=不启用（灰度对照）；启用需留足输出预留，建议 ≤ 模型上下文窗口 − maxCompletionTokens。
       # 与环境模型窗口绑定，通过环境变量注入，默认空。
-      # max-input-tokens: ${AICS_MAX_INPUT_TOKENS:}
+      max-input-tokens: ${AICS_MAX_INPUT_TOKENS:}
       # 超限时给用户的提示：把「输入太长可自行修正」与「服务故障」区分开
       input-budget-exceeded-text: "输入内容过长，请精简提问或开启新会话后重试。"
 

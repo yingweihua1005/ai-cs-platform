@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.data.redis.RedisProperties;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,11 +30,9 @@ import redis.clients.jedis.resps.ScanResult;
  *
  * <p><b>多实例铁律</b>：扫描用 Redis 分布式锁（SET NX PX + Lua token 释放，复用
  * {@code MemoryCompensationJob} 的成熟范式），多 Pod 只有一个执行扫描；删 key 前用 Lua
- * 再校验一次 IDLETIME 仍超阈值（防扫描期间会话被重新激活而误删活跃会话）。
+ * 原子校验租约不存在且 IDLETIME 仍达阈值，防扫描期间会话重新激活。
  *
- * <p><b>为什么保留 _keys 索引</b>：{@code _keys} 是 SDK 维护的 per-user session 索引 Set，
- * 删单个 session 时若整体删除会破坏该用户其他会话。这里只删 agent_state 与 :ver，
- * 索引残留项被 SDK get 到空 state 后自然走冷启动恢复（修复 2），语义自洽且不动 SDK 内部结构。
+ * <p>只从当前会话的 {@code _keys} 集合移除 {@code agent_state}，保留其他状态的索引项。
  *
  * @author ai-cs-platform
  */
@@ -44,7 +43,7 @@ public class AgentStateTtlJob {
     /** 分布式锁 key：多 Pod 单执行扫描，TTL 兜底自愈。 */
     private static final String LOCK_KEY = RedisKeys.PREFIX + "agent:session:ttl:lock";
     /** 会话状态键前缀（与 RedisAgentStateStore.builder().keyPrefix 一致）。 */
-    private static final String STATE_PREFIX = "aics:agent:session:";
+    private static final String STATE_PREFIX = LeaseFencedStateStore.KEY_PREFIX;
     /** 主状态 key 后缀（SCAN 匹配此后缀，排除 :ver 与 _keys）。 */
     private static final String STATE_SUFFIX = ":agent_state";
     /** SCAN 每批数量：有界，避免单次扫描阻塞 Redis。 */
@@ -53,8 +52,10 @@ public class AgentStateTtlJob {
     /** 删除脚本：再次校验 IDLETIME 仍超阈值才删主 key + 版本 key（Lua 原子，防误删被重新激活的会话）。 */
     private static final String DELETE_IF_IDLE_LUA =
             "if redis.call('exists', KEYS[1]) == 0 then return 0 end "
+            + "if redis.call('exists', KEYS[3]) == 1 then return -1 end "
             + "local idle = redis.call('object', 'idletime', KEYS[1]) "
             + "if idle < tonumber(ARGV[1]) then return 0 end "
+            + "redis.call('srem', KEYS[4], 'agent_state') "
             + "redis.call('del', KEYS[1]) "
             + "redis.call('del', KEYS[2]) "
             + "return 1";
@@ -85,8 +86,8 @@ public class AgentStateTtlJob {
      * <p>流程：取分布式锁 → SCAN agent_state 主 key → 逐个判 IDLETIME 与租约 → Lua 校验后删除
      * → finally 释放锁。任何异常只 WARN，不影响主链；锁竞争失败直接让行。
      */
-    @Scheduled(initialDelayString = "30000",
-            fixedDelayString = "${ai.cs.context.ttl-scan-interval-seconds:300000}")
+    @Scheduled(initialDelay = 30, timeUnit = TimeUnit.SECONDS,
+            fixedDelayString = "${ai.cs.context.ttl-scan-interval-seconds:300}")
     public void run() {
         JedisPooled pool = jedis();
         String token = UUID.randomUUID().toString();
@@ -126,10 +127,7 @@ public class AgentStateTtlJob {
     }
 
     /**
-     * 判断单个会话状态 key 是否可清理：先看 IDLETIME，再查有无租约持有，最后 Lua 二次校验后删。
-     *
-     * <p>顺序很重要：IDLETIME 与租约检查都是只读快检，先做可过滤掉绝大多数活跃会话；
-     * 只有都通过才走 Lua 删除（Lua 里第三次校验 IDLETIME 防扫描期间被重新激活）。
+     * 先过滤未闲置的快照，再在同一个 Lua 操作中校验租约和闲置时间并删除。
      */
     private void expireIfIdle(JedisPooled pool, String key, long idleThresholdSec) {
         try {
@@ -140,16 +138,19 @@ public class AgentStateTtlJob {
             String sessionPart = key.substring(STATE_PREFIX.length(),
                     key.length() - STATE_SUFFIX.length());
             long sessionId = parseSessionId(sessionPart);
-            if (sessionId > 0 && Boolean.TRUE.equals(pool.exists(RedisKeys.sessionLease(sessionId)))) {
-                skippedCounter.increment(); // 租约持有中（轮次执行中）：绝不删活跃会话
+            if (sessionId <= 0) {
+                // 无法确定真实会话时保守跳过，不能在未知租约归属时删除。
+                skippedCounter.increment();
                 return;
             }
-            // key 本身以 ":agent_state" 结尾，版本 key 是 ":agent_state:ver"
-            String versionKey = key + ":ver";
-            // eval 返回 Object（Lua 数字在 jedis 6 里是 Long），显式判类型避免强转 ClassCast
-            Object deleted = pool.eval(DELETE_IF_IDLE_LUA, List.of(key, versionKey),
+            // 在同一脚本内校验租约与空闲时长，并移除 SDK 索引项；不影响同槽内其他状态。
+            String indexKey = key.substring(0, key.length() - STATE_SUFFIX.length()) + ":_keys";
+            long deleted = (Long) pool.eval(DELETE_IF_IDLE_LUA,
+                    List.of(key, key + ":ver", RedisKeys.sessionLease(sessionId), indexKey),
                     List.of(String.valueOf(idleThresholdSec)));
-            if (deleted instanceof Long n && n == 1L) {
+            if (deleted == -1L) {
+                skippedCounter.increment();
+            } else if (deleted == 1L) {
                 deletedCounter.increment();
                 log.info("会话状态空闲清理：删除 zombie 会话状态 key={}", key);
             }
@@ -161,13 +162,14 @@ public class AgentStateTtlJob {
 
     /** 从会话键（可能含 ":mix:XXX" 分支后缀）提取数字主键；取不到返回 -1。 */
     private long parseSessionId(String sessionPart) {
-        String numeric = sessionPart.contains(":")
-                ? sessionPart.substring(0, sessionPart.indexOf(':')) : sessionPart;
-        // 键形如 "1:1/632"：取最后一段数字（真正的 sessionId）
-        int slash = numeric.lastIndexOf('/');
-        if (slash >= 0) {
-            numeric = numeric.substring(slash + 1);
+        int slash = sessionPart.lastIndexOf('/');
+        if (slash < 0) {
+            return -1L;
         }
+        // SDK 槽位 tenant:user/session:mix:TAG：先跨过身份段，后剥离混合路由后缀。
+        String session = sessionPart.substring(slash + 1);
+        int route = session.indexOf(':');
+        String numeric = route < 0 ? session : session.substring(0, route);
         try {
             return Long.parseLong(numeric);
         } catch (NumberFormatException e) {

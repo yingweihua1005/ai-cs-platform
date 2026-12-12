@@ -61,11 +61,20 @@ public class TurnRepository extends BaseRepository<Turn> {
                 .eq(Turn::getSessionId, sessionId)
                 .eq(Turn::getTenantId, tenantId)
                 .eq(Turn::getStatus, "SUCCEEDED")
-                .orderByDesc(Turn::getCreatedAt)
+                .isNotNull(Turn::getModelUserMessage)
+                .orderByDesc(Turn::getCreatedAt, Turn::getId)
                 .last("LIMIT " + limit);
         List<Turn> recent = getBaseMapper().selectList(query);
         Collections.reverse(recent);
         return recent;
+    }
+
+    /** 只为正在执行且已通过输入守卫的模型轮次记录可恢复的提问。 */
+    public boolean recordModelUserMessage(long turnId, String modelUserMessage) {
+        return getBaseMapper().update(null, new LambdaUpdateWrapper<Turn>()
+                .eq(Turn::getId, turnId)
+                .eq(Turn::getStatus, "RUNNING")
+                .set(Turn::getModelUserMessage, modelUserMessage)) > 0;
     }
 
     /**

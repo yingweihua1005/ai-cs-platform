@@ -1,6 +1,7 @@
 package com.ai.agent;
 
 import com.ai.config.AiCsProperties;
+import com.ai.agent.memory.LeaseFencedStateStore;
 import com.ai.tool.IdentityGuardedTool;
 import com.ai.tool.TracedTool;
 import io.agentscope.core.tool.AgentTool;
@@ -57,6 +58,9 @@ public class DomainAgentRegistry {
 
     /** 平台配置（domains 与 mcp clients）。 */
     private final AiCsProperties properties;
+
+    /** 领域 Agent 与主 Agent 共用同一租约写入保护。 */
+    private final LeaseFencedStateStore leaseFencedStateStore;
 
     /** MCP client 注册表（按 id 取各 server 连接）。 */
     private final com.ai.config.McpClientRegistry mcpClientRegistry;
@@ -218,7 +222,8 @@ public class DomainAgentRegistry {
                 .model(primary)
                 .fallbackModel(buildModel(model.getSmall()))
                 .distributedStore(sharedStore())
-                .stateStore(sharedStateStore())
+                .stateStore(leaseFencedStateStore.protect(sharedStateStore()))
+                .middleware(leaseFencedStateStore)
                 .filesystem(sharedFilesystem())
                 .toolkit(toolkit)
                 .disableMemoryTools()

@@ -39,6 +39,9 @@ public class Turn {
     /** 用户原始提问。 */
     private String userMessage;
 
+    /** 实际通过输入守卫的原文或净化文本，用于冷恢复；未获准进入 Agent 时保持空值。 */
+    private String modelUserMessage;
+
     /** 意图标签（多标签逗号分隔，R3 路由层写入；NULL=多智能体层未启用）。 */
     private String intent;
 

@@ -168,6 +168,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p1-a19">7.4 会话状态空闲 TTL + 单执行者清理（能力，spec 已补）</a></li>
 <li class="lv3"><a href="#p1-a20">7.5 收益守卫指标接 Micrometer（可观测性）</a></li>
 <li class="lv3"><a href="#p1-a21">7.6 调用前输入 token 准入（修复 9，fail-closed）</a></li>
+<li class="lv3"><a href="#p1-a22">7.7 短期记忆独立复核修复</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -315,10 +316,15 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li><strong>事实</strong>：守卫仅 log.warn + Redis 失败计数，无 Micrometer Counter；pom 已有 <code>micrometer-registry-prometheus</code> + actuator（<code>/actuator/prometheus</code>），零新增依赖。</li><li><strong>设计</strong>：构造器注入 <code>MeterRegistry</code>，加 <code>aics.compaction.submitted/rejected(cause)/circuit_open/exception</code> 四个 counter，在 onReasoning 各分支 increment；标签只带 bounded 的 cause，不带 turn/session（防高基数）。</li></ul>
 <h3 id="p1-a21">7.6 调用前输入 token 准入（修复 9，fail-closed）</h3>
 <ul><li><strong>事实</strong>：既有 <code>TokenUsageService</code> 三层账本管的是「累计已花多少」（用量配额），量纲与 「这一轮要发多少」（输入体积准入）不同——它防不住单轮爆窗。压缩(4)/恢复(5)的预算都只约束 历史那一段，覆盖不到 system prompt、本轮问题、工具定义。对照 agent-learning 的 <code>TokenBudgetMiddleware</code> 已验证 fail-closed 思路，本工程按其口径移植，不引入 jtokkit 新依赖 （复用 SDK 自带 <code>TokenCounterUtil.calculateToken(Msg)</code>）。</li><li><strong>设计</strong>：新增 <code>InputTokenBudgetMiddleware</code>，挂 <code>onReasoning</code>，<strong>order=0</strong>（比 SDK 兜底 hook=1 更内层、全链最后执行），因此看到的是恢复→压缩→召回→摘要全部注入后的最终输入。 计数 = <code>messages()</code>（SDK 同款计数）+ <code>tools()</code>（ToolSchema 序列化字符数保守上界估算）。 配置 <code>ai.cs.token.max-input-tokens</code>（留空=禁用透传，便于灰度）；超限返回 <code>Flux.error(InputTokenBudgetExceededException)</code>、<strong>不调用 next</strong>——绝不把超限输入发给模型。</li><li><strong>错误语义</strong>：超限是「用户输入可自行修正」而非「系统故障」。streamAgent 的 catch 特判该异常： 不记模型失败、推送 <code>input-budget-exceeded-text</code> 专用提示（默认「输入内容过长，请精简提问 或开启新会话后重试」），走 FALLBACK 收口但仍带明确语义。指标 <code>aics.token.input.rejected</code>。</li><li><strong>多实例</strong>：纯本地计算，同一输入在任意 Pod 得到相同结果，无共享状态/ThreadLocal；配置启动期注入。</li><li><strong>边界</strong>：输出预留不在本准入扣（由模型侧 maxCompletionTokens 控制，配置时留余量）；本准入 只拒绝、不裁剪（裁剪由压缩/恢复预算负责），两者是「预防 + 兜底」关系。</li></ul>
+<h3 id="p1-a22">7.7 短期记忆独立复核修复</h3>
+<p>冷恢复只选已成功且有已审核输入的轮次。正常轮次在调用 Agent 前记录通过守卫的实际文本，拦截和模板短路不进入恢复集。V11 仅回填有 <code>PASS</code> 诊断且记录过模型调用的历史，旧净化文本缺失时跳过。恢复消息按时间和轮次 ID 排序，在系统提示之后、本轮问题之前注入，同时回填 SDK 正在使用的 AgentState。</p>
+<p>清理任务以秒为配置单位，从 Redis 状态键中先分离用户段再提取会话 ID。对同一主会话的普通键和混合分支，使用同一租约。在一个 Lua 操作中复查租约和空闲时间，然后删除状态、版本和对应索引项。压缩失败计数在同一个脚本中累加并设置过期时间，已有无期限的计数键也能修复。</p>
+<p>合并与分离两条入口都把同一会话租约令牌传入主 Agent 和混合分支。租约到期或被接管后，执行实例请求中断所有本轮分支。业务快照保存时用 Redis Lua 原子核对租约和 SDK 版本，拒绝失权后的写入；条件更新获胜后才对外发布对应终态。已拒绝的输入超限轮次不写入快照，用户收到输入过长提示。<code>AICS_MAX_INPUT_TOKENS</code> 按模型窗口和输出预留配置，最终准入覆盖系统提示、历史、本轮问题、记忆注入和工具定义。</p>
+<p>混合轮汇总答复与下一轮的普通问答衔接需在真实 MCP 环境验收，汇总写入方案待该用例确认。</p>
 </section>
 
 <div class="footer">
-生成时间：2026-12-12 14:33:53 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-12 15:37:39 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

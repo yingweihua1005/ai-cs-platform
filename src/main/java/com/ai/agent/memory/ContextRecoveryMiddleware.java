@@ -1,6 +1,7 @@
 package com.ai.agent.memory;
 
 import com.ai.common.TenantContext;
+import com.ai.common.UserInputTag;
 import com.ai.config.AiCsProperties;
 import com.ai.entity.Turn;
 import com.ai.repository.TurnRepository;
@@ -32,9 +33,7 @@ import reactor.core.publisher.Flux;
  * <p><b>本中间件</b>在每轮推理前（order=5，全链最外层，先于收益守卫 order=4 与长期记忆
  * 召回 order=3）检查：仅当 {@code state.context} 中<b>除本轮输入外没有任何历史</b>时
  * （冷启动，见 {@link #needsRecovery} 的判据说明），才查 MySQL 最近的
- * SUCCEEDED 轮次，按时间正序重建 user/assistant 消息，<b>前置进 ReasoningInput.messages()</b>
- * 注入本轮模型输入。注意<b>不能</b>用 {@code rc.setAgentState()}——SDK 的
- * buildMergedRuntimeContext 会复制 RuntimeContext，middleware 对 ctx 的修改读不回来。
+ * 可恢复的成功轮次，按时间正序重建问答，插入系统提示与当前问题之间，并写入 SDK 正在使用的状态对象。
  * <b>正常热状态轮次零数据库查询</b>——避免给每次对话平白增加一次 DB 往返。
  *
  * <p><b>失败降级</b>：DB 查询异常只 WARN + 不注入，对话以空上下文继续（不阻断主链）；
@@ -110,7 +109,7 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
             return next.apply(input);
         }
         AgentState state = RuntimeContext.resolveAgentState(rc, agent);
-        if (!needsRecovery(state, input)) {
+        if (!needsRecovery(state)) {
             // 热状态命中：零查询、零注入，这是绝大多数正常轮次的路径
             return next.apply(input);
         }
@@ -162,25 +161,18 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
             // 两种都不注入，按原上下文继续。绝不为了「有历史」而塞超预算内容。
             return next.apply(input);
         }
-        try {
-            // ⚠️ 关键：不能改 rc.setAgentState()——SDK 的 buildMergedRuntimeContext 会复制
-            // RuntimeContext， middleware 里对 ctx 的修改读不回来（见 MemoryRecallMiddleware 同款踩坑）。
-            // 正确做法是把恢复的历史消息前置进 ReasoningInput.messages()，构造新 input 传给 next，
-            // 这样恢复的上下文必然进入本轮模型输入。
-            List<Msg> merged = new ArrayList<>(history);
-            if (input.messages() != null) {
-                merged.addAll(input.messages());
-            }
-            recoveredCounter.increment();
-            log.info("会话状态冷启动恢复完成：session={} tenant={} restoredMsgs={} droppedMsgs={}",
-                    sessionId, tenantId, history.size(), droppedMsgs);
-            return next.apply(new ReasoningInput(merged, input.tools(), input.options()));
-        } catch (Exception e) {
-            // 注入异常同样降级：不因恢复失败打断本轮
-            log.warn("会话状态恢复注入失败，按原上下文继续：session={} err={}",
-                    sessionId, e.getClass().getSimpleName());
-            return next.apply(input);
+        List<Msg> merged = new ArrayList<>(input.messages() == null ? List.of() : input.messages());
+        // 保留框架放在首部的系统提示；恢复历史插到本轮提问之前。只修改 SDK 提供的状态对象，
+        // 不替换 RuntimeContext 持有的引用。SDK 保存后，下一轮继续使用本次恢复的历史。
+        int historyIndex = !merged.isEmpty() && merged.getFirst().getRole() == MsgRole.SYSTEM ? 1 : 0;
+        merged.addAll(historyIndex, history);
+        if (state != null) {
+            state.contextMutable().addAll(0, history);
         }
+        recoveredCounter.increment();
+        log.info("会话状态冷启动恢复完成：session={} tenant={} restoredMsgs={} droppedMsgs={}",
+                sessionId, tenantId, history.size(), droppedMsgs);
+        return next.apply(new ReasoningInput(merged, input.tools(), input.options()));
     }
 
     /**
@@ -200,47 +192,41 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
      *   <li>context 中只有本轮输入（或为空）→ 冷启动，需要从 MySQL 恢复。</li>
      * </ul>
      *
-     * <p>本轮输入的识别用「条数」而非「内容比对」：本轮输入已在 context 末尾，
-     * 且 SDK 可能对消息做包装（如 {@code <user_input>} 标签），内容比对不可靠；
-     * 而「context 条数 &le; 本轮输入条数」是稳定的结构性判据。
-     * 多出的 0 条边界：本轮输入尚未进 context 的异常时序下，context 为空同样判为冷启动，安全。
+     * <p>平台每次调用只传一条本轮用户消息，系统提示由 SDK 独立装配。
      *
      * @param state SDK 解析出的当前会话状态（可能为 null）
-     * @param input 本轮推理输入（其 messages 已在本轮被 SDK 写入 state.context）
      * @return true=需要从 MySQL 恢复历史；false=热状态命中，零查询放行
      */
-    private boolean needsRecovery(AgentState state, ReasoningInput input) {
+    private boolean needsRecovery(AgentState state) {
         if (state == null || state.getContext() == null || state.getContext().isEmpty()) {
             // 状态整体缺失：冷启动（首次提问时 DB 无记录，查不到就不注入）
             return true;
         }
-        int ctxSize = state.getContext().size();
-        int inputSize = input.messages() == null ? 0 : input.messages().size();
-        // context 条数不超过本轮输入条数 ⇒ 除本轮外没有任何历史 ⇒ 冷启动
-        return ctxSize <= inputSize;
+        // 业务入口每次只传一条 USER。系统提示、工具定义不属于已持久化的问答。
+        return state.getContext().isEmpty() || (state.getContext().size() == 1
+                && state.getContext().getFirst().getRole() == MsgRole.USER);
     }
 
     /**
      * 把 SUCCEEDED 轮次重建为<b>按轮分组</b>的时间正序 user/assistant 消息。
      *
-     * <p>每轮一条 user + 一条 assistant；answer 可能为空（降级/兜底轮次），空 answer 跳过，
-     * 避免往上下文注入空助手消息干扰模型。分组而非拉平，是为了让 token 预算裁剪能整轮丢弃
-     * ——劈开问答对会让模型看到「没有问题的回答」，比少几轮历史更有害。
+     * <p>只恢复有已审核输入和最终答复的完整轮次，使用与在线入口相同的用户输入包装。
+     * 分组让预算可以按轮裁剪，避免将问答拆开。
      *
      * @param turns 时间正序（最旧在前）的成功轮次
-     * @return 与 turns 等长的分组列表，空轮次对应空组
+     * @return 允许恢复且内容完整的轮次分组
      */
     private List<List<Msg>> rebuildTurnMessages(List<Turn> turns) {
         List<List<Msg>> groups = new ArrayList<>(turns.size());
         for (Turn turn : turns) {
-            List<Msg> pair = new ArrayList<>(2);
-            if (turn.getUserMessage() != null && !turn.getUserMessage().isBlank()) {
-                pair.add(Msg.builder().role(MsgRole.USER).textContent(turn.getUserMessage()).build());
+            String approvedInput = turn.getModelUserMessage();
+            if (approvedInput == null || approvedInput.isBlank() || turn.getAnswer() == null
+                    || turn.getAnswer().isBlank()) {
+                continue;
             }
-            if (turn.getAnswer() != null && !turn.getAnswer().isBlank()) {
-                pair.add(Msg.builder().role(MsgRole.ASSISTANT).textContent(turn.getAnswer()).build());
-            }
-            groups.add(pair);
+            groups.add(List.of(
+                    Msg.builder().role(MsgRole.USER).textContent(UserInputTag.wrap(approvedInput)).build(),
+                    Msg.builder().role(MsgRole.ASSISTANT).textContent(turn.getAnswer()).build()));
         }
         return groups;
     }
@@ -267,11 +253,6 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
         int accTokens = 0;
         for (int i = turnMsgs.size() - 1; i >= 0; i--) {
             List<Msg> pair = turnMsgs.get(i);
-            if (pair.isEmpty()) {
-                // 空轮次（user/answer 都为空）：不占预算，直接视为可保留
-                keepFromIndex = i;
-                continue;
-            }
             int pairTokens = TokenCounterUtil.calculateToken(pair);
             if (accTokens + pairTokens > maxTokens) {
                 // 再加这一轮就超预算：到此为止，更旧的轮次全部丢弃。

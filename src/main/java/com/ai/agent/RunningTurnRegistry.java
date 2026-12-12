@@ -45,9 +45,11 @@ public class RunningTurnRegistry {
      */
     public void register(long turnId, String sessionKey, HarnessAgent target, String userKey) {
         // 容量 4：单轮分支数上限（主轮 + 最多 3 混合分支），避免运行期 rehash
-        Map<String, ExecutionHandle> branches = running.computeIfAbsent(turnId,
-                k -> new ConcurrentHashMap<>(4));
-        branches.put(sessionKey, new ExecutionHandle(target, userKey, sessionKey));
+        running.compute(turnId, (id, branches) -> {
+            Map<String, ExecutionHandle> handles = branches == null ? new ConcurrentHashMap<>(4) : branches;
+            handles.put(sessionKey, new ExecutionHandle(target, userKey, sessionKey));
+            return handles;
+        });
     }
 
     /**
@@ -59,14 +61,11 @@ public class RunningTurnRegistry {
      * @param sessionKey 会话键
      */
     public void unregister(long turnId, String sessionKey) {
-        Map<String, ExecutionHandle> branches = running.get(turnId);
-        if (branches == null) {
-            return;
-        }
-        branches.remove(sessionKey);
-        if (branches.isEmpty()) {
-            running.remove(turnId, branches);
-        }
+        // 与注册一起按 turnId 原子更新，最后一个分支结束时不能误移除新注册分支。
+        running.computeIfPresent(turnId, (id, branches) -> {
+            branches.remove(sessionKey);
+            return branches.isEmpty() ? null : branches;
+        });
     }
 
     /**

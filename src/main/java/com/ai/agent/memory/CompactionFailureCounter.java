@@ -27,7 +27,14 @@ import redis.clients.jedis.JedisPooled;
 public class CompactionFailureCounter {
 
     private static final String KEY_PREFIX = "aics:agent:compaction:fail:";
-    private static final Duration DEFAULT_TTL = Duration.ofHours(24);
+    /** 加一及补设 TTL 一起执行，也修复旧版本遗留的无期限键。 */
+    private static final String INCREMENT_WITH_TTL = """
+            local count = redis.call('INCR', KEYS[1])
+            if redis.call('TTL', KEYS[1]) == -1 then
+                redis.call('EXPIRE', KEYS[1], ARGV[1])
+            end
+            return count
+            """;
 
     /**
      * 失败 +1（原子）。返回加一后的连续失败次数。首次失败时设置 TTL 兜底。
@@ -36,11 +43,8 @@ public class CompactionFailureCounter {
                           Duration ttl) {
         String key = key(tenantId, userId, sessionId);
         try {
-            long n = jedis.incr(key);
-            if (n == 1L) {
-                jedis.expire(key, (long) ttl.toSeconds());
-            }
-            return n;
+            return (Long) jedis.eval(INCREMENT_WITH_TTL, java.util.List.of(key),
+                    java.util.List.of(Long.toString(Math.max(1L, ttl.toSeconds()))));
         } catch (Exception e) {
             // Redis 故障不能阻断对话主链：计数失败时按「未熔断」处理，让压缩照常尝试。
             log.warn("压缩失败计数 INCR 异常（按未熔断继续）：{}", e.getClass().getSimpleName());

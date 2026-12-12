@@ -7,6 +7,7 @@ import com.ai.common.RedisKeys;
 import com.ai.common.UserInputTag;
 import com.ai.service.TurnCancelService;
 import com.ai.config.AiCsProperties;
+import com.ai.agent.memory.LeaseFencedStateStore;
 import com.ai.memory.EmbeddingClient;
 import com.ai.memory.EsLtmStore;
 import com.ai.memory.MemoryRecallMiddleware;
@@ -141,6 +142,9 @@ public class HarnessAgentRuntime {
 
     /** 本进程执行句柄表（tasks 2.10）：streamAgent 注册/注销，供 Pub/Sub 回调定位 SDK 中断目标。 */
     private final RunningTurnRegistry runningTurnRegistry;
+
+    /** 业务会话状态只允许当前租约持有者写回。 */
+    private final LeaseFencedStateStore leaseFencedStateStore;
 
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
@@ -297,7 +301,8 @@ public class HarnessAgentRuntime {
                 // 底座门面
                 .distributedStore(store)
                 // 短期记忆
-                .stateStore(stateStore)
+                .stateStore(leaseFencedStateStore.protect(stateStore))
+                .middleware(leaseFencedStateStore)
                 // workspace 通道：AGENTS.md / skills / 压缩归档（非长期记忆）
                 .filesystem(filesystem)
                 // 平台自研记忆工具（memory_save/search）
@@ -425,18 +430,19 @@ public class HarnessAgentRuntime {
      * @param userId    用户 ID（租户内唯一）
      * @param sessionId 会话 ID（租户内唯一）
      * @param turnId    轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
+     * @param leaseToken 当前轮次持有的会话租约令牌
      * @param messages  对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
      * @param deltaSink 增量回调
      * @return 完整答复与计量
      */
-    public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId, long turnId,
+    public ModelCallResult streamPrimary(long tenantId, String userId, long sessionId, long turnId, String leaseToken,
                                          List<ModelMessage> messages, Consumer<String> deltaSink) {
         // 主 Agent 执行：多智能体关闭时的唯一执行路径；开启时的 GENERAL / 混合串行回退路径
-        return streamAgent(agent, tenantId, userId, String.valueOf(sessionId), turnId, messages, deltaSink, null);
+        return streamAgent(agent, tenantId, userId, String.valueOf(sessionId), turnId, leaseToken, messages, deltaSink, null);
     }
 
     /**
-     * {@link #streamPrimary(long, String, long, long, List, Consumer)} 的混合轮分支重载
+     * {@link #streamPrimary(long, String, long, long, String, List, Consumer)} 的混合轮分支重载
      * （R3 tasks 5.5）：GENERAL 分支执行体用本方法。
      *
      * <p><b>分支独立会话键（String）</b>：混合轮多分支并行，若共用主会话键
@@ -449,10 +455,10 @@ public class HarnessAgentRuntime {
      * @param toolNodeSink 工具节点接收器：非 null 时本轮工具节点交给它而不落 root.tools
      *                     （由链路层挂所属 SUBTASK 诊断节点下，避免分支并发写竞态）
      */
-    public ModelCallResult streamPrimary(long tenantId, String userId, String sessionKey, long turnId,
+    public ModelCallResult streamPrimary(long tenantId, String userId, String sessionKey, long turnId, String leaseToken,
                                          List<ModelMessage> messages, Consumer<String> deltaSink,
                                          java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
-        return streamAgent(agent, tenantId, userId, sessionKey, turnId, messages, deltaSink, toolNodeSink);
+        return streamAgent(agent, tenantId, userId, sessionKey, turnId, leaseToken, messages, deltaSink, toolNodeSink);
     }
 
     /**
@@ -480,27 +486,27 @@ public class HarnessAgentRuntime {
      * @return 完整答复与计量
      */
     public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
-                                        long sessionId, long turnId,
+                                        long sessionId, long turnId, String leaseToken,
                                         List<ModelMessage> messages, Consumer<String> deltaSink) {
-        return streamAgent(domainAgent, tenantId, userId, String.valueOf(sessionId), turnId, messages, deltaSink, null);
+        return streamAgent(domainAgent, tenantId, userId, String.valueOf(sessionId), turnId, leaseToken, messages, deltaSink, null);
     }
 
     /**
-     * {@link #streamDomain(HarnessAgent, long, String, long, long, List, Consumer)} 的混合轮
+     * {@link #streamDomain(HarnessAgent, long, String, long, long, String, List, Consumer)} 的混合轮
      * 分支重载（R3 tasks 5.5）：分支执行体用本方法把工具节点交给链路层，
      * 挂到所属 SUBTASK 诊断节点下。
      *
-     * <p><b>分支独立会话键（String）</b>：与 {@link #streamPrimary(long, String, String, long, List, Consumer, Consumer)}
+     * <p><b>分支独立会话键（String）</b>：与 {@link #streamPrimary(long, String, String, long, String, List, Consumer, Consumer)}
      * 的分支键语义一致——混合分支用 {@code sessionId:mix:{tag}} 隔离并行写者。
      *
      * @param sessionKey   分支会话键（String，如 "123:mix:ORDER"）
      * @param toolNodeSink 工具节点接收器：非 null 时本分支工具节点交给它而不落 root.tools
      */
     public ModelCallResult streamDomain(HarnessAgent domainAgent, long tenantId, String userId,
-                                        String sessionKey, long turnId,
+                                        String sessionKey, long turnId, String leaseToken,
                                         List<ModelMessage> messages, Consumer<String> deltaSink,
                                         java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
-        return streamAgent(domainAgent, tenantId, userId, sessionKey, turnId, messages, deltaSink, toolNodeSink);
+        return streamAgent(domainAgent, tenantId, userId, sessionKey, turnId, leaseToken, messages, deltaSink, toolNodeSink);
     }
 
     /**
@@ -520,6 +526,7 @@ public class HarnessAgentRuntime {
      * @param sessionKey 会话键（单标签轮=String.valueOf(sessionId) 共享主键；混合分支=
      *                   {@code sessionId:mix:{tag}} 独立键隔离并行写者，见混合重载 Javadoc）
      * @param turnId    轮次 ID（身份注入的轮次归属 + traceId 跨进程追踪载体）
+     * @param leaseToken 当前轮次持有的会话租约令牌
      * @param messages  对话消息（R1 只用最后一条 user 消息；历史由 Agent 会话状态承载）
      * @param deltaSink 增量回调
      * @param toolNodeSink 工具节点接收器：null=轮次收口落 root.tools（单标签轮）；
@@ -528,7 +535,7 @@ public class HarnessAgentRuntime {
      */
     @SuppressWarnings("PMD.MethodTooLongRule")
     private ModelCallResult streamAgent(HarnessAgent target, long tenantId, String userId,
-                                        String sessionKey, long turnId,
+                                        String sessionKey, long turnId, String leaseToken,
                                         List<ModelMessage> messages, Consumer<String> deltaSink,
                                         java.util.function.Consumer<List<java.util.Map<String, Object>>> toolNodeSink) {
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
@@ -554,7 +561,7 @@ public class HarnessAgentRuntime {
         boolean cancelled = false;
         int eventCount = 0;
         int pollEvery = properties.getTurn().getCancelPollEveryEvents();
-        try {
+        try (LeaseFencedStateStore.Permit permit = leaseFencedStateStore.open(ctx, leaseToken)) {
             // 结构隔离（tasks §5.3，spec Requirement「结构隔离与输出侧防护」）：
             // 用户原文统一包裹进 <user_input> 标签——两条链路共用本方法，单一收口（D-G-3）。
             // wrap 内部先把用户文本里的 </user_input> 闭合变体转义，防标签内逃逸到"系统层"。
@@ -689,6 +696,11 @@ public class HarnessAgentRuntime {
             // 收口时统一清理，不在此处删（否则一个分支收口就删掉标志，其它分支漏判）。
             runningTurnRegistry.unregister(turnId, sessionKey);
         }
+    }
+
+    /** 租约失权时中断本实例正在执行的所有分支；Redis 保存仍需独立校验租约。 */
+    public void interruptTurn(long turnId) {
+        runningTurnRegistry.interrupt(turnId);
     }
 
     /**

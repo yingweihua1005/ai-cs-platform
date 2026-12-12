@@ -65,6 +65,7 @@ class ContextRecoveryMiddlewareTest {
     private Turn turn(String user, String answer) {
         Turn t = new Turn();
         t.setUserMessage(user);
+        t.setModelUserMessage(user);
         t.setAnswer(answer);
         t.setCreatedAt(LocalDateTime.now());
         return t;
@@ -141,7 +142,7 @@ class ContextRecoveryMiddlewareTest {
         List<Msg> merged = captor.getValue().messages();
         // 恢复历史 2 条 + 原 input 1 条 = 3
         assertEquals(3, merged.size());
-        assertEquals("我叫小明", merged.get(0).getTextContent());
+        assertEquals(com.ai.common.UserInputTag.wrap("我叫小明"), merged.get(0).getTextContent());
         assertEquals("我叫什么", merged.get(2).getTextContent());
     }
 
@@ -170,11 +171,11 @@ class ContextRecoveryMiddlewareTest {
         List<Msg> merged = captor.getValue().messages();
         // 前置 4 条历史（user/assistant × 2）+ 当前 1 条 = 5
         assertEquals(5, merged.size());
-        assertEquals("我偏好简洁", merged.get(0).getTextContent());
+        assertEquals(com.ai.common.UserInputTag.wrap("我偏好简洁"), merged.get(0).getTextContent());
         assertEquals(MsgRole.USER, merged.get(0).getRole());
         assertEquals("好的，记住了", merged.get(1).getTextContent());
         assertEquals(MsgRole.ASSISTANT, merged.get(1).getRole());
-        assertEquals("我叫小明", merged.get(2).getTextContent());
+        assertEquals(com.ai.common.UserInputTag.wrap("我叫小明"), merged.get(2).getTextContent());
         assertEquals("你好小明", merged.get(3).getTextContent());
         assertEquals("我叫什么", merged.get(4).getTextContent()); // 当前提问在最后
     }
@@ -287,7 +288,7 @@ class ContextRecoveryMiddlewareTest {
         List<Msg> merged = captor.getValue().messages();
         // 只剩最新一轮（2 条）+ 当前 1 条 = 3；旧轮的 user/answer 必须成对消失
         assertEquals(3, merged.size());
-        assertEquals("我叫小明", merged.get(0).getTextContent());
+        assertEquals(com.ai.common.UserInputTag.wrap("我叫小明"), merged.get(0).getTextContent());
         assertEquals(MsgRole.USER, merged.get(0).getRole());
         assertEquals("你好小明", merged.get(1).getTextContent());
         assertEquals(MsgRole.ASSISTANT, merged.get(1).getRole());
@@ -448,4 +449,32 @@ class ContextRecoveryMiddlewareTest {
         // 返回后身份已清理：线程池复用不会把本轮身份泄漏给下一请求（安全红线）
         org.junit.jupiter.api.Assertions.assertNull(com.ai.common.TenantContext.current());
     }
+    /** 系统提示保持首位，恢复的轮次写入同一个 SDK 会话状态。 */
+    @Test
+    void restoresHistoryAfterSystemAndPersistsInState() {
+        Msg prompt = Msg.builder().role(MsgRole.SYSTEM).textContent("系统提示").build();
+        Msg question = Msg.builder().role(MsgRole.USER).textContent("本轮问题").build();
+        var state = io.agentscope.core.state.AgentState.builder()
+                .sessionId("124").userId("1:alice").context(List.of(question)).build();
+        RuntimeContext context = RuntimeContext.builder().sessionId("124").userId("1:alice").build();
+        context.setAgentState(state);
+        when(turnRepository.findRecentSucceeded(124L, 1L, 10))
+                .thenReturn(List.of(turn("历史提问", "历史答案"), unapprovedTurn()));
+
+        middleware.onReasoning(agent, context, new ReasoningInput(List.of(prompt, question), null, null), input -> {
+            assertEquals(List.of(MsgRole.SYSTEM, MsgRole.USER, MsgRole.ASSISTANT, MsgRole.USER),
+                    input.messages().stream().map(Msg::getRole).toList());
+            assertEquals(input.messages().subList(1, 4), state.getContext());
+            return Flux.empty();
+        }).blockLast();
+        verify(turnRepository).findRecentSucceeded(124L, 1L, 10);
+    }
+
+    /** 守卫拦截轮虽然业务成功，但没有可供模型恢复的文本。 */
+    private Turn unapprovedTurn() {
+        Turn blocked = turn("仅供审计的原文", "安全回复");
+        blocked.setModelUserMessage(null);
+        return blocked;
+    }
+
 }

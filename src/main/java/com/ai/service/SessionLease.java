@@ -80,6 +80,13 @@ public class SessionLease {
         }
     }
 
+    /** 业务收口前复查租约，避免在看门狗下次轮询前仍向客户端宣称成功。 */
+    public void requireOwner(long sessionId, String token) {
+        if (token == null || !token.equals(redisTemplate.opsForValue().get(RedisKeys.sessionLease(sessionId)))) {
+            throw new com.ai.common.BizException(com.ai.common.ErrorCode.SESSION_BUSY);
+        }
+    }
+
     /**
      * 看门狗续期（2026-12-12 修复 3）：Lua 校验 token 一致才刷新 TTL。
      *
@@ -99,7 +106,7 @@ public class SessionLease {
                 List.of(RedisKeys.sessionLease(sessionId)), token, String.valueOf(ttl.toMillis()));
         boolean renewed = result != null && result == 1L;
         if (!renewed) {
-            log.warn("会话租约续期失败（已失权）：sessionId={} token={}", sessionId, token);
+            log.warn("会话租约续期失败（已失权）：sessionId={}", sessionId);
         }
         return renewed;
     }
