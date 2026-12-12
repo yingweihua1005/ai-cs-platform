@@ -159,6 +159,12 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p1-a10">4. 实施步骤与流程</a></li>
 <li class="lv2"><a href="#p1-a11">5. E2E 自测矩阵（M4 出报告）</a></li>
 <li class="lv2"><a href="#p1-a12">6. 决策记录与遗留</a></li>
+<li class="lv2"><a href="#p1-a13">7. 短期记忆正确性修复（2026-12-12，分支 fix/short-term-memory-correctness）</a></li>
+<li class="lv3"><a href="#p1-a14">7.1 领域 Agent 挂载收益守卫（correctness）</a></li>
+<li class="lv3"><a href="#p1-a15">7.2 MySQL 轮次冷启动恢复（能力，spec 已补）</a></li>
+<li class="lv3"><a href="#p1-a16">7.3 会话租约看门狗续租 + 失权检测（correctness）</a></li>
+<li class="lv3"><a href="#p1-a17">7.4 会话状态空闲 TTL + 单执行者清理（能力，spec 已补）</a></li>
+<li class="lv3"><a href="#p1-a18">7.5 收益守卫指标接 Micrometer（可观测性）</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -288,10 +294,22 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li>D1 压缩走 SDK 配置化；D2 长期记忆走方案 C 替换；D3 每个 M 单独批准；</li><li><strong>D4 召回按主流语义向量检索</strong>，本工程直连自建 ES（8.17.4 实测）+ OpenAI embeddings（text-embedding-3-small/1536 维实测），不经过 8083。原「结构化 topN 注入 + cache-aside」设计随 D4 作废。</li></ul>
 <p><strong>遗留（不阻塞 M1，逐项跟踪）</strong>：</p>
 <ol><li>agnes 上下文窗口未知（影响摘要模型降本切换，不阻塞主链）；</li><li>~~SDK 同名工具替换可行性~~（D2 选 C 后不再依赖此验证；工具注册机制在 M2 实现时核对）；</li><li>探索期遗留数据：会话 18/20 的 agent_state 与 Redis workspace 试验数据，M1 开工前清理；</li><li>压缩摘要质量（真实压缩后指代接续）在 M1 E2E 中验证。</li></ol>
+<h2 id="p1-a13">7. 短期记忆正确性修复（2026-12-12，分支 fix/short-term-memory-correctness）</h2>
+<p><strong>背景</strong>：中立评审（agent-learning/short-term-memory-comparison.md）指出 6 条短期记忆问题，逐条回源码核实后： 1/3/5 属 correctness/可观测性必修；2/4 属能力缺失（先补 spec 再实现）；6（摘要语义丢型号/价格）是 SDK <code>ConversationCompactor</code> 行为、仅人为压阈值到 600/150 触发、生产 32k/8k 不触发，<strong>本轮不改</strong>（列为独立专项）。</p>
+<h3 id="p1-a14">7.1 领域 Agent 挂载收益守卫（correctness）</h3>
+<ul><li><strong>事实</strong>：主 Agent 在 <code>HarnessAgentRuntime:217/301</code> 构造并挂 <code>GuardedCompactionMiddleware</code>；领域 Agent <code>DomainAgentRegistry.buildDomainAgent:168-182</code> 无 middleware、无 compaction 配置，却共享同一 Redis state 键空间（<code>DomainAgentRegistry:259-263</code>）→ 领域轮次累积上下文永不压缩。</li><li><strong>设计</strong>：抽 <code>GuardedCompactionFactory</code>（主/领域共用）收拢 CompactionConfig + 中间件构造，保证守卫语义 逐字节一致；<code>DomainAgentRegistry</code> 补注入 <code>CompactionFailureCounter</code>/<code>JedisPooled</code>/<code>MeterRegistry</code>； 领域 builder 加 <code>.compaction(neverTrigger).middleware(guard)</code>。</li><li><strong>失败降级</strong>：守卫本身故障一律 <code>next.apply(input)</code> 放行（既有语义不变）；熔断器仍按 <code>(tenant,user,session)</code> 从 Redis 读，领域轮次与主轮次共享同一会话的失败计数。</li><li><strong>多实例</strong>：守卫无状态、计数在 Redis，领域 Agent 单例可安全并发。</li></ul>
+<h3 id="p1-a15">7.2 MySQL 轮次冷启动恢复（能力，spec 已补）</h3>
+<ul><li><strong>事实</strong>：全仓无「turn → AgentState」恢复代码；SDK 2.0.5 <code>RedisAgentStateStore</code> 无内置恢复钩子，但有 <code>get/class</code>、<code>save</code>、<code>AgentState.builder()</code>、<code>RuntimeContext.setAgentState()</code> 可用。</li><li><strong>触发</strong>：<code>ContextRecoveryMiddleware</code>（order=1，先于守卫 order=2），<strong>仅</strong>当 <code>state==null || context.isEmpty()</code> 时执行；正常热状态轮次零 DB 查询。</li><li><strong>取数</strong>：<code>TurnRepository.findRecentSucceeded(sessionId, tenantId, userId, limit)</code>——<code>status='SUCCEEDED'</code> + 时间倒序取最近 N 条（N 配 <code>ai.cs.context.recovery-turn-limit</code>，默认 10，显式排序）；按 created_at <strong>正序</strong> 用 <code>Msg.builderForRole(USER/ASSISTANT)</code> 重建 userMessage/answer，<code>AgentState.builder()</code> 组装后 <code>rc.setAgentState()</code> 注入。</li><li><strong>失败降级</strong>：DB 查询异常 → WARN + 不注入，走正常空上下文（不阻断主链）；恢复只补上下文不改 turn 表。</li><li><strong>多实例 / fail-closed</strong>：Redis 整体不可用时会话锁也取不到，维持 fail-closed，不做「无 Redis 也能聊」的假链路。</li><li><strong>边界</strong>：恢复不做事后改写、不做摘要、不写长期记忆；恢复条数有上限防注入超限。</li></ul>
+<h3 id="p1-a16">7.3 会话租约看门狗续租 + 失权检测（correctness）</h3>
+<ul><li><strong>事实</strong>：<code>SessionLease</code> 仅 tryAcquire/release，固定 TTL 60s（<code>application.yml:365</code>）；超 60s 生成未结束时 另一实例可取锁 → 旧轮仍提交旧状态。工程内已有成熟范式 <code>ChannelConnectionLease</code>（renew Lua + startWatchdog</li><ul><li>onLeaseLost），直接复用不自造。</li></ul><li><strong>设计</strong>：<code>SessionLease</code> 加 <code>renew(sessionId,token,ttl)</code>（Lua <code>pexpire</code> 校验 token）+ <code>startWatchdog(...)</code> （daemon 线程、周期 = TTL × <code>renew-interval-ratio</code>，默认 1/3）+ <code>Watchdog.stop()</code>；两个执行体 （<code>TurnServiceImpl.executeTurn:214</code>、<code>TurnChatServiceImpl:171</code> 后的 <code>executeBound</code>）在 tryAcquire 成功后 start、finally release 前 stop。续期失败回调把本轮收口为 <code>INTERRUPTED</code>，阻止旧轮提交旧状态。</li><li><strong>失败降级</strong>：续租异常即视为失权（fail-closed），回调收口；不持锁线程 sleep。</li><li><strong>多实例</strong>：Lua 校验 token 保证只有持锁者能续；失权后旧轮不再写状态，新轮可安全接管。</li></ul>
+<h3 id="p1-a17">7.4 会话状态空闲 TTL + 单执行者清理（能力，spec 已补）</h3>
+<ul><li><strong>事实</strong>：24h 是摘要失败计数 TTL、2h 是取消标志/账本，均非 AgentState TTL；SDK builder 无 TTL 参数。</li><li><strong>设计</strong>：<code>AgentStateTtlJob</code> 定时扫描 Redis <code>aics:agent:session:*</code> 主 key，用 <code>OBJECT IDLETIME</code> 判断空闲， 超过 <code>ai.cs.context.agent-state-idle-ttl-hours</code>（默认 48h）且<strong>无会话租约</strong>时 Lua 校验仍空闲再 DEL （连同 <code>:ver</code>/<code>_keys</code>）；分布式锁复用 <code>MemoryCompensationJob</code> 的 <code>SET NX PX</code> + token 释放模式，单执行者扫描。</li><li><strong>失败降级</strong>：扫描/删除异常只 WARN，不影响主链；删除只清 Redis 热状态，MySQL turn 事实源不动。</li><li><strong>多实例</strong>：分布式选主单执行；Lua 防删活跃会话（租约存在则跳过）。</li><li><strong>配合</strong>：与 §7.2 恢复机制配套——热状态过期后下次提问从 MySQL 冷启动重建。</li></ul>
+<h3 id="p1-a18">7.5 收益守卫指标接 Micrometer（可观测性）</h3>
+<ul><li><strong>事实</strong>：守卫仅 log.warn + Redis 失败计数，无 Micrometer Counter；pom 已有 <code>micrometer-registry-prometheus</code> + actuator（<code>/actuator/prometheus</code>），零新增依赖。</li><li><strong>设计</strong>：构造器注入 <code>MeterRegistry</code>，加 <code>aics.compaction.submitted/rejected(cause)/circuit_open/exception</code> 四个 counter，在 onReasoning 各分支 increment；标签只带 bounded 的 cause，不带 turn/session（防高基数）。</li></ul>
 </section>
 
 <div class="footer">
-生成时间：2026-12-12 10:23:15 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-12 12:10:17 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

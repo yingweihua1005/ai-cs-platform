@@ -7,6 +7,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.harness.agent.memory.compaction.ConversationCompactor;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -85,5 +86,19 @@ class GuardedCompactionMiddlewareTest {
         // 原文 500 token，摘要很短 → compactedTokens 远低于 350 → 放行
         String reason = middleware.guard(500, List.of(summary("用户偏好简洁回答。")));
         assertNull(reason);
+    }
+
+    @Test
+    @DisplayName("修复 5: 拒绝计数按 cause 标签记录到 Micrometer（可被 Prometheus 抓取）")
+    void rejectCounterRecordedByCause() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        GuardedCompactionMiddleware instrumented = new GuardedCompactionMiddleware(
+                () -> null, null, null, null, null, 0.3, 3, null, registry);
+        instrumented.recordReject("no_shrink");
+        instrumented.recordReject("no_shrink");
+        instrumented.recordReject("empty_summary");
+
+        assertEquals(2.0, registry.counter("aics.compaction.rejected", "cause", "no_shrink").count());
+        assertEquals(1.0, registry.counter("aics.compaction.rejected", "cause", "empty_summary").count());
     }
 }

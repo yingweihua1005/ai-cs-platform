@@ -2,8 +2,11 @@ package com.ai.repository;
 
 import com.ai.entity.Turn;
 import com.ai.mapper.TurnMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import java.time.LocalDateTime;
+import java.util.Collections;
+import java.util.List;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -32,6 +35,37 @@ public class TurnRepository extends BaseRepository<Turn> {
      */
     public TurnRepository(TurnMapper mapper) {
         super(mapper);
+    }
+
+    /**
+     * 查询某会话最近 N 条 SUCCEEDED 轮次，按时间正序返回（供 AgentState 冷启动恢复重建上下文）。
+     *
+     * <p><b>为什么要正序</b>：模型上下文必须按「用户问→助手答」的时间顺序排列，倒序会让模型
+     * 看到倒置的对话。实现上先按 created_at 倒序取最近 N 条（利用索引、LIMIT 有界），
+     * 再在内存反转成正序——N 有界（默认 10），反转开销可忽略。
+     *
+     * <p><b>租户隔离</b>：不手写 tenant_id，由 MyBatis-Plus 租户拦截器在 SQL 层注入；
+     * sessionId 全局唯一，租户条件只作为防御性冗余。排序字段 created_at 显式指定，
+     * 满足「分页/限量查询必须带排序」的工程红线。
+     *
+     * @param sessionId 会话 ID
+     * @param tenantId  租户 ID（拦截器会注入，此处显式用于语义清晰）
+     * @param limit     最近条数上限（有界配置，防一次注入撑爆模型输入）
+     * @return 按 created_at 正序的最近 N 条成功轮次；无数据返回空表
+     */
+    public List<Turn> findRecentSucceeded(long sessionId, long tenantId, int limit) {
+        if (limit <= 0) {
+            return Collections.emptyList();
+        }
+        LambdaQueryWrapper<Turn> query = new LambdaQueryWrapper<Turn>()
+                .eq(Turn::getSessionId, sessionId)
+                .eq(Turn::getTenantId, tenantId)
+                .eq(Turn::getStatus, "SUCCEEDED")
+                .orderByDesc(Turn::getCreatedAt)
+                .last("LIMIT " + limit);
+        List<Turn> recent = getBaseMapper().selectList(query);
+        Collections.reverse(recent);
+        return recent;
     }
 
     /**

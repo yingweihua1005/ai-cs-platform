@@ -2,6 +2,9 @@ package com.ai.agent.memory;
 
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.Agent;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.middleware.MiddlewareBase;
@@ -74,10 +77,17 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
     private final double minShrinkRatio;
     private final int maxConsecutiveFailures;
     private final Duration failureTtl;
+    private final MeterRegistry meterRegistry;
+    private final Counter submittedCounter;
+    private final Counter circuitOpenCounter;
+    private final Counter exceptionCounter;
 
     /**
-     * 构造守卫中间件：依赖由 Spring 装配，minShrinkRatio / maxConsecutiveFailures /
-     * failureTtl 全部来自 {@code ai.cs.compaction} 配置，便于按环境调参而不改代码。
+     * 构造守卫中间件（生产用）：依赖由 Spring 装配，阈值全部来自 {@code ai.cs.compaction} 配置。
+     *
+     * <p>新增 Micrometer 指标（2026-12-12 修复 5）：此前本中间件只有 log.warn + Redis 失败计数，
+     * 压缩的提交/拒绝/熔断/异常次数无法被 Prometheus 抓取——同工程其他记忆链路都有 counter，
+     * 唯独压缩守卫缺观测。这里补 4 个 counter，标签只带 bounded 的 cause，不带 turn/session 防高基数。
      */
     public GuardedCompactionMiddleware(Supplier<WorkspaceManager> wsManagerRef,
                                        Model compactionModel,
@@ -86,7 +96,8 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                                        JedisPooled jedis,
                                        double minShrinkRatio,
                                        int maxConsecutiveFailures,
-                                       Duration failureTtl) {
+                                       Duration failureTtl,
+                                       MeterRegistry meterRegistry) {
         this.wsManagerRef = wsManagerRef;
         this.compactionModel = compactionModel;
         this.config = config;
@@ -95,6 +106,38 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
         this.minShrinkRatio = minShrinkRatio;
         this.maxConsecutiveFailures = maxConsecutiveFailures;
         this.failureTtl = failureTtl;
+        this.meterRegistry = meterRegistry;
+        // Micrometer 同名同标签返回同一实例，无需自己缓存（进程内 Map 违反多实例前提）。
+        // cause 标签取值来自 guard() 的固定返回码（有界集合），不会打爆时间序列。
+        this.submittedCounter = meterRegistry.counter("aics.compaction.submitted");
+        this.circuitOpenCounter = meterRegistry.counter("aics.compaction.circuit_open");
+        this.exceptionCounter = meterRegistry.counter("aics.compaction.exception");
+    }
+
+    /**
+     * 拒绝计数 +1，cause 取 guard() 的返回码（no_summary_message / empty_summary /
+     * placeholder_summary / no_shrink，均有界）。按 reason 动态取 counter——Micrometer 对
+     * 同名同标签返回同一实例，不会因反复调用创建大量对象。
+     */
+    void recordReject(String cause) {
+        meterRegistry.counter("aics.compaction.rejected", "cause",
+                cause == null ? "unknown" : cause).increment();
+    }
+
+    /**
+     * 兼容构造器（单测用）：guard() 是纯判定不触碰指标，用一个隔离的 SimpleMeterRegistry 兜底，
+     * 避免为了纯逻辑测试引入 Spring 容器。生产路径一律走上面的 9 参构造器。
+     */
+    GuardedCompactionMiddleware(Supplier<WorkspaceManager> wsManagerRef,
+                                Model compactionModel,
+                                CompactionConfig config,
+                                CompactionFailureCounter counter,
+                                JedisPooled jedis,
+                                double minShrinkRatio,
+                                int maxConsecutiveFailures,
+                                Duration failureTtl) {
+        this(wsManagerRef, compactionModel, config, counter, jedis,
+                minShrinkRatio, maxConsecutiveFailures, failureTtl, new SimpleMeterRegistry());
     }
 
     /**
@@ -129,6 +172,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
         // G3 前置：已熔断的会话本轮直接跳过压缩，对话主链照常。
         long failures = counter.get(jedis, tenantId, userId, sessionId);
         if (failures >= maxConsecutiveFailures) {
+            circuitOpenCounter.increment();
             log.warn("压缩熔断中（连续失败 {} >= {}），跳过本轮压缩：tenant={} user={} session={}",
                     failures, maxConsecutiveFailures, tenantId, userId, sessionId);
             return next.apply(input);
@@ -155,6 +199,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                 .compactIfNeeded(rc, conversation, config, agent.getName(), sessionId)
                 .onErrorResume(error -> {
                     // 压缩调用异常：不提交 + 告警 + 失败计数 +1（不熔断主链）。
+                    exceptionCounter.increment();
                     log.warn("压缩调用异常，保留原上下文：session={} err={}",
                             sessionId, error.getMessage());
                     counter.increment(jedis, tenantId, userId, sessionId, failureTtl);
@@ -170,6 +215,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                     // ---- 三道守卫：任一不过则不提交，保留原上下文 ----
                     String reject = guard(originalTokens, compacted);
                     if (reject != null) {
+                        recordReject(reject);
                         long n = counter.increment(jedis, tenantId, userId, sessionId, failureTtl);
                         log.warn("压缩守卫拒绝提交（保留原上下文）：session={} reason={} "
                                         + "originalTokens={} compactedTokens={} consecutiveFailures={}",
@@ -188,6 +234,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                     ctxList.clear();
                     ctxList.addAll(compacted);
                     counter.reset(jedis, tenantId, userId, sessionId);
+                    submittedCounter.increment();
                     log.info("压缩守卫通过并提交：session={} originalTokens={} compactedTokens={} "
                                     + "msgs={}->{}",
                             sessionId, originalTokens, TokenCounterUtil.calculateToken(compacted),

@@ -254,6 +254,18 @@ ai:
       max-consecutive-failures: 3
       failure-ttl-hours: 24
 
+    context:
+      # 会话上下文生命周期（2026-12-12 修复 2/4）
+      # recovery-turn-limit：Redis 热状态缺失时从 MySQL 最近 SUCCEEDED 轮次重建上下文的条数上限。
+      recovery-turn-limit: 10
+      # agent-state-idle-ttl-hours：会话状态空闲超过此时长（且无租约持有）才可被清理，默认 48h。
+      agent-state-idle-ttl-hours: 48
+      # ttl-scan-interval-seconds：空闲清理任务扫描周期，默认 5 分钟。
+      ttl-scan-interval-seconds: 300
+      # lease-renew-ratio：会话租约看门狗续租周期 = 租约 TTL × 此比例，默认 1/3
+      # （一次失败后仍有约 2/3 TTL 余量，不因单次 Redis 抖动立即丢租约）。
+      lease-renew-ratio: 0.333
+
     guard:
       # 输入守卫（tasks §5 + 守卫增强 D-GM 系）：规则/词库快筛三级判定 + 两段串行复核（只收紧不放松）。
       # 正则规则是结构性注入模式（低频改动）；内容安全词条走 DB 词库 guard_word（高频运营资产，

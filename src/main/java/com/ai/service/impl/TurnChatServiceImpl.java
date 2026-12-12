@@ -250,9 +250,29 @@ public class TurnChatServiceImpl implements TurnChatService {
     private void executeBound(long turnId, long sessionId, TenantContext.Identity identity,
                               String message, String traceId, Long tenantId,
                               String leaseToken, SseEmitter emitter, AtomicBoolean clientGone) {
+        // 2026-12-12 修复 3：看门狗在合并式执行期持续续租，失权时 CAS 收口本轮
+        SessionLease.Watchdog leaseWatchdog = null;
         try {
             TraceContext.setTraceId(traceId);
             TenantContext.set(identity.getTenantId(), identity.getUserId());
+
+            java.time.Duration ttl = java.time.Duration.ofMillis(
+                    properties.getCapacity().getSessionLeaseTtlMs());
+            long watchdogIntervalMs = Math.max(1L,
+                    (long) (ttl.toMillis() * properties.getContext().getLeaseRenewRatio()));
+            final long lostTurnId = turnId;
+            leaseWatchdog = sessionLease.startWatchdog(sessionId, leaseToken, ttl,
+                    watchdogIntervalMs, () -> {
+                        // 看门狗线程无请求上下文：恢复身份供租户拦截器使用，CAS 收口后清理
+                        TenantContext.set(identity.getTenantId(), identity.getUserId());
+                        try {
+                            log.warn("合并式会话租约失权，收口本轮：turnId={} sessionId={}",
+                                    lostTurnId, sessionId);
+                            failTurnQuietly(lostTurnId);
+                        } finally {
+                            TenantContext.clear();
+                        }
+                    });
 
             // RUNNING（无事件发布——本链路无事件设施）。
             // CAS 式迁移：WHERE status='PENDING' 由 DB 原子保证只有本执行流能推进状态机；
@@ -421,6 +441,10 @@ public class TurnChatServiceImpl implements TurnChatService {
             sendTerminal(emitter, turnId, ST_FAILED, ErrorCode.INTERNAL_ERROR.getCode(), clientGone);
             emitter.complete();
         } finally {
+            // 先停看门狗再释放租约，避免释放后续期一个已释放的租约
+            if (leaseWatchdog != null) {
+                leaseWatchdog.stop();
+            }
             sessionLease.release(sessionId, leaseToken);
             rateLimiter.releaseTenantSlot(tenantId);
             TraceContext.clear();

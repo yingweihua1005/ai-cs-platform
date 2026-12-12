@@ -290,7 +290,11 @@
       ①真实压缩放行 758→412 token(9→3 条) + 压缩后指代接续全对(SR-900/12000、SR-200/1500)；
       ②G2 无收益拒绝(634→541、526→679 均拒绝)；③G3 连续失败 3 次熔断、对话照常 SUCCEEDED；
       ④跨实例共享：7070 累积计数=3 被 7071 读到并熔断；⑤成功后计数清零；⑥生产配置 32k/8k 冒烟通过；
-      ⑦G1 占位串/空摘要 6 项单测全过。Webpack 构建 + 全量测试 9/9 通过。）
+      ⑦G1 占位串/空摘要 6 项单测全过。Webpack 构建 + 全量测试 9/9 通过。
+      （2026-12-12 缺陷修复：①领域 Agent 此前未挂守卫却共享 state 键空间→抽 GuardedCompactionFactory
+      让主/领域 Agent 共用同一守卫；②守卫压缩指标此前只 log.warn 无 Micrometer Counter→补
+      aics.compaction.submitted/rejected(cause)/circuit_open/exception，pom 已有 prometheus 零新增依赖。
+      GuardedCompactionMiddlewareTest 增至 7 项含指标断言。）
 - [x] 4.3 长期记忆召回与注入（`long_term_memory`，ACTIVE 且未过期）。
       判据：跨会话可召回同一用户的稳定偏好；过期与停用记忆不被注入。
       （2026-12-07 M2 完成：MySQL 事实源 + ES aics-ltm-v1 向量召回(kNN/topK=5)、
@@ -329,6 +333,20 @@
       ⑤双实例同一会话上下文一致 session 47/48 双向通过，且专门排除了长期记忆召回干扰。
       同时落地注释规范：13 个类补 29 处方法级/逻辑注释；全量单测 18/18、规格校验通过、
       测试数据清理干净、生产服务默认配置恢复。）
+- [x] 4.7 会话状态冷启动恢复（2026-12-12 新增能力，spec: context-memory「会话状态冷启动恢复」）。
+      判据：Redis AgentState 缺失时从 MySQL 最近 SUCCEEDED 轮次正序重建上下文注入；热状态轮次零查库；
+      DB 故障降级不阻断主链。
+      （ContextRecoveryMiddleware order=1，前置历史消息进 ReasoningInput.messages()——不用
+      rc.setAgentState，因 SDK buildMergedRuntimeContext 会复制 ctx 导致注入读不回（同 MemoryRecallMiddleware 踩坑）。
+      TurnRepository.findRecentSucceeded 正序重建、条数有界配置 recovery-turn-limit=10；
+      主 Agent 与领域 Agent 均挂载。ContextRecoveryMiddlewareTest 4 项单测覆盖热状态跳过/冷启动正序/无数据/DB 异常降级。）
+- [x] 4.8 会话租约看门狗 + 会话状态空闲 TTL（2026-12-12，spec: multi-instance-ha / context-memory）。
+      判据：长轮次持续续租不被接管；失权触发本轮收口；空闲超时会话状态可被单执行者清理且不删活跃会话。
+      （SessionLease 复用 ChannelConnectionLease 成熟范式加 renew Lua + startWatchdog + onLeaseLost，
+      两个执行体 TurnServiceImpl.executeTurn / TurnChatServiceImpl.executeBound 均挂看门狗，finally 先 stop 再 release；
+      失权回调 CAS 收口本轮阻止旧状态提交。AgentStateTtlJob 用 SET NX PX 单执行 + SCAN/OBJECT IDLETIME +
+      Lua 二次校验删除，只清 Redis 热状态不动 MySQL turn，与 4.7 恢复配套。
+      SessionLeaseWatchdogTest 4 项真实 Redis 单测覆盖续期保活/失权回调/token 防误删/TTL 刷新。）
 
 ## 5. 输入守卫（input-guard）
 

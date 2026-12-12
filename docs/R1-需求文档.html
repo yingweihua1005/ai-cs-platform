@@ -221,12 +221,20 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p6-a3">Scenario: 多轮指代可接续</a></li>
 <li class="lv4"><a href="#p6-a4">Scenario: 压缩无收益则还原</a></li>
 <li class="lv4"><a href="#p6-a5">Scenario: 多实例共享会话状态</a></li>
-<li class="lv3"><a href="#p6-a6">Requirement: 长期记忆召回与写入</a></li>
-<li class="lv4"><a href="#p6-a7">Scenario: 跨会话召回</a></li>
-<li class="lv4"><a href="#p6-a8">Scenario: 敏感信息不入库</a></li>
-<li class="lv3"><a href="#p6-a9">Requirement: 会话摘要异步蒸馏</a></li>
-<li class="lv4"><a href="#p6-a10">Scenario: 关闭会话生成摘要</a></li>
-<li class="lv4"><a href="#p6-a11">Scenario: 重复关闭幂等</a></li>
+<li class="lv4"><a href="#p6-a6">Scenario: 领域 Agent 同样受收益守卫保护</a></li>
+<li class="lv3"><a href="#p6-a7">Requirement: 会话状态冷启动恢复</a></li>
+<li class="lv4"><a href="#p6-a8">Scenario: Redis 单键丢失后冷启动恢复</a></li>
+<li class="lv4"><a href="#p6-a9">Scenario: 热状态轮次不额外查库</a></li>
+<li class="lv3"><a href="#p6-a10">Requirement: 会话状态空闲过期</a></li>
+<li class="lv4"><a href="#p6-a11">Scenario: 空闲会话热状态过期</a></li>
+<li class="lv4"><a href="#p6-a12">Scenario: 多实例单执行者清理</a></li>
+<li class="lv4"><a href="#p6-a13">Scenario: 活跃会话不被误删</a></li>
+<li class="lv3"><a href="#p6-a14">Requirement: 长期记忆召回与写入</a></li>
+<li class="lv4"><a href="#p6-a15">Scenario: 跨会话召回</a></li>
+<li class="lv4"><a href="#p6-a16">Scenario: 敏感信息不入库</a></li>
+<li class="lv3"><a href="#p6-a17">Requirement: 会话摘要异步蒸馏</a></li>
+<li class="lv4"><a href="#p6-a18">Scenario: 关闭会话生成摘要</a></li>
+<li class="lv4"><a href="#p6-a19">Scenario: 重复关闭幂等</a></li>
 <li><a href="#part7">增量规格：input-guard</a></li>
 <li class="lv2"><a href="#p7-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p7-a2">Requirement: 规则快筛三级判定</a></li>
@@ -531,17 +539,33 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">触发上下文压缩</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">摘要生成失败返回占位串，或压缩后 token ≥ 压缩前的规定比例</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">还原压缩前上下文，本轮不重试，下一轮再评估</span></li></ul>
 <h4 id="p6-a5" class="scn">Scenario: 多实例共享会话状态</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">2 个实例共享同一 Redis 与数据库</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一会话的连续两轮分别落在不同实例</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">第二轮能读到第一轮的完整上下文与压缩状态</span></li></ul>
-<h3 id="p6-a6" class="req">Requirement: 长期记忆召回与写入</h3>
+<h4 id="p6-a6" class="scn">Scenario: 领域 Agent 同样受收益守卫保护</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">混合路由把一轮分发到领域 Agent，该 Agent 与主 Agent 共享会话状态键空间</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">领域 Agent 的对话上下文增长到压缩触发阈值</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">与主线程走同一套收益守卫（摘要非空非占位串、确实收缩、未熔断），失败或无收益时不提交并保留原上下文</span></li></ul>
+<h3 id="p6-a7" class="req">Requirement: 会话状态冷启动恢复</h3>
+<p>系统 SHALL 在 Redis 会话 AgentState 缺失或上下文为空时，从 MySQL 最近的 SUCCEEDED 轮次按时间正序重建模型上下文后注入；MUST NOT 在正常热状态轮次多做数据库查询；Redis 整体不可用时 MUST fail-closed，不得降级为无状态对话。</p>
+<h4 id="p6-a8" class="scn">Scenario: Redis 单键丢失后冷启动恢复</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话 Redis AgentState 被驱逐，但 MySQL 中存在该会话最近的 SUCCEEDED 轮次</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">该会话发起新一轮提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">系统按时间正序取最近若干轮 userMessage/answer 重建上下文并注入，模型答复能接续丢失前的话题</span></li></ul>
+<h4 id="p6-a9" class="scn">Scenario: 热状态轮次不额外查库</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话 Redis AgentState 存在且上下文非空</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">该会话发起新一轮提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不触发 MySQL 历史轮次查询，直接使用 Redis 中的会话状态</span></li></ul>
+<h3 id="p6-a10" class="req">Requirement: 会话状态空闲过期</h3>
+<p>系统 SHALL 对长期无活动的 Redis 会话 AgentState 设置应用级空闲 TTL，超期清理热状态；清理 MUST 由多实例中选出的单一执行者完成，MUST NOT 删除仍在租约持有期内的活跃会话；MySQL 历史轮次 MUST NOT 因热状态过期而丢失。</p>
+<h4 id="p6-a11" class="scn">Scenario: 空闲会话热状态过期</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话 AgentState 超过配置的空闲时长未被读写，且无会话租约持有</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">TTL 清理任务扫描到该会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅删除 Redis 热状态及其配套索引键，MySQL turn 历史完整保留</span></li></ul>
+<h4 id="p6-a12" class="scn">Scenario: 多实例单执行者清理</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">2 个实例同时运行会话状态清理任务</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">到达清理周期</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅取得分布式锁的实例执行扫描删除，另一实例让行，不产生重复清理</span></li></ul>
+<h4 id="p6-a13" class="scn">Scenario: 活跃会话不被误删</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话正处于租约持有期（轮次执行中）</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">清理任务扫描到该会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">跳过该会话，不删除其 AgentState</span></li></ul>
+<h3 id="p6-a14" class="req">Requirement: 长期记忆召回与写入</h3>
 <p>系统 SHALL 按 <code>tenant_id + userId</code> 召回有效长期记忆并注入上下文；写入 MUST 只沉淀稳定偏好/事实，排除一次性业务数据、订单号、单笔金额与 PII。</p>
-<h4 id="p6-a7" class="scn">Scenario: 跨会话召回</h4>
+<h4 id="p6-a15" class="scn">Scenario: 跨会话召回</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户在先前会话中形成的稳定偏好已入库</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户开启新会话提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">注入内容包含该偏好，且注入位置在用户输入标签之外</span></li></ul>
-<h4 id="p6-a8" class="scn">Scenario: 敏感信息不入库</h4>
+<h4 id="p6-a16" class="scn">Scenario: 敏感信息不入库</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">会话内容包含手机号与订单号</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">会话关闭触发记忆蒸馏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">生成的长期记忆条目不含这些一次性数据与 PII</span></li></ul>
-<h3 id="p6-a9" class="req">Requirement: 会话摘要异步蒸馏</h3>
+<h3 id="p6-a17" class="req">Requirement: 会话摘要异步蒸馏</h3>
 <p>系统 SHALL 在会话关闭后异步生成会话摘要并幂等落库；同一会话重复触发 MUST 不产生重复摘要。</p>
-<h4 id="p6-a10" class="scn">Scenario: 关闭会话生成摘要</h4>
+<h4 id="p6-a18" class="scn">Scenario: 关闭会话生成摘要</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">一个含多轮对话的会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">会话关闭</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">异步生成结构化摘要并落库，可按会话唯一键查询</span></li></ul>
-<h4 id="p6-a11" class="scn">Scenario: 重复关闭幂等</h4>
+<h4 id="p6-a19" class="scn">Scenario: 重复关闭幂等</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">该会话摘要已存在</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">再次触发关闭或蒸馏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不产生第二条摘要记录，也不重复调用摘要模型</span></li></ul>
 </section>
 <section class="part" id="part7">
@@ -782,7 +806,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-12 10:23:15 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-12 12:10:17 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
