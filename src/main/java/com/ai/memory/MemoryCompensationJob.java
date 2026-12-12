@@ -79,7 +79,12 @@ public class MemoryCompensationJob {
             }
             int ok = 0;
             for (LongTermMemory memory : pending) {
-                if (memoryService.compensate(memory, 1)) {
+                // attempt 取实体持久化的连续失败数 +1（首次为 1），不再固定传 1：
+                // 固定传 1 会使 LongTermMemoryService 里的 attempt>=maxRetries 永假，FAILED/告警失效。
+                // 计数落 MySQL，多实例下任一 Pod 都能读到真实累计值（缺陷修复）。
+                int prior = memory.getEmbeddingAttempts() == null ? 0 : memory.getEmbeddingAttempts();
+                int attempt = prior + 1;
+                if (memoryService.compensate(memory, attempt)) {
                     ok++;
                 }
             }

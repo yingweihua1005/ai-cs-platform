@@ -48,6 +48,14 @@ public class LongTermMemory {
     /** 生成向量的模型名（M2）：换模型按版本差重建索引。 */
     private String embeddingModel;
 
+    /**
+     * 向量化补偿连续失败次数（缺陷修复）：成功清零、失败 +1、达上限置 FAILED。
+     *
+     * <p>放在 MySQL 事实源而非进程内存：多实例下任一 Pod 扫描同一行都能读到真实计数，
+     * 避免「attempt 恒为 1、FAILED 永不触发」的无限重试。
+     */
+    private Integer embeddingAttempts;
+
     /** 产生该记忆的轮次 ID（M2 审计溯源）。 */
     private Long sourceTurnId;
 

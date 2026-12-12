@@ -1,6 +1,7 @@
 package com.ai.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,6 +62,24 @@ class M3DistillationUnitTest {
         assertTrue(transcript.length() < 800, "截断后长度应受预算约束: " + transcript.length());
         assertTrue(!transcript.contains("第1轮问题"), "最早轮次应被裁掉");
         assertTrue(transcript.contains("第20轮"), "最近轮次应保留");
+    }
+
+    @Test
+    void summaryJsonContainsOnlyAcceptedMemoriesNotPiiRejectedOnes() throws Exception {
+        // 回归 Bug1：模型产出 2 条记忆，其中 1 条含手机号被 PII 过滤丢弃；
+        // summary_json 只应含 accepted 的那条，被拒内容不得残留（此前序列化原始 parsed 会漏）。
+        String raw = "{\"summary\":\"用户偏好游泳。\",\"memories\":["
+                + "{\"content\":\"用户偏好简洁回答\",\"kind\":\"PREFERENCE\"},"
+                + "{\"content\":\"手机号 13812345678\",\"kind\":\"FACT\"}]}";
+        DistillationResult parsed = service().parseStrict(raw, 3);
+        DistillationResult.Memory clean = parsed.getMemories().get(0);
+
+        ObjectMapper mapper = new ObjectMapper();
+        String json = service().serializeSummary(parsed, List.of(clean), mapper);
+
+        assertTrue(json.contains("用户偏好简洁回答"), "被接受的记忆应进 summary_json");
+        assertFalse(json.contains("13812345678"), "PII 拒写的记忆不得进 summary_json");
+        assertEquals(1, mapper.readTree(json).get("memories").size(), "memories 应只含 accepted 一条");
     }
 
     @Test
