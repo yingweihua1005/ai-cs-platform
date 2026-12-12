@@ -279,6 +279,10 @@ public class HarnessAgentRuntime {
         // 2026-12-12 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要。
         SessionSummaryInjectionMiddleware summaryInjection = new SessionSummaryInjectionMiddleware(
                 sessionSummaryQueryService, properties, redisTemplate, meterRegistry);
+        // 修复 9：调用前输入 token 准入（order=0，全链最内层最后执行），看到所有注入后的最终输入；
+        // 配置 max-input-tokens 留空时自动透传，不改既有行为。
+        com.ai.agent.memory.InputTokenBudgetMiddleware inputTokenBudget =
+                new com.ai.agent.memory.InputTokenBudgetMiddleware(properties.getToken(), meterRegistry);
 
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         // disableSubagents（R3 spec「模型无派活权」）：多智能体总开关开启时，主 Agent 也不得
@@ -304,14 +308,21 @@ public class HarnessAgentRuntime {
                 .disableMemoryHooks()
                 // 仅保留 SDK 应急兜底 hook，常规压缩不触发
                 .compaction(neverTrigger)
-                // 会话状态冷启动恢复（order=1）：Redis 热状态缺失时从 MySQL 最近成功轮次重建上下文
+                // ---- 中间件链（2026-12-12 修复 6：按 SDK 语义重排 order）----
+                // SDK 语义：order 越大越靠外层、越先执行（ReActAgent.build() 按 order 降序排序）。
+                // 故本链实际执行序为：冷启动恢复(5) → 收益守卫(4) → 记忆召回(3) → 摘要注入(2) → SDK 兜底 hook(1)。
+                // 注册顺序与执行顺序解耦，此处按执行序排列便于阅读。
+                // 会话状态冷启动恢复（order=5，最先）：Redis 热状态缺失时从 MySQL 最近成功轮次重建上下文，
+                //   注入的历史先进 input.messages()，收益守卫才看得到并纳入 token 保护。
                 .middleware(contextRecovery)
-                // 收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
+                // 收益守卫（order=4）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
                 .middleware(guardedCompaction)
-                // 长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
+                // 长期记忆召回注入（order=3）：压缩之后注入，召回原文不被本轮摘要改写
                 .middleware(memoryRecall)
-                // 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要（只取 summary）
+                // 跨会话摘要注入（order=2）：新会话首轮注入最近 N 份 DONE 摘要（只取 summary）
                 .middleware(summaryInjection)
+                // 调用前输入准入（order=0，最内层最后执行）：对完整输入做 token 准入，超限 fail-closed
+                .middleware(inputTokenBudget)
                 .maxIters(10);
         if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
             builder.disableSubagents();
@@ -656,6 +667,16 @@ public class HarnessAgentRuntime {
                 } else {
                     diagnosticRecorder.recordToolNodes(turnId, toolNodes);
                 }
+            }
+            // 修复 9：输入 token 超预算是「主动 fail-closed 拒绝」而非模型故障——
+            // 不记模型失败（没发起过模型调用）、用专门的「输入过长」提示，finishReason 单独标记，
+            // 让上层/前端能把它与「服务不可用」区分开，引导用户精简提问或开新会话。
+            if (e instanceof com.ai.agent.memory.InputTokenBudgetExceededException budgetEx) {
+                log.warn("输入 token 准入拒绝本轮：turnId={} actual={} limit={}",
+                        turnId, budgetEx.getActualTokens(), budgetEx.getLimitTokens());
+                String hint = properties.getToken().getInputBudgetExceededText();
+                deltaSink.accept(hint);
+                return new ModelCallResult(hint, null, "INPUT_TOKEN_BUDGET_EXCEEDED");
             }
             String fallback = properties.getModel().getFallbackText();
             // 失败计数（tasks 3.2）：异常收口 = 重试/降级耗尽后的最终失败，记 primary 一次

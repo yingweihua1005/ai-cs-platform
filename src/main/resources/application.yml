@@ -178,6 +178,12 @@ ai:
       user-ledger-ttl-seconds: 93600
       # replyId 幂等键 TTL：24h（SDK 重放不二次计数）
       reply-id-ttl-seconds: 86400
+      # 调用前输入准入（修复 9）：整包输入 token 硬上限，超过 fail-closed 拒绝本轮调用。
+      # 留空=不启用（灰度对照）；启用需留足输出预留，建议 ≤ 模型上下文窗口 − maxCompletionTokens。
+      # 与环境模型窗口绑定，通过环境变量注入，默认空。
+      # max-input-tokens: ${AICS_MAX_INPUT_TOKENS:}
+      # 超限时给用户的提示：把「输入太长可自行修正」与「服务故障」区分开
+      input-budget-exceeded-text: "输入内容过长，请精简提问或开启新会话后重试。"
 
     # 轮次取消（tasks 2.10）：Redis 标志 + Pub/Sub 双通道，执行方轮询兜底。
     turn:
@@ -263,6 +269,11 @@ ai:
       # 会话上下文生命周期（2026-12-12 修复 2/4）
       # recovery-turn-limit：Redis 热状态缺失时从 MySQL 最近 SUCCEEDED 轮次重建上下文的条数上限。
       recovery-turn-limit: 10
+      # recovery-max-tokens：恢复注入的 token 硬预算（修复 6）。条数上限防不住爆窗——客服单轮
+      # 答复可以很长，10 轮累积足以超过压缩触发阈值。裁剪策略：从最新轮往旧累加，超预算整轮丢弃；
+      # 连最新一轮都超预算则完全不注入并告警（宁可无历史，不可单轮撑爆窗口）。
+      # 留空时回落到 ai.cs.compaction.keep-tokens（恢复原文与压缩保留原文同属「近期原文带宽」）。
+      # recovery-max-tokens: 8000
       # agent-state-idle-ttl-hours：会话状态空闲超过此时长（且无租约持有）才可被清理，默认 48h。
       agent-state-idle-ttl-hours: 48
       # ttl-scan-interval-seconds：空闲清理任务扫描周期，默认 5 分钟。

@@ -197,15 +197,18 @@ public class DomainAgentRegistry {
         Supplier<WorkspaceManager> wsManagerRef = () -> agentRef.get().getWorkspaceManager();
         com.ai.agent.memory.GuardedCompactionMiddleware guardedCompaction =
                 guardedCompactionFactory.create(wsManagerRef, primary, jedis());
-        // 2026-12-12 修复 2：领域 Agent 同样挂冷启动恢复（order=1），共享 state 键空间下
-        // 领域轮的冷启动也需从 MySQL turn 重建上下文。
+        // 2026-12-12 修复 2：领域 Agent 同样挂冷启动恢复（order=5，全链最先），共享 state 键空间下
+        // 领域轮的冷启动也需从 MySQL turn 重建上下文；恢复历史须先于收益守卫（4）可见。
         com.ai.agent.memory.ContextRecoveryMiddleware contextRecovery =
                 new com.ai.agent.memory.ContextRecoveryMiddleware(turnRepository, properties, meterRegistry);
-        // 2026-12-12 跨会话摘要注入（order=4）：领域 Agent 与主 Agent 共用同一中间件与去重键语义。
+        // 2026-12-12 跨会话摘要注入（order=2，最后注入）：领域 Agent 与主 Agent 共用同一中间件与去重键语义。
         com.ai.memory.SessionSummaryInjectionMiddleware summaryInjection =
                 new com.ai.memory.SessionSummaryInjectionMiddleware(
                         sessionSummaryQueryService, properties, redisTemplate, meterRegistry);
-        // SDK 侧永不触发：常规压缩由 order=2 守卫独占，仅保留应急兜底 hook（与主 Agent 同款）。
+        // 修复 9：领域 Agent 同款调用前输入准入（order=0，全链最内层），与主 Agent 共用配置口径。
+        com.ai.agent.memory.InputTokenBudgetMiddleware inputTokenBudget =
+                new com.ai.agent.memory.InputTokenBudgetMiddleware(properties.getToken(), meterRegistry);
+        // SDK 侧永不触发：常规压缩由 order=4 守卫独占，仅保留应急兜底 hook（与主 Agent 同款）。
         CompactionConfig neverTrigger = guardedCompactionFactory.sdkNeverTrigger();
 
         HarnessAgent agent = HarnessAgent.builder()
@@ -224,8 +227,10 @@ public class DomainAgentRegistry {
                 .compaction(neverTrigger)
                 .middleware(contextRecovery)
                 .middleware(guardedCompaction)
-                // 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要（与主 Agent 同款）
+                // 跨会话摘要注入（order=2）：新会话首轮注入最近 N 份 DONE 摘要（与主 Agent 同款）
                 .middleware(summaryInjection)
+                // 调用前输入准入（order=0，最内层最后执行）：与主 Agent 同款 fail-closed 准入
+                .middleware(inputTokenBudget)
                 .maxIters(domain.getMaxIters() == null ? 6 : domain.getMaxIters())
                 .build();
         // build() 完成后回填引用，守卫在后续推理期可安全取到 WorkspaceManager。

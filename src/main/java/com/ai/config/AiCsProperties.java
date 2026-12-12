@@ -357,6 +357,19 @@ public class AiCsProperties {
         private Integer recoveryTurnLimit = 10;
 
         /**
+         * 冷启动恢复注入的 token 硬预算（2026-12-12 修复 6）。
+         *
+         * <p>条数上限防不住爆窗：客服单轮答复可以很长，10 轮累积足以超过压缩触发阈值
+         * （trigger-tokens=32k），而冷启动这一轮若恢复内容排在压缩守卫之后则完全无保护。
+         * 本预算从最新轮往旧累加，超预算的整轮丢弃；连最新一轮都超预算则完全不注入。
+         *
+         * <p>留空（null）时回落到 {@code ai.cs.compaction.keep-tokens}——恢复进来的原文与
+         * 压缩后保留的原文同属「近期原文带宽」，共用一个口径最自洽。默认不写死具体值，
+         * 以免两处阈值漂移。
+         */
+        private Integer recoveryMaxTokens;
+
+        /**
          * 会话 AgentState 空闲 TTL（小时）：OBJECT IDLETIME 超此值且无租约持有才可被清理，默认 48。
          */
         private Integer agentStateIdleTtlHours = 48;
@@ -777,6 +790,24 @@ public class AiCsProperties {
          * 须大于最长会话时长，避免幂等提前失效导致重复计数。
          */
         private Long replyIdTtlSeconds = 86_400L;
+
+        /**
+         * 调用前输入准入（2026-12-12 修复 9）：整包输入的 token 硬上限，超过则 fail-closed
+         * 拒绝本轮模型调用。与日额度（累计用量）量纲不同——这里管的是「这一轮要发多少」。
+         *
+         * <p>计数范围 = system + 会话历史 + 本轮问题 + 工具定义，即 SDK 组装后的
+         * {@link io.agentscope.core.middleware.ReasoningInput} 全量。留空（null）时不启用，
+         * 保持既有行为，便于灰度；配置前务必留足输出预留（一般 32k 输入上限配 8k 输出预留）。
+         */
+        private Integer maxInputTokens = null;
+
+        /**
+         * 输入超预算时返回给用户的提示（把「输入太长」与「服务不可用」区分开）。
+         *
+         * <p>超限是用户可修正的输入问题，不该用模型故障的兜底话术误导；前端可据此引导
+         * 精简提问或开新会话。留空时回落通用兜底文案。
+         */
+        private String inputBudgetExceededText = "输入内容过长，请精简提问或开启新会话后重试。";
     }
 
     /**

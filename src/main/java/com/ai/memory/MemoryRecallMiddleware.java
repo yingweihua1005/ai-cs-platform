@@ -49,7 +49,12 @@ public class MemoryRecallMiddleware implements HarnessRuntimeMiddleware {
     private final StringRedisTemplate redisTemplate;
     private final RecalledIdsCodec codec;
 
-    /** 顺序：压缩之后、推理之前注入；数字大于 guards 压缩中间件（2）。 */
+    /**
+     * order=3：压缩守卫（4）之后、摘要注入（2）之前执行。
+     *
+     * <p>SDK 语义是 order 越大越先执行，故 3 < 4 意味着本中间件确实在压缩之后注入——
+     * 召回的记忆原文不会被本轮摘要改写，也不会被 keep-tokens 保留带挤出去。
+     */
     @Override
     public int order() {
         return 3;

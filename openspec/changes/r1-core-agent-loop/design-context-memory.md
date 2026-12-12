@@ -180,15 +180,55 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 
 - **事实**：全仓无「turn → AgentState」恢复代码；SDK 2.0.5 `RedisAgentStateStore` 无内置恢复钩子，但有
   `get/class`、`save`、`AgentState.builder()`、`RuntimeContext.setAgentState()` 可用。
-- **触发**：`ContextRecoveryMiddleware`（order=1，先于守卫 order=2），**仅**当 `state==null || context.isEmpty()`
-  时执行；正常热状态轮次零 DB 查询。
-- **取数**：`TurnRepository.findRecentSucceeded(sessionId, tenantId, userId, limit)`——`status='SUCCEEDED'` +
-  时间倒序取最近 N 条（N 配 `ai.cs.context.recovery-turn-limit`，默认 10，显式排序）；按 created_at **正序**
-  用 `Msg.builderForRole(USER/ASSISTANT)` 重建 userMessage/answer，`AgentState.builder()` 组装后
-  `rc.setAgentState()` 注入。
+- **触发**：`ContextRecoveryMiddleware`（order=5，全链最外层、**最先**执行，先于守卫 order=4），
+  **仅**当 `needsRecovery(state, input)` 为真时执行：state 为 null，或 context 中除本轮输入外没有历史。
+  **⚠️ 不能用 `context.isEmpty()` 判定**（修复 7，E2E 证伪）：SDK 2.0.4 的 `doCallInner` 在进入中间件链
+  **之前**就 `addToContext(msgs)` 把本轮 user 消息写进 state.context，实测 `ctxSize=1`（只有本轮问题），
+  所以 `context.isEmpty()` 恒为 false，恢复功能在真实链路上从未生效过。单测因直接构造空 context 而漏检。
+  正常热状态轮次（context 含历史）零 DB 查询。
+- **取数**：`TurnRepository.findRecentSucceeded(sessionId, tenantId, limit)`——`status='SUCCEEDED'` +
+  时间倒序取最近 N 条（N 配 `ai.cs.context.recovery-turn-limit`，默认 10，显式排序）；`Collections.reverse`
+  后按 created_at **正序**用 `Msg.builder().role(USER/ASSISTANT).textContent(...)` 重建 userMessage/answer。
+  **注入方式是前置进 `ReasoningInput.messages()` 并把新 input 传给 `next`**——不能用 `rc.setAgentState()`，
+  SDK 的 `buildMergedRuntimeContext` 会复制 RuntimeContext，middleware 对 ctx 的修改读不回来。
+- **token 硬预算（修复 6）**：条数上限防不住爆窗（客服单轮答复可很长，10 轮累积可超压缩触发阈值）。
+  另有 `ai.cs.context.recovery-max-tokens`（留空则回落 `compaction.keep-tokens`），从最新轮往旧累加，
+  **整轮**丢弃超预算轮次（不劈开问答对）；连最新一轮都超预算则完全不注入并告警。
+  与压缩守卫是两道独立防线：守卫只在超 trigger-tokens 才动手，阈值以下靠本预算约束。
 - **失败降级**：DB 查询异常 → WARN + 不注入，走正常空上下文（不阻断主链）；恢复只补上下文不改 turn 表。
 - **多实例 / fail-closed**：Redis 整体不可用时会话锁也取不到，维持 fail-closed，不做「无 Redis 也能聊」的假链路。
-- **边界**：恢复不做事后改写、不做摘要、不写长期记忆；恢复条数有上限防注入超限。
+- **边界**：恢复不做事后改写、不做摘要、不写长期记忆；条数与 token 双上限防注入超限。
+
+### 7.2.1 中间件执行序（修复 6，SDK 语义核对）
+
+- **SDK 事实**：`MiddlewareBase` Javadoc 原文 "A larger number means a higher priority and places the
+  middleware closer to the outside of the onion chain: for example, `2` runs before `1`, and `0` runs
+  after `1`"；`ReActAgent.build()` 以 `middlewares.sort(comparingInt(order).reversed())` 排序，
+  `MiddlewareChain.build()` 首项为最外层。结论：**order 越大越先执行**（已由单测用 SDK 真实链路验证）。
+- **设计序**：冷启动恢复(5) → 收益守卫(4) → 长期记忆召回(3) → 跨会话摘要注入(2) → SDK 应急兜底 hook(1)。
+- **为什么必须如此**：① 恢复注入的历史须先于守卫可见，才能纳入 token 保护；② 两个注入器须在压缩**之后**
+  注入，注入内容才不被本轮摘要改写、不被 keep 带挤出。
+- **历史缺陷**：初版按「数字大 = 靠后」的直觉写成 恢复(1)/守卫(2)/召回(3)/摘要(4)，与注释声明的意图
+  完全相反，导致冷启动那一轮恢复的历史绕过压缩守卫、单轮可撑爆窗口。已重排并修正三处 Javadoc
+  与两处装配注释。
+
+### 7.2.2 Reactor 线程的租户身份传递（修复 8，E2E 证伪）
+
+- **事实**：轮次执行跑在 Reactor 线程池（E2E 实测线程 `boundedElastic-2`），Web 过滤器在请求线程
+  写入的 `TenantContext` 是 ThreadLocal，**不跨线程传播**；而 `MybatisPlusConfig` 的
+  `TenantLineInnerInterceptor.getTenantId()` 正是从该 ThreadLocal 取值。结果：中间件里调
+  `turnRepository.findRecentSucceeded()` 时租户条件异常，实测 `dbTurns=0`（同一 session 直查 SQL 有 7 条），
+  恢复即便判为冷启动也查不到数据。
+- **设计**：恢复查询期间显式 `TenantContext.set(resolvedTenantId, rc.getUserId())`；**finally 恢复旧值**
+  （有旧身份则 set 回去、否则 clear），不盲目 clear 以免覆盖上层身份。符合 CONSTITUTION「ThreadLocal
+  必须在 finally 清理」红线，防线程池身份泄漏导致越权。
+- **为什么不放在入口快照**：入口 `Identity` 快照随 Turn 提交传给执行线程，但中间件 SDK 链路只拿到
+  `RuntimeContext`（userId 是 `tenantId:userId` 复合串，可解析），不直接传 Identity；在中间件内重建
+  身份上下文是最小改动，且局限在一次查询内，生命周期可控。
+- **验证**：单测用 Mockito Answer 在 repository 调用瞬间采样 ThreadLocal（tenant=1）+ 返回后断言
+  `current()==null`；E2E 判据 A/C 真实恢复出历史并答对指代问题。
+- **同类坑**：`MemoryQueryService:68` 注释曾记录 MyBatis-Plus 租户拦截器改写 `last()` 的类似问题，
+  本条是该系列的第二个实例——凡在异步线程里查业务表，都要显式建立租户上下文。
 
 ### 7.3 会话租约看门狗续租 + 失权检测（correctness）
 
@@ -219,3 +259,22 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 - **设计**：构造器注入 `MeterRegistry`，加 `aics.compaction.submitted/rejected(cause)/circuit_open/exception`
   四个 counter，在 onReasoning 各分支 increment；标签只带 bounded 的 cause，不带 turn/session（防高基数）。
 
+
+### 7.6 调用前输入 token 准入（修复 9，fail-closed）
+
+- **事实**：既有 `TokenUsageService` 三层账本管的是「累计已花多少」（用量配额），量纲与
+  「这一轮要发多少」（输入体积准入）不同——它防不住单轮爆窗。压缩(4)/恢复(5)的预算都只约束
+  历史那一段，覆盖不到 system prompt、本轮问题、工具定义。对照 agent-learning 的
+  `TokenBudgetMiddleware` 已验证 fail-closed 思路，本工程按其口径移植，不引入 jtokkit 新依赖
+  （复用 SDK 自带 `TokenCounterUtil.calculateToken(Msg)`）。
+- **设计**：新增 `InputTokenBudgetMiddleware`，挂 `onReasoning`，**order=0**（比 SDK 兜底
+  hook=1 更内层、全链最后执行），因此看到的是恢复→压缩→召回→摘要全部注入后的最终输入。
+  计数 = `messages()`（SDK 同款计数）+ `tools()`（ToolSchema 序列化字符数保守上界估算）。
+  配置 `ai.cs.token.max-input-tokens`（留空=禁用透传，便于灰度）；超限返回
+  `Flux.error(InputTokenBudgetExceededException)`、**不调用 next**——绝不把超限输入发给模型。
+- **错误语义**：超限是「用户输入可自行修正」而非「系统故障」。streamAgent 的 catch 特判该异常：
+  不记模型失败、推送 `input-budget-exceeded-text` 专用提示（默认「输入内容过长，请精简提问
+  或开启新会话后重试」），走 FALLBACK 收口但仍带明确语义。指标 `aics.token.input.rejected`。
+- **多实例**：纯本地计算，同一输入在任意 Pod 得到相同结果，无共享状态/ThreadLocal；配置启动期注入。
+- **边界**：输出预留不在本准入扣（由模型侧 maxCompletionTokens 控制，配置时留余量）；本准入
+  只拒绝、不裁剪（裁剪由压缩/恢复预算负责），两者是「预防 + 兜底」关系。

@@ -71,10 +71,16 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
         this.failedCounter = meterRegistry.counter("aics.memory.summary.injection.failed");
     }
 
-    /** order=4：在冷启动恢复(1)、压缩守卫(2)、M2 条目召回(3) 之后注入摘要。 */
+    /**
+     * order=2：全链最内层（SDK 应急兜底 hook=1 之外），<b>最后</b>执行。
+     *
+     * <p>SDK 语义是 order 越大越先执行。本中间件排在冷启动恢复（5）、压缩守卫（4）、
+     * 长期记忆召回（3）全部之后注入，保证摘要原文不经本轮压缩改写。
+     * 此前写 4 反而是最先执行，与注释声明的意图相反，已随 2026-12-12 修复 6 重排。
+     */
     @Override
     public int order() {
-        return 4;
+        return 2;
     }
 
     /**

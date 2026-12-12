@@ -49,8 +49,13 @@ import redis.clients.jedis.JedisPooled;
  * <p><b>多实例</b>：失败计数/熔断走 Redis（{@link CompactionFailureCounter}），跨 Pod 一致；
  * 本中间件对象本身无状态，单例可安全并发。
  *
- * <p><b>装配</b>：{@code order()=2} 位于 SDK 默认 hook（order=1）外层、先执行。SDK 侧传
- * 「常规永不触发」配置以保留应急兜底（见 design-4.2-guard.md §3.1）。
+ * <p><b>装配</b>：{@code order()=4}。SDK 语义是<b>order 越大越靠外层、越先执行</b>
+ * （{@code MiddlewareBase} Javadoc + {@code ReActAgent.build()} 的
+ * {@code middlewares.sort(comparingInt(order).reversed())}），故本守卫的执行位置为：
+ * 冷启动恢复（5）→ <b>本守卫（4）</b>→ 长期记忆召回（3）→ 摘要注入（2）→ SDK 应急兜底 hook（1）。
+ * 这个顺序是必需的：恢复进来的历史必须先于本守卫可见，才能被纳入 token 保护；
+ * 两个注入器必须在压缩<b>之后</b>注入，注入内容才不会被摘要改写或被 keep 带挤出。
+ * SDK 侧传「常规永不触发」配置以保留应急兜底（见 design-4.2-guard.md §3.1）。
  *
  * @author ai-cs-platform
  */
@@ -63,10 +68,16 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
     /** SDK 压缩占位串 2 前缀：压缩失败信息（G1 守卫识别为无效摘要）。 */
     private static final String PLACEHOLDER_SUMMARY_FAILED_PREFIX = "(Summarization failed:";
 
-    /** 比 SDK 默认压缩中间件（order=1）更外层，先执行。 */
+    /**
+     * order=4：位于冷启动恢复（5）之后、两个注入器（3/2）之前、SDK 默认 hook（1）之外层。
+     *
+     * <p>SDK 语义：order 越大越靠外层、越先执行（{@code MiddlewareBase} Javadoc 原文
+     * "2 runs before 1, and 0 runs after 1"）。此前本类写 2 时与「压缩之后注入」的两处意图
+     * 叠加后实际执行序是反的，已随 2026-12-12 修复 6 统一重排。
+     */
     @Override
     public int order() {
-        return 2;
+        return 4;
     }
 
     private final Supplier<WorkspaceManager> wsManagerRef;

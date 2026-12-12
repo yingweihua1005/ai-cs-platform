@@ -75,8 +75,10 @@ Anthropic Messages API / Claude Code）的一致共识：**摘要是有副作用
   目的仅是让 `compactionHook != null`，从而保留 `forceCompactAndRetry`（L1065+）
   的应急兜底——它用硬编码 `CompactionConfig.builder().triggerMessages(1).build()`，
   **不受我们传入配置影响**，爆窗时仍强制压缩。
-- **守卫侧** `GuardedCompactionMiddleware.order() = 2`（SDK 默认中间件 order=1），
+- **守卫侧** `GuardedCompactionMiddleware.order() = 4`（SDK 默认中间件 order=1），
   位于洋葱链外层、先于 SDK hook 执行；用真实 32k/8k 配置独占常规压缩路径。
+  全链执行序：冷启动恢复(5) → **本守卫(4)** → 长期记忆召回(3) → 摘要注入(2) → SDK 兜底 hook(1)。
+  SDK 语义是 order 越大越先执行（见 design-context-memory.md §7.2.1，2026-12-12 修复 6 核对并重排）。
 - **为何不能简单叠加**：若 SDK 也用真实配置，守卫拒绝提交后（原消息 token 仍高），
   内层 SDK 中间件会看到同一份高 token 消息再压一次，绕过守卫。给 SDK 传「永不触发」
   配置后，SDK hook 常规路径恒 `Optional.empty()` → 直接 `next`，不存在二次压缩。
@@ -118,7 +120,7 @@ return compactor.compactIfNeeded(rc, conversation, effectiveConfig, agentId, ses
 - `.compaction(neverTriggerConfig)` 给 SDK 一个「常规永不触发」配置（triggerMessages/token 均
   设 `Integer.MAX_VALUE`），仅保留 `compactionHook` 供应急兜底（见 §3.1）；**不用 `disableCompaction()`**；
 - `.middleware(new GuardedCompactionMiddleware(wsManagerRef, compactionModel, realConfig, counter))`
-  注册守卫中间件（`order()=2`，在 SDK hook 外层先执行，独占真实 32k/8k 常规压缩）；
+  注册守卫中间件（`order()=4`，在 SDK hook 外层先执行，独占真实 32k/8k 常规压缩）；
   `WorkspaceManager` 通过 `agent.getWorkspaceManager()` 在 build 后延迟注入（构造期拿不到）；
 - `AiCsProperties.Compaction` 新增 `minShrinkRatio`（默认 0.30）、`maxConsecutiveFailures`（默认 3）、
   `failureTtlHours`（默认 24）；`application.yml` 同步，启动日志打印绑定值（自证参数生效）。
