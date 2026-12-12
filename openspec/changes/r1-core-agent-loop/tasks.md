@@ -347,8 +347,8 @@
       失权回调 CAS 收口本轮阻止旧状态提交。AgentStateTtlJob 用 SET NX PX 单执行 + SCAN/OBJECT IDLETIME +
       Lua 二次校验删除，只清 Redis 热状态不动 MySQL turn，与 4.7 恢复配套。
       SessionLeaseWatchdogTest 4 项真实 Redis 单测覆盖续期保活/失权回调/token 防误删/TTL 刷新。）
-- [ ] 4.8a 独立复核补测：跨两个应用实例验收 Redis 键丢失后连续两轮恢复、租约接管后旧轮终态与快照一致、混合轮接普通追问。
-      已覆盖本地 SDK、真实 Redis 和独立 MySQL 的组件回归；完整链路证据见 `test-report-codex-review-findings.md`。
+- [x] 4.8a 独立复核补测（合并式 SSE）：跨两个应用实例验证 Redis 快照丢失后恢复、租约接管后旧轮终态与快照一致、混合轮接普通追问。
+      真实模型与 MCP 端到端证据、独立 MySQL 和 Redis 回归详见 `test-report-codex-review-findings.md`。
 - [x] 4.9 长期记忆合规删除（2026-12-12 新增能力，spec: context-memory「长期记忆合规删除」）。
       判据：单条删除后列表无该项、召回不再命中；全清只清记忆条目不碰 session_summary；
       已删内容不被蒸馏/工具写入复活；跨租户删除返回 404；补偿任务不回写已删条目。

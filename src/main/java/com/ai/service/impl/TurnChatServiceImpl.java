@@ -603,6 +603,7 @@ public class TurnChatServiceImpl implements TurnChatService {
             return;
         }
 
+        agentRuntime.rememberMixedAnswer(tenantId, identity.getUserId(), sessionId, leaseToken, modelInput, finalAnswer);
         // 子任务期间无 delta，汇总完成统一 final（合并式直写 SSE）
         sendDelta(emitter, turnId, seq, finalAnswer, clientGone);
         sendTerminal(emitter, turnId, ST_SUCCEEDED,

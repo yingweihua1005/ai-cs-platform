@@ -225,29 +225,30 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p6-a7">Requirement: 会话状态冷启动恢复</a></li>
 <li class="lv4"><a href="#p6-a8">Scenario: Redis 单键丢失后冷启动恢复</a></li>
 <li class="lv4"><a href="#p6-a9">Scenario: 冷恢复只使用经守卫允许的历史</a></li>
-<li class="lv4"><a href="#p6-a10">Scenario: 热状态轮次不额外查库</a></li>
-<li class="lv3"><a href="#p6-a11">Requirement: 会话状态空闲过期</a></li>
-<li class="lv4"><a href="#p6-a12">Scenario: 空闲会话热状态过期</a></li>
-<li class="lv4"><a href="#p6-a13">Scenario: 多实例单执行者清理</a></li>
-<li class="lv4"><a href="#p6-a14">Scenario: 活跃会话不被误删</a></li>
-<li class="lv3"><a href="#p6-a15">Requirement: 长期记忆召回与写入</a></li>
-<li class="lv4"><a href="#p6-a16">Scenario: 跨会话召回</a></li>
-<li class="lv4"><a href="#p6-a17">Scenario: 敏感信息不入库</a></li>
-<li class="lv3"><a href="#p6-a18">Requirement: 会话摘要异步蒸馏</a></li>
-<li class="lv4"><a href="#p6-a19">Scenario: 关闭会话生成摘要</a></li>
-<li class="lv4"><a href="#p6-a20">Scenario: 重复关闭幂等</a></li>
-<li class="lv3"><a href="#p6-a21">Requirement: 长期记忆合规删除</a></li>
-<li class="lv4"><a href="#p6-a22">Scenario: 单条删除后不可见且不可召回</a></li>
-<li class="lv4"><a href="#p6-a23">Scenario: 全清只清记忆条目不碰会话摘要</a></li>
-<li class="lv4"><a href="#p6-a24">Scenario: 已删除内容不被蒸馏复活</a></li>
-<li class="lv4"><a href="#p6-a25">Scenario: 跨租户删除被拒</a></li>
-<li class="lv4"><a href="#p6-a26">Scenario: 删除后补偿不再回写 ES</a></li>
-<li class="lv3"><a href="#p6-a27">Requirement: 跨会话会话摘要注入</a></li>
-<li class="lv4"><a href="#p6-a28">Scenario: 新会话开场注入最近摘要</a></li>
-<li class="lv4"><a href="#p6-a29">Scenario: 同一会话只注入一次</a></li>
-<li class="lv4"><a href="#p6-a30">Scenario: 摘要查询或解析失败降级</a></li>
-<li class="lv4"><a href="#p6-a31">Scenario: 主 Agent 与领域 Agent 行为一致</a></li>
-<li class="lv4"><a href="#p6-a32">Scenario: 摘要注入不越权</a></li>
+<li class="lv4"><a href="#p6-a10">Scenario: 混合轮后可以接续已经展示的汇总</a></li>
+<li class="lv4"><a href="#p6-a11">Scenario: 热状态轮次不额外查库</a></li>
+<li class="lv3"><a href="#p6-a12">Requirement: 会话状态空闲过期</a></li>
+<li class="lv4"><a href="#p6-a13">Scenario: 空闲会话热状态过期</a></li>
+<li class="lv4"><a href="#p6-a14">Scenario: 多实例单执行者清理</a></li>
+<li class="lv4"><a href="#p6-a15">Scenario: 活跃会话不被误删</a></li>
+<li class="lv3"><a href="#p6-a16">Requirement: 长期记忆召回与写入</a></li>
+<li class="lv4"><a href="#p6-a17">Scenario: 跨会话召回</a></li>
+<li class="lv4"><a href="#p6-a18">Scenario: 敏感信息不入库</a></li>
+<li class="lv3"><a href="#p6-a19">Requirement: 会话摘要异步蒸馏</a></li>
+<li class="lv4"><a href="#p6-a20">Scenario: 关闭会话生成摘要</a></li>
+<li class="lv4"><a href="#p6-a21">Scenario: 重复关闭幂等</a></li>
+<li class="lv3"><a href="#p6-a22">Requirement: 长期记忆合规删除</a></li>
+<li class="lv4"><a href="#p6-a23">Scenario: 单条删除后不可见且不可召回</a></li>
+<li class="lv4"><a href="#p6-a24">Scenario: 全清只清记忆条目不碰会话摘要</a></li>
+<li class="lv4"><a href="#p6-a25">Scenario: 已删除内容不被蒸馏复活</a></li>
+<li class="lv4"><a href="#p6-a26">Scenario: 跨租户删除被拒</a></li>
+<li class="lv4"><a href="#p6-a27">Scenario: 删除后补偿不再回写 ES</a></li>
+<li class="lv3"><a href="#p6-a28">Requirement: 跨会话会话摘要注入</a></li>
+<li class="lv4"><a href="#p6-a29">Scenario: 新会话开场注入最近摘要</a></li>
+<li class="lv4"><a href="#p6-a30">Scenario: 同一会话只注入一次</a></li>
+<li class="lv4"><a href="#p6-a31">Scenario: 摘要查询或解析失败降级</a></li>
+<li class="lv4"><a href="#p6-a32">Scenario: 主 Agent 与领域 Agent 行为一致</a></li>
+<li class="lv4"><a href="#p6-a33">Scenario: 摘要注入不越权</a></li>
 <li><a href="#part7">增量规格：input-guard</a></li>
 <li class="lv2"><a href="#p7-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p7-a2">Requirement: 规则快筛三级判定</a></li>
@@ -562,51 +563,53 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话 Redis AgentState 被驱逐，但 MySQL 中存在该会话最近的 SUCCEEDED 轮次</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">该会话发起新一轮提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">系统按时间正序取最近若干轮 userMessage/answer 重建上下文并注入，模型答复能接续丢失前的话题</span></li></ul>
 <h4 id="p6-a9" class="scn">Scenario: 冷恢复只使用经守卫允许的历史</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话同时包含通过、净化和拦截的轮次，Redis 热状态缺失</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">新轮次恢复会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">恢复只使用持久化的经守卫放行或净化的提问与最终答复，拦截及来源未确认的原文不得进入上下文；系统提示保持首位，恢复消息写入本轮状态供下轮使用</span></li></ul>
-<h4 id="p6-a10" class="scn">Scenario: 热状态轮次不额外查库</h4>
+<h4 id="p6-a10" class="scn">Scenario: 混合轮后可以接续已经展示的汇总</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">主会话已有热状态，混合分支在各自独立状态中执行</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">混合轮最终答复完成输出审核并成功落库</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主会话状态在当前租约保护下追加审核通过的用户提问和实际展示的答复；下一轮无论在哪个实例执行都可以读取它们</span></li></ul>
+<h4 id="p6-a11" class="scn">Scenario: 热状态轮次不额外查库</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话 Redis AgentState 存在且上下文非空</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">该会话发起新一轮提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不触发 MySQL 历史轮次查询，直接使用 Redis 中的会话状态</span></li></ul>
-<h3 id="p6-a11" class="req">Requirement: 会话状态空闲过期</h3>
+<h3 id="p6-a12" class="req">Requirement: 会话状态空闲过期</h3>
 <p>系统 SHALL 对长期无活动的 Redis 会话 AgentState 设置应用级空闲 TTL，超期清理热状态；清理 MUST 由多实例中选出的单一执行者完成，MUST NOT 删除仍在租约持有期内的活跃会话；MySQL 历史轮次 MUST NOT 因热状态过期而丢失。</p>
-<h4 id="p6-a12" class="scn">Scenario: 空闲会话热状态过期</h4>
+<h4 id="p6-a13" class="scn">Scenario: 空闲会话热状态过期</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话 AgentState 超过配置的空闲时长未被读写，且无会话租约持有</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">TTL 清理任务扫描到该会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅删除 Redis 热状态及其配套索引键，MySQL turn 历史完整保留</span></li></ul>
-<h4 id="p6-a13" class="scn">Scenario: 多实例单执行者清理</h4>
+<h4 id="p6-a14" class="scn">Scenario: 多实例单执行者清理</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">2 个实例同时运行会话状态清理任务</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">到达清理周期</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅取得分布式锁的实例执行扫描删除，另一实例让行，不产生重复清理</span></li></ul>
-<h4 id="p6-a14" class="scn">Scenario: 活跃会话不被误删</h4>
+<h4 id="p6-a15" class="scn">Scenario: 活跃会话不被误删</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话正处于租约持有期（轮次执行中）</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">清理任务扫描到该会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">跳过该会话，不删除其 AgentState</span></li></ul>
-<h3 id="p6-a15" class="req">Requirement: 长期记忆召回与写入</h3>
+<h3 id="p6-a16" class="req">Requirement: 长期记忆召回与写入</h3>
 <p>系统 SHALL 按 <code>tenant_id + userId</code> 召回有效长期记忆并注入上下文；写入 MUST 只沉淀稳定偏好/事实，排除一次性业务数据、订单号、单笔金额与 PII。</p>
-<h4 id="p6-a16" class="scn">Scenario: 跨会话召回</h4>
+<h4 id="p6-a17" class="scn">Scenario: 跨会话召回</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户在先前会话中形成的稳定偏好已入库</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户开启新会话提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">注入内容包含该偏好，且注入位置在用户输入标签之外</span></li></ul>
-<h4 id="p6-a17" class="scn">Scenario: 敏感信息不入库</h4>
+<h4 id="p6-a18" class="scn">Scenario: 敏感信息不入库</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">会话内容包含手机号与订单号</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">会话关闭触发记忆蒸馏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">生成的长期记忆条目不含这些一次性数据与 PII</span></li></ul>
-<h3 id="p6-a18" class="req">Requirement: 会话摘要异步蒸馏</h3>
+<h3 id="p6-a19" class="req">Requirement: 会话摘要异步蒸馏</h3>
 <p>系统 SHALL 在会话关闭后异步生成会话摘要并幂等落库；同一会话重复触发 MUST 不产生重复摘要。</p>
-<h4 id="p6-a19" class="scn">Scenario: 关闭会话生成摘要</h4>
+<h4 id="p6-a20" class="scn">Scenario: 关闭会话生成摘要</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">一个含多轮对话的会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">会话关闭</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">异步生成结构化摘要并落库，可按会话唯一键查询</span></li></ul>
-<h4 id="p6-a20" class="scn">Scenario: 重复关闭幂等</h4>
+<h4 id="p6-a21" class="scn">Scenario: 重复关闭幂等</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">该会话摘要已存在</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">再次触发关闭或蒸馏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不产生第二条摘要记录，也不重复调用摘要模型</span></li></ul>
-<h3 id="p6-a21" class="req">Requirement: 长期记忆合规删除</h3>
+<h3 id="p6-a22" class="req">Requirement: 长期记忆合规删除</h3>
 <p>系统 SHALL 提供当前用户长期记忆的单条删除与全量清空能力；身份 MUST 只从 <code>TenantContext</code> 取，请求参数不得携带 tenant/user。删除 MUST 以 MySQL 事实源置 <code>DELETED</code> 软删状态为权威动作、随后删 ES 派生文档、并写 append-only 审计（who/when/which/scope，不存记忆正文）。对已删除内容 MUST 以 <code>tenant+user+内容哈希</code> tombstone 阻止后续写入路径（含 M3 蒸馏）原样复活；补偿任务 MUST NOT 把已删除条目重新 upsert 回 ES；召回注入 MUST NOT 命中已删除条目。</p>
-<h4 id="p6-a22" class="scn">Scenario: 单条删除后不可见且不可召回</h4>
+<h4 id="p6-a23" class="scn">Scenario: 单条删除后不可见且不可召回</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某条长期记忆存在且此前可被召回</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">当前用户删除该条</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">该行 status 置 DELETED、列表不再返回该条、后续 kNN 召回不再命中它，且写入一条 scope=SINGLE 的审计记录</span></li></ul>
-<h4 id="p6-a23" class="scn">Scenario: 全清只清记忆条目不碰会话摘要</h4>
+<h4 id="p6-a24" class="scn">Scenario: 全清只清记忆条目不碰会话摘要</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">当前用户有多条长期记忆与多份 session_summary 摘要</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户执行全量清空</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">全部长期记忆置 DELETED 且 ES 文档被删、写入一条 scope=ALL 的审计记录，session_summary 摘要保持不变</span></li></ul>
-<h4 id="p6-a24" class="scn">Scenario: 已删除内容不被蒸馏复活</h4>
+<h4 id="p6-a25" class="scn">Scenario: 已删除内容不被蒸馏复活</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户曾删除内容为「我偏好藏青色」的记忆，tombstone 已记录其内容哈希</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">后续会话蒸馏或模型再次调用 memory_save 写入内容完全相同的记忆</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">写入被 tombstone 拦截并返回拒写结果，MySQL 不新增 ACTIVE 行，ES 不出现该文档</span></li></ul>
-<h4 id="p6-a25" class="scn">Scenario: 跨租户删除被拒</h4>
+<h4 id="p6-a26" class="scn">Scenario: 跨租户删除被拒</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某条记忆属于租户 A 的用户</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">租户 B 的用户按 id 请求删除该条</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">返回 404（不泄漏资源存在性），不修改任何数据，不产生审计记录</span></li></ul>
-<h4 id="p6-a26" class="scn">Scenario: 删除后补偿不再回写 ES</h4>
+<h4 id="p6-a27" class="scn">Scenario: 删除后补偿不再回写 ES</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">一条记忆已置 DELETED，但其 embedding_status 仍为 PENDING</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">向量化补偿任务扫描到该行</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">补偿扫描 SQL 过滤掉 DELETED 行，不会把它重新 upsert 回 ES</span></li></ul>
-<h3 id="p6-a27" class="req">Requirement: 跨会话会话摘要注入</h3>
+<h3 id="p6-a28" class="req">Requirement: 跨会话会话摘要注入</h3>
 <p>系统 SHALL 在新会话首轮把当前用户最近若干份已完成蒸馏的 <code>session_summary</code> 摘要拼接注入模型上下文，作为跨会话连续性的增强；只取摘要文本、MUST NOT 注入 <code>memories</code> 明细（避免与 M2 条目召回双份）。注入 MUST 复用 synthetic USER 消息且位于 <code>&lt;user_input&gt;</code> 标签之外；MUST 用 Redis 去重键保证每会话仅注入一次；DB/JSON 失败 MUST 降级为本轮不注入、对话照常，不得把摘要子系统故障传染给主链路。</p>
-<h4 id="p6-a28" class="scn">Scenario: 新会话开场注入最近摘要</h4>
+<h4 id="p6-a29" class="scn">Scenario: 新会话开场注入最近摘要</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">当前用户已有 3 份 status=DISTILL_DONE 的历史会话摘要</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户开启新会话并在首轮提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">注入段包含这 3 份摘要文本，位于 <code>&lt;user_input&gt;</code> 标签之外，且不含 memories 明细</span></li></ul>
-<h4 id="p6-a29" class="scn">Scenario: 同一会话只注入一次</h4>
+<h4 id="p6-a30" class="scn">Scenario: 同一会话只注入一次</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某会话首轮已注入过历史摘要</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一会话后续轮次继续提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不再重复注入摘要段（Redis 去重键命中即跳过），但 M2 每轮条目召回不受影响</span></li></ul>
-<h4 id="p6-a30" class="scn">Scenario: 摘要查询或解析失败降级</h4>
+<h4 id="p6-a31" class="scn">Scenario: 摘要查询或解析失败降级</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">查询 session_summary 的 DB 不可用，或 summary_json 解析失败</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户在新会话首轮提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">本轮不注入摘要、对话照常完成，记录 WARN 与可观测计数，不抛异常打断主链</span></li></ul>
-<h4 id="p6-a31" class="scn">Scenario: 主 Agent 与领域 Agent 行为一致</h4>
+<h4 id="p6-a32" class="scn">Scenario: 主 Agent 与领域 Agent 行为一致</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">首轮被路由到领域 Agent</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">该轮执行摘要注入</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">与主 Agent 使用同一中间件与同一去重键语义，注入行为一致</span></li></ul>
-<h4 id="p6-a32" class="scn">Scenario: 摘要注入不越权</h4>
+<h4 id="p6-a33" class="scn">Scenario: 摘要注入不越权</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">当前用户 A 与另一用户 B 各有历史摘要</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户 A 开启新会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">注入段只含用户 A 的摘要，不含用户 B 的任何摘要内容</span></li></ul>
 </section>
 <section class="part" id="part7">
@@ -851,7 +854,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-12 15:37:39 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-12 15:56:44 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

@@ -32,6 +32,8 @@ import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.model.ChatUsage;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
@@ -149,6 +151,9 @@ public class HarnessAgentRuntime {
     /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
     private HarnessAgent agent;
 
+    /** 与领域 Agent 共享 Redis 键空间的主会话状态存储。 */
+    private AgentStateStore sessionStateStore;
+
     /** Redis 分布式存储：多个 Pod 共享会话状态。 */
     private redis.clients.jedis.JedisPooled jedis;
 
@@ -196,6 +201,7 @@ public class HarnessAgentRuntime {
                 .jedisClient(jedis)
                 .keyPrefix("aics:agent:session:")
                 .build();
+        sessionStateStore = leaseFencedStateStore.protect(stateStore);
 
         // 远程文件系统（多实例红线）：内置记忆工具 memory_save/memory_search 写的 MEMORY.md、
         // 每日台账 memory/YYYY-MM-DD.md、会话 transcript 等 workspace 文件全部落 Redis 共享存储，
@@ -301,7 +307,7 @@ public class HarnessAgentRuntime {
                 // 底座门面
                 .distributedStore(store)
                 // 短期记忆
-                .stateStore(leaseFencedStateStore.protect(stateStore))
+                .stateStore(sessionStateStore)
                 .middleware(leaseFencedStateStore)
                 // workspace 通道：AGENTS.md / skills / 压缩归档（非长期记忆）
                 .filesystem(filesystem)
@@ -701,6 +707,21 @@ public class HarnessAgentRuntime {
     /** 租约失权时中断本实例正在执行的所有分支；Redis 保存仍需独立校验租约。 */
     public void interruptTurn(long turnId) {
         runningTurnRegistry.interrupt(turnId);
+    }
+
+    /** 混合轮分支各有快照，汇总落库后把用户最终看到的问答追加到已有的主会话。 */
+    public void rememberMixedAnswer(long tenantId, String userId, long sessionId, String leaseToken,
+                                    String approvedInput, String finalAnswer) {
+        try {
+            leaseFencedStateStore.appendToHotSession(sessionStateStore, tenantId + ":" + userId,
+                    Long.toString(sessionId), leaseToken, List.of(
+                            new UserMessage(UserInputTag.wrap(approvedInput)),
+                            Msg.builder().role(MsgRole.ASSISTANT).textContent(finalAnswer).build()));
+        } catch (RuntimeException e) {
+            // MySQL 已提交，缓存失败不能改写业务终态。旧执行失权时写回会被 Redis 原子拒绝。
+            log.warn("混合轮已落库，主会话状态追加失败：sessionId={} error={}",
+                    sessionId, e.getClass().getSimpleName());
+        }
     }
 
     /**

@@ -6,6 +6,7 @@ import com.ai.common.RedisKeys;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.message.Msg;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.middleware.ReasoningInput;
 import io.agentscope.core.state.AgentState;
@@ -58,6 +59,20 @@ public class LeaseFencedStateStore implements MiddlewareBase {
     /** 在既有 SDK 状态存储外包裹业务写入约束，同时保留 SDK 的读、索引及历史键兼容能力。 */
     public AgentStateStore protect(AgentStateStore delegate) {
         return new ProtectedStore(delegate);
+    }
+
+    /** 主会话有热快照时追加已完成轮次；没有快照时由下轮从 MySQL 恢复完整窗口。 */
+    public void appendToHotSession(AgentStateStore store, String userId, String sessionId,
+                                   String leaseToken, List<Msg> messages) {
+        VersionedState<AgentState> current = store.getVersioned(userId, sessionId, AGENT_STATE, AgentState.class);
+        if (!current.isPresent()) {
+            return;
+        }
+        try (Permit permit = new Permit(leaseToken)) {
+            permit.bind(current.value());
+            current.value().contextMutable().addAll(messages);
+            store.saveIfVersion(userId, sessionId, AGENT_STATE, current.value(), current.version());
+        }
     }
 
     /** 先于恢复绑定当前 SDK 正在操作的状态对象，避免恢复或压缩更改消息列表影响持有者识别。 */

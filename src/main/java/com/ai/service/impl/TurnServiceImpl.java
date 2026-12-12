@@ -608,6 +608,7 @@ public class TurnServiceImpl implements TurnService {
             return;
         }
 
+        agentRuntime.rememberMixedAnswer(tenantId, identity.getUserId(), sessionId, leaseToken, modelInput, finalAnswer);
         // 子任务期间无 delta，汇总完成统一推 final（spec「流式语义」）
         eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_FINAL, finalAnswer);
         eventPublisher.publish(turnId, tenantId, TurnEvent.TYPE_TERMINAL,
