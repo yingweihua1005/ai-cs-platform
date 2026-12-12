@@ -38,6 +38,19 @@ public class SessionLease {
             Long.class);
 
     /**
+     * 续期脚本（2026-12-12 修复 3）：仅当 value 仍等于本实例 token 时才刷新 TTL。
+     *
+     * <p>返回 1=续期成功仍持锁；0=租约已过期被他人持有或已删除（本实例已失权）。
+     * 用 Lua 保证「校验 + 续期」原子，避免「校验通过后、续期前」被他人抢走的竞态。
+     * 与 {@code ChannelConnectionLease.RENEW_SCRIPT} 同款——这是工程已验证的成熟范式，不自造。
+     */
+    private static final DefaultRedisScript<Long> RENEW_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then "
+                    + "return redis.call('pexpire', KEYS[1], ARGV[2]) "
+                    + "else return 0 end",
+            Long.class);
+
+    /**
      * 尝试获取会话租约。
      *
      * @param sessionId 会话 ID
@@ -64,6 +77,93 @@ public class SessionLease {
                 List.of(RedisKeys.sessionLease(sessionId)), token);
         if (result == null || result == 0L) {
             log.warn("会话租约释放未命中（可能已过期或被他人持有）：sessionId={}", sessionId);
+        }
+    }
+
+    /**
+     * 看门狗续期（2026-12-12 修复 3）：Lua 校验 token 一致才刷新 TTL。
+     *
+     * <p>解决原缺陷：租约固定 60s，超过 60s 的生成若尚未结束，另一实例可重新取锁 →
+     * 旧轮仍提交旧状态。看门狗在轮次执行期间持续续期，只要本轮还在跑就不会过期。
+     *
+     * @param sessionId 会话 ID
+     * @param token     获取租约时返回的持有 token
+     * @param ttl       续期后的 TTL（与获取时一致）
+     * @return true=续期成功仍持锁；false=已失权（过期被抢），上层必须收口本轮
+     */
+    public boolean renew(long sessionId, String token, Duration ttl) {
+        if (token == null) {
+            return false; // 防御：从未获取成功，看门狗不会启动
+        }
+        Long result = redisTemplate.execute(RENEW_SCRIPT,
+                List.of(RedisKeys.sessionLease(sessionId)), token, String.valueOf(ttl.toMillis()));
+        boolean renewed = result != null && result == 1L;
+        if (!renewed) {
+            log.warn("会话租约续期失败（已失权）：sessionId={} token={}", sessionId, token);
+        }
+        return renewed;
+    }
+
+    /**
+     * 启动看门狗：daemon 线程按周期续期，续期失败触发 onLeaseLost 回调收口本轮。
+     *
+     * <p>周期建议 TTL/3（intervalMs 由调用方按配置的 renewRatio 算出）：一次失败后仍有约
+     * 2/3 TTL 余量，不会因单次 Redis 抖动立即丢锁。首次续期延迟一个周期（获取时 TTL 充足）。
+     * 续期异常（Redis 抖动）本轮跳过、下轮重试；只有 renew 明确返回 false（token 失配=被抢）
+     * 才判定失权并回调——与 ChannelConnectionLease 完全一致的语义。
+     *
+     * <p><b>不持锁 sleep</b>：sleep 发生在看门狗自己的线程，不持有任何业务锁，符合工程铁律。
+     *
+     * @param sessionId   会话 ID
+     * @param token       持有 token
+     * @param ttl         每次续期的 TTL
+     * @param intervalMs  续期周期（毫秒）
+     * @param onLeaseLost 失权回调（上层在此把本轮收口为 INTERRUPTED，阻止旧状态提交）
+     * @return 看门狗句柄，finally 中 stop() 停止
+     */
+    @SuppressWarnings("PMD.AvoidManuallyCreateThreadRule")
+    public Watchdog startWatchdog(long sessionId, String token, Duration ttl,
+                                  long intervalMs, Runnable onLeaseLost) {
+        Thread thread = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    Thread.sleep(intervalMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt(); // 正常退出：finally 主动 stop
+                    return;
+                }
+                boolean stillHeld;
+                try {
+                    stillHeld = renew(sessionId, token, ttl);
+                } catch (RuntimeException e) {
+                    // Redis 抖动：本轮跳过，TTL 尚有约 2/3 余量可供下轮重试；
+                    // 若真被抢走，下轮 renew 会因 token 失配返回 false 走失权路径。
+                    log.warn("会话租约看门狗续期异常（下周期重试）：sessionId={}", sessionId, e);
+                    continue;
+                }
+                if (!stillHeld) {
+                    onLeaseLost.run(); // 失权：回调收口本轮，看门狗使命完成退出
+                    return;
+                }
+            }
+        }, "session-lease-watchdog-" + sessionId);
+        thread.setDaemon(true); // daemon 不阻止 JVM 退出；优雅停机靠 release，崩溃靠 TTL 自愈
+        thread.start();
+        return new Watchdog(thread);
+    }
+
+    /** 看门狗句柄：持有线程引用，供轮次 finally 中停止续期线程。 */
+    public static final class Watchdog {
+
+        private final Thread thread;
+
+        private Watchdog(Thread thread) {
+            this.thread = thread;
+        }
+
+        /** 停止看门狗：中断续期线程（线程内以 InterruptedException 作正常退出路径）。 */
+        public void stop() {
+            thread.interrupt();
         }
     }
 }

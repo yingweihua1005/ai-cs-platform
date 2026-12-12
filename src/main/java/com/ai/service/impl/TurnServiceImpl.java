@@ -198,6 +198,8 @@ public class TurnServiceImpl implements TurnService {
                              String traceId, Long tenantId) {
         String leaseToken = null;
         boolean slotHeld = true;
+        // 2026-12-12 修复 3：看门狗在轮次执行期持续续租，防止超过租约 TTL 后被另一实例接管
+        SessionLease.Watchdog leaseWatchdog = null;
         try {
             // 恢复 traceId 到执行线程 MDC，保证异步日志能串起同一条链路
             TraceContext.setTraceId(traceId);
@@ -216,6 +218,24 @@ public class TurnServiceImpl implements TurnService {
                 failTurn(turnId, tenantId, ErrorCode.SESSION_BUSY.getCode());
                 return;
             }
+            // 2026-12-12 修复 3：启动看门狗续租。失权（租约被另一实例接管）时在看门狗线程
+            // 恢复身份后调 failTurn 收口本轮——failTurn 的 CAS 幂等，不会覆盖已落的终态，
+            // 从而阻止旧轮在会话被接管后继续提交旧状态（报告指出的核心风险）。
+            long watchdogIntervalMs = Math.max(1L,
+                    (long) (ttl.toMillis() * properties.getContext().getLeaseRenewRatio()));
+            final long lostTurnId = turnId;
+            final Long lostTenantId = tenantId;
+            leaseWatchdog = sessionLease.startWatchdog(sessionId, leaseToken, ttl, watchdogIntervalMs, () -> {
+                // 看门狗线程无请求上下文：显式恢复身份供 MyBatis 租户拦截器与日志使用，finally 清理防串号
+                TenantContext.set(lostTenantId, identity.getUserId());
+                try {
+                    log.warn("会话租约失权，收口本轮防止旧状态提交：turnId={} sessionId={}",
+                            lostTurnId, sessionId);
+                    failTurn(lostTurnId, lostTenantId, ErrorCode.SESSION_BUSY.getCode());
+                } finally {
+                    TenantContext.clear();
+                }
+            });
 
             // 2) 标记 RUNNING 并推状态事件。
             //    CAS 式迁移：WHERE status='PENDING' 原子保证——租约失败路径刚把它标 FAILED 的
@@ -395,7 +415,10 @@ public class TurnServiceImpl implements TurnService {
             log.error("轮次执行异常：turnId={} err={}", turnId, e.getClass().getSimpleName(), e);
             failTurn(turnId, tenantId, ErrorCode.INTERNAL_ERROR.getCode());
         } finally {
-            // 5) 无论如何释放租约与配额（TTL 是二次兜底）
+            // 5) 先停看门狗（避免 release 后看门狗再续一个已释放的租约），再释放租约与配额
+            if (leaseWatchdog != null) {
+                leaseWatchdog.stop();
+            }
             if (leaseToken != null) {
                 sessionLease.release(turnRepository.getById(turnId).getSessionId(), leaseToken);
             }

@@ -1,6 +1,7 @@
 package com.ai.agent;
 
-import com.ai.agent.memory.CompactionFailureCounter;
+import com.ai.agent.memory.ContextRecoveryMiddleware;
+import com.ai.agent.memory.GuardedCompactionFactory;
 import com.ai.agent.memory.GuardedCompactionMiddleware;
 import com.ai.common.RedisKeys;
 import com.ai.common.UserInputTag;
@@ -91,8 +92,14 @@ public class HarnessAgentRuntime {
     /** Spring Boot 的 Redis 连接属性（spring.data.redis），避免重复造配置。 */
     private final RedisProperties redisProperties;
 
-    /** 压缩失败计数/熔断（Redis 共享，多实例一致）。 */
-    private final CompactionFailureCounter compactionFailureCounter;
+    /** 收益守卫工厂（2026-12-12：主 Agent 与领域 Agent 共用，保证守卫语义一致）。 */
+    private final GuardedCompactionFactory guardedCompactionFactory;
+
+    /** turn 数据访问（2026-12-12 修复 2：会话状态冷启动恢复从 MySQL 重建上下文）。 */
+    private final com.ai.repository.TurnRepository turnRepository;
+
+    /** Micrometer 指标（2026-12-12：恢复次数计数）。 */
+    private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
 
     /** 长期记忆服务（M2）。 */
     private final LongTermMemoryService longTermMemoryService;
@@ -198,26 +205,15 @@ public class HarnessAgentRuntime {
         // 传给 SDK 的 config 用「常规永不触发」阈值，只为保留 compactionHook 供应急兜底
         // （forceCompactAndRetry 用其硬编码 triggerMessages=1，不受此 config 影响）。
         AiCsProperties.Compaction cc = properties.getCompaction();
-        CompactionConfig neverTrigger = CompactionConfig.builder()
-                .triggerTokens(Integer.MAX_VALUE)
-                .triggerMessages(Integer.MAX_VALUE)
-                .keepTokens(cc.getKeepTokens())
-                .build();
-        CompactionConfig.Builder guardCcb = CompactionConfig.builder()
-                .triggerTokens(cc.getTriggerTokens())
-                .keepTokens(cc.getKeepTokens());
-        if (cc.getTriggerMessages() != null) {
-            guardCcb.triggerMessages(cc.getTriggerMessages());
-        }
-        CompactionConfig realCompaction = guardCcb.build();
+        // 2026-12-12 修复 1：SDK 侧永不触发配置 + 守卫中间件统一走工厂，
+        // 与领域 Agent 共用同一套构造逻辑（此前只有主 Agent 手工 new，领域 Agent 漏挂）。
+        CompactionConfig neverTrigger = guardedCompactionFactory.sdkNeverTrigger();
 
         // 守卫中间件需要 WorkspaceManager 做 memory flush，但它在 build() 之后才能从 agent 取到；
         // 用 Supplier 延迟解析（中间件在推理期才真正调用，那时 agent 已装配完成）。
         Supplier<WorkspaceManager> wsManagerRef = () -> agent.getWorkspaceManager();
-        GuardedCompactionMiddleware guardedCompaction = new GuardedCompactionMiddleware(
-                wsManagerRef, primary, realCompaction, compactionFailureCounter, jedis,
-                cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(),
-                Duration.ofHours(cc.getFailureTtlHours()));
+        GuardedCompactionMiddleware guardedCompaction = guardedCompactionFactory.create(
+                wsManagerRef, primary, jedis);
 
         // M2 长期记忆：平台自研工具注册进 Toolkit；禁 SDK 文件式记忆（D2 方案 C 替换）。
         // filesystem 仍保留：它承载 AGENTS.md / skills / 压缩归档，与长期记忆是两条通道。
@@ -272,6 +268,9 @@ public class HarnessAgentRuntime {
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
                 embeddingClient, esLtmStore, longTermMemoryService, properties,
                 redisTemplate, recalledIdsCodec);
+        // 2026-12-12 修复 2：会话状态冷启动恢复（order=1，先于守卫）。
+        ContextRecoveryMiddleware contextRecovery = new ContextRecoveryMiddleware(
+                turnRepository, properties, meterRegistry);
 
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         // disableSubagents（R3 spec「模型无派活权」）：多智能体总开关开启时，主 Agent 也不得
@@ -297,6 +296,8 @@ public class HarnessAgentRuntime {
                 .disableMemoryHooks()
                 // 仅保留 SDK 应急兜底 hook，常规压缩不触发
                 .compaction(neverTrigger)
+                // 会话状态冷启动恢复（order=1）：Redis 热状态缺失时从 MySQL 最近成功轮次重建上下文
+                .middleware(contextRecovery)
                 // 收益守卫（order=2）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
                 .middleware(guardedCompaction)
                 // 长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息

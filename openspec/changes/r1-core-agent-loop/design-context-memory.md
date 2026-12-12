@@ -157,3 +157,65 @@ SDK 现状（源码核验，agentscope-harness 2.0.4）：
 2. ~~SDK 同名工具替换可行性~~（D2 选 C 后不再依赖此验证；工具注册机制在 M2 实现时核对）；
 3. 探索期遗留数据：会话 18/20 的 agent_state 与 Redis workspace 试验数据，M1 开工前清理；
 4. 压缩摘要质量（真实压缩后指代接续）在 M1 E2E 中验证。
+
+## 7. 短期记忆正确性修复（2026-12-12，分支 fix/short-term-memory-correctness）
+
+**背景**：中立评审（agent-learning/short-term-memory-comparison.md）指出 6 条短期记忆问题，逐条回源码核实后：
+1/3/5 属 correctness/可观测性必修；2/4 属能力缺失（先补 spec 再实现）；6（摘要语义丢型号/价格）是 SDK
+`ConversationCompactor` 行为、仅人为压阈值到 600/150 触发、生产 32k/8k 不触发，**本轮不改**（列为独立专项）。
+
+### 7.1 领域 Agent 挂载收益守卫（correctness）
+
+- **事实**：主 Agent 在 `HarnessAgentRuntime:217/301` 构造并挂 `GuardedCompactionMiddleware`；领域 Agent
+  `DomainAgentRegistry.buildDomainAgent:168-182` 无 middleware、无 compaction 配置，却共享同一 Redis state
+  键空间（`DomainAgentRegistry:259-263`）→ 领域轮次累积上下文永不压缩。
+- **设计**：抽 `GuardedCompactionFactory`（主/领域共用）收拢 CompactionConfig + 中间件构造，保证守卫语义
+  逐字节一致；`DomainAgentRegistry` 补注入 `CompactionFailureCounter`/`JedisPooled`/`MeterRegistry`；
+  领域 builder 加 `.compaction(neverTrigger).middleware(guard)`。
+- **失败降级**：守卫本身故障一律 `next.apply(input)` 放行（既有语义不变）；熔断器仍按 `(tenant,user,session)`
+  从 Redis 读，领域轮次与主轮次共享同一会话的失败计数。
+- **多实例**：守卫无状态、计数在 Redis，领域 Agent 单例可安全并发。
+
+### 7.2 MySQL 轮次冷启动恢复（能力，spec 已补）
+
+- **事实**：全仓无「turn → AgentState」恢复代码；SDK 2.0.5 `RedisAgentStateStore` 无内置恢复钩子，但有
+  `get/class`、`save`、`AgentState.builder()`、`RuntimeContext.setAgentState()` 可用。
+- **触发**：`ContextRecoveryMiddleware`（order=1，先于守卫 order=2），**仅**当 `state==null || context.isEmpty()`
+  时执行；正常热状态轮次零 DB 查询。
+- **取数**：`TurnRepository.findRecentSucceeded(sessionId, tenantId, userId, limit)`——`status='SUCCEEDED'` +
+  时间倒序取最近 N 条（N 配 `ai.cs.context.recovery-turn-limit`，默认 10，显式排序）；按 created_at **正序**
+  用 `Msg.builderForRole(USER/ASSISTANT)` 重建 userMessage/answer，`AgentState.builder()` 组装后
+  `rc.setAgentState()` 注入。
+- **失败降级**：DB 查询异常 → WARN + 不注入，走正常空上下文（不阻断主链）；恢复只补上下文不改 turn 表。
+- **多实例 / fail-closed**：Redis 整体不可用时会话锁也取不到，维持 fail-closed，不做「无 Redis 也能聊」的假链路。
+- **边界**：恢复不做事后改写、不做摘要、不写长期记忆；恢复条数有上限防注入超限。
+
+### 7.3 会话租约看门狗续租 + 失权检测（correctness）
+
+- **事实**：`SessionLease` 仅 tryAcquire/release，固定 TTL 60s（`application.yml:365`）；超 60s 生成未结束时
+  另一实例可取锁 → 旧轮仍提交旧状态。工程内已有成熟范式 `ChannelConnectionLease`（renew Lua + startWatchdog
+  + onLeaseLost），直接复用不自造。
+- **设计**：`SessionLease` 加 `renew(sessionId,token,ttl)`（Lua `pexpire` 校验 token）+ `startWatchdog(...)`
+  （daemon 线程、周期 = TTL × `renew-interval-ratio`，默认 1/3）+ `Watchdog.stop()`；两个执行体
+  （`TurnServiceImpl.executeTurn:214`、`TurnChatServiceImpl:171` 后的 `executeBound`）在 tryAcquire 成功后
+  start、finally release 前 stop。续期失败回调把本轮收口为 `INTERRUPTED`，阻止旧轮提交旧状态。
+- **失败降级**：续租异常即视为失权（fail-closed），回调收口；不持锁线程 sleep。
+- **多实例**：Lua 校验 token 保证只有持锁者能续；失权后旧轮不再写状态，新轮可安全接管。
+
+### 7.4 会话状态空闲 TTL + 单执行者清理（能力，spec 已补）
+
+- **事实**：24h 是摘要失败计数 TTL、2h 是取消标志/账本，均非 AgentState TTL；SDK builder 无 TTL 参数。
+- **设计**：`AgentStateTtlJob` 定时扫描 Redis `aics:agent:session:*` 主 key，用 `OBJECT IDLETIME` 判断空闲，
+  超过 `ai.cs.context.agent-state-idle-ttl-hours`（默认 48h）且**无会话租约**时 Lua 校验仍空闲再 DEL
+  （连同 `:ver`/`_keys`）；分布式锁复用 `MemoryCompensationJob` 的 `SET NX PX` + token 释放模式，单执行者扫描。
+- **失败降级**：扫描/删除异常只 WARN，不影响主链；删除只清 Redis 热状态，MySQL turn 事实源不动。
+- **多实例**：分布式选主单执行；Lua 防删活跃会话（租约存在则跳过）。
+- **配合**：与 §7.2 恢复机制配套——热状态过期后下次提问从 MySQL 冷启动重建。
+
+### 7.5 收益守卫指标接 Micrometer（可观测性）
+
+- **事实**：守卫仅 log.warn + Redis 失败计数，无 Micrometer Counter；pom 已有
+  `micrometer-registry-prometheus` + actuator（`/actuator/prometheus`），零新增依赖。
+- **设计**：构造器注入 `MeterRegistry`，加 `aics.compaction.submitted/rejected(cause)/circuit_open/exception`
+  四个 counter，在 onReasoning 各分支 increment；标签只带 bounded 的 cause，不带 turn/session（防高基数）。
+

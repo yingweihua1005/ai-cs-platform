@@ -8,8 +8,12 @@ import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
+import io.agentscope.harness.agent.workspace.WorkspaceManager;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -59,6 +63,19 @@ public class DomainAgentRegistry {
 
     /** Spring Boot Redis 属性（与主 Runtime 同源，避免重复造配置）。 */
     private final org.springframework.boot.autoconfigure.data.redis.RedisProperties springRedisProperties;
+
+    /**
+     * 收益守卫工厂（2026-12-12 修复 1）：领域 Agent 此前无任何压缩守卫，
+     * 却与主 Agent 共享 Redis state 键空间——长会话持续累积上下文永不压缩。
+     * 用同一工厂构造守卫，保证与主 Agent 语义逐字节一致。
+     */
+    private final com.ai.agent.memory.GuardedCompactionFactory guardedCompactionFactory;
+
+    /** turn 数据访问（2026-12-12 修复 2：领域 Agent 共享 state 键空间，同样需要冷启动恢复）。 */
+    private final com.ai.repository.TurnRepository turnRepository;
+
+    /** Micrometer 指标（恢复次数计数）。 */
+    private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
 
     /** 领域 Agent 注册结果：id → agent（构建后只读）。 */
     private final Map<String, HarnessAgent> agents = new LinkedHashMap<>();
@@ -165,11 +182,27 @@ public class DomainAgentRegistry {
 
         // ── 4) HarnessAgent 装配：领域 sysPrompt + 共享状态底座 + disableSubagents ──
         AiCsProperties.Model model = properties.getModel();
+        OpenAIChatModel primary = buildModel(model.getPrimary());
+
+        // 2026-12-12 修复 1：领域 Agent 挂收益守卫（与主 Agent 共用工厂，语义一致）。
+        // wsManagerRef 用 AtomicReference 延迟到 build() 之后——中间件推理期才真正取
+        // WorkspaceManager 做 memory flush，构造期 agent 尚未赋值，直接取会 NPE。
+        AtomicReference<HarnessAgent> agentRef = new AtomicReference<>();
+        Supplier<WorkspaceManager> wsManagerRef = () -> agentRef.get().getWorkspaceManager();
+        com.ai.agent.memory.GuardedCompactionMiddleware guardedCompaction =
+                guardedCompactionFactory.create(wsManagerRef, primary, jedis());
+        // 2026-12-12 修复 2：领域 Agent 同样挂冷启动恢复（order=1），共享 state 键空间下
+        // 领域轮的冷启动也需从 MySQL turn 重建上下文。
+        com.ai.agent.memory.ContextRecoveryMiddleware contextRecovery =
+                new com.ai.agent.memory.ContextRecoveryMiddleware(turnRepository, properties, meterRegistry);
+        // SDK 侧永不触发：常规压缩由 order=2 守卫独占，仅保留应急兜底 hook（与主 Agent 同款）。
+        CompactionConfig neverTrigger = guardedCompactionFactory.sdkNeverTrigger();
+
         HarnessAgent agent = HarnessAgent.builder()
                 .name(domain.getId() + "-agent")
                 .description("领域智能体：" + domain.getId())
                 .sysPrompt(domainPrompt(domain))
-                .model(buildModel(model.getPrimary()))
+                .model(primary)
                 .fallbackModel(buildModel(model.getSmall()))
                 .distributedStore(sharedStore())
                 .stateStore(sharedStateStore())
@@ -178,8 +211,13 @@ public class DomainAgentRegistry {
                 .disableMemoryTools()
                 .disableMemoryHooks()
                 .disableSubagents()
+                .compaction(neverTrigger)
+                .middleware(contextRecovery)
+                .middleware(guardedCompaction)
                 .maxIters(domain.getMaxIters() == null ? 6 : domain.getMaxIters())
                 .build();
+        // build() 完成后回填引用，守卫在后续推理期可安全取到 WorkspaceManager。
+        agentRef.set(agent);
 
         agents.put(domain.getId(), agent);
         for (String tag : domain.getTags()) {

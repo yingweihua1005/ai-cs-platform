@@ -43,6 +43,11 @@ public class AiCsProperties {
     /** 上下文压缩配置（tasks 4.2）：SDK ConversationCompactor 的触发阈值显式化，不硬编码。 */
     private Compaction compaction = new Compaction();
 
+    /**
+     * 会话上下文生命周期配置（2026-12-12 修复 2/4）：热状态冷启动恢复条数与空闲 TTL。
+     */
+    private Context context = new Context();
+
     /** 长期记忆配置（M2）：MySQL 事实源 + ES 向量召回 + embedding。 */
     private Memory memory = new Memory();
 
@@ -335,6 +340,37 @@ public class AiCsProperties {
 
         /** 失败计数 Redis TTL（小时）：兜底自动清零，避免永久熔断。默认 24。 */
         private Integer failureTtlHours = 24;
+    }
+
+    /**
+     * 会话上下文生命周期配置（2026-12-12 修复 2/4）。
+     *
+     * <p>恢复路径：Redis 热状态缺失时从 MySQL 最近 SUCCEEDED 轮次重建上下文；
+     * 空闲 TTL：长期无活动的热状态可被单执行者清理，事实源 MySQL turn 不动。
+     */
+    @Data
+    public static class Context {
+        /**
+         * 冷启动恢复读取的最近 SUCCEEDED 轮次上限（按时间正序重建）。
+         * 有界防止一次注入撑爆模型输入，默认 10。
+         */
+        private Integer recoveryTurnLimit = 10;
+
+        /**
+         * 会话 AgentState 空闲 TTL（小时）：OBJECT IDLETIME 超此值且无租约持有才可被清理，默认 48。
+         */
+        private Integer agentStateIdleTtlHours = 48;
+
+        /**
+         * TTL 清理任务扫描周期（秒）：默认 300（5 分钟）。
+         */
+        private Integer ttlScanIntervalSeconds = 300;
+
+        /**
+         * 租约续租周期系数：interval = leaseTtlMs × 此比例，默认 1/3
+         * （一次失败后仍有约 2/3 TTL 余量，不因单次 Redis 抖动立即丢租约）。
+         */
+        private Double leaseRenewRatio = 1.0 / 3;
     }
 
     /**

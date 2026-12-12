@@ -61,14 +61,14 @@ class ModelExecutionConfigTest {
      * 调 HarnessAgentRuntime 的私有 buildModel 并读回 OpenAIChatModel 的
      * configuredOptions（SDK 在 build() 里 merge 入的最终生效配置）。
      *
-     * <p>HarnessAgentRuntime 是 @RequiredArgsConstructor（15 个 final 字段），
+     * <p>HarnessAgentRuntime 是 @RequiredArgsConstructor（17 个 final 字段），
      * buildModel 只用 properties 一个字段，其余传 null——@PostConstruct 不触发，
-     * 不建 Redis/MCP 连接，测试可独立运行。
+     * 不建 Redis/MCP 连接，测试可独立运行。字段数量随装配需求变化，此处按当前构造器补齐 null。
      */
     private GenerateOptions buildOptions(AiCsProperties props, boolean shortBudget) throws Exception {
         HarnessAgentRuntime runtime = new HarnessAgentRuntime(
                 props, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null, null, null, null);
         java.lang.reflect.Method m = HarnessAgentRuntime.class
                 .getDeclaredMethod("buildModel", AiCsProperties.Endpoint.class, boolean.class);
         m.setAccessible(true);
