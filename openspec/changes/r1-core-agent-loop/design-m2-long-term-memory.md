@@ -60,6 +60,7 @@
 ### M2-a 数据模型与索引 bootstrap
 - **Flyway V2 迁移**：`long_term_memory` 补 `embedding_status VARCHAR(16) DEFAULT 'PENDING'`、
   `embedding_model VARCHAR(64)`、`source_turn_id BIGINT NULL`；加 `idx_embedding_status(embedding_status)` 供补偿扫描走索引。
+  （2026-12-12 追加 Flyway V9：补 `embedding_attempts INT DEFAULT 0`，用于补偿失败计数闭环，见 M2-e。）
 - **ES 索引幂等 bootstrap**（代码侧，非 Flyway）：`aics-ltm-v1`，mapping 含
   `memory_id(keyword) / tenant_id(long) / user_id(keyword) / content(text) / status(keyword) /
   expires_at(date) / embedding_model(keyword) / embedding(dense_vector, dims=1536, index=true, similarity=cosine)`。
@@ -123,6 +124,11 @@
 - 后台补偿：定时扫描 `embedding_status=PENDING/FAILED` 的行 → 重新 embed → ES upsert → 置 DONE。
 - **分布式锁**：Redis `SET NX PX` + 持锁续期（复用工程现有 JedisPooled），多 Pod 只有一个实例执行扫描；
   失败重试 3 次递增间隔，超限保持 FAILED + 告警，等下个窗口重试。
+- **失败计数持久化（2026-12-12 缺陷修复）**：attempt 此前由 Job 固定传 1，
+  `attempt>=maxRetries` 永假，FAILED/告警分支不可达（无限重试且无感知）。
+  V9 迁移加 `long_term_memory.embedding_attempts` 列：失败 +1、成功清零、触顶置 FAILED
+  且仅在 `attempt==maxRetries` 告警一次（避免下个窗口重复刷警）；Job 从实体读累计值 +1 传入。
+  计数落 MySQL 事实源，多实例共享；「递增间隔」由 30s 调度窗口天然满足，不在持锁线程内 sleep。
 - **ES 挂时**：MySQL 已存（事实源不丢），行留 PENDING，ES 恢复后补偿补齐——记忆不丢，召回延迟生效。
 - **换模型**：`embedding_model` 版本不一致的行纳入重建队列，走 alias 切换。
 

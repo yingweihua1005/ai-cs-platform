@@ -299,7 +299,12 @@
       语义跨字面命中("藏青色"↔"什么颜色")、过期/停用不注入(3 条同向量仅 ACTIVE 命中)、
       PENDING 补偿补齐、ES 故障降级对话照常、7070→7071 跨实例召回、命中标记落库与 API。
       未验边界如实标注：PII 拒写仅单测(模型实际会脱敏)、界面未浏览器点击验证、
-      语义排序与换模型 alias 重建未做。）
+      语义排序与换模型 alias 重建未做。
+      （2026-12-12 缺陷修复：补偿 attempt 此前固定传 1，导致 attempt>=maxRetries 永假、
+      FAILED 与告警不可达。V9 迁移加 embedding_attempts 列持久化连续失败数，
+      compensate 失败累加/触顶置 FAILED 且仅首次告警、成功清零；Job 传真实 attempt。
+      M2MemoryUnitTest.compensationAttemptsAccumulateAndReset 覆盖 1→2→3→4 与成功清零，
+      Mockito 状态机验证，非真实 DB/ES E2E。））
 - [x] 4.4 会话关闭异步蒸馏：产出 `session_summary` + 0~3 条长期记忆。
       判据：关闭后异步产出摘要；蒸馏排除订单号/单笔金额/PII；失败有明确告警与重试语义。
       （2026-12-07 M3 完成：显式关闭 API + 空闲超时扫描（D-M3-10 用 turn.created_at）→ 异步
@@ -307,6 +312,10 @@
       PII 双保险 + 产物走 M2 save(source=DISTILL)；失败 retry 1s/5s/15s→DISTILL_FAILED、
       长冷却后可续。E2E 真实证据见 test-report-m3.md：会话 38 产出摘要+2记忆、PII 排除通过、
       session40 活跃不误关、session42 空会话 DONE、失败重试 1→2→3 与恢复续跑均验证。）
+      （2026-12-12 缺陷修复：summary_json 此前序列化原始 parsed，被 PII 过滤拒写的记忆
+      仍残留其中。serializeSummary() 强制用过滤后的 accepted 覆盖原始 memories 再序列化；
+      M3DistillationUnitTest.summaryJsonContainsOnlyAcceptedMemoriesNotPiiRejectedOnes
+      用纯逻辑单测断言被拒内容不进摘要、memories 条数一致。）
 - [x] 4.5 `session_summary` 幂等（`uk(session_id)`）。
       判据：重复关闭同一会话不产生第二条摘要。
       （2026-12-07 M3 完成：uk(session_id) + 占位先行 + 重复扫描跳过；E2E 重复关闭

@@ -5,11 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 import com.ai.config.AiCsProperties;
+import com.ai.entity.LongTermMemory;
+import com.ai.repository.LongTermMemoryRepository;
 import com.ai.service.LongTermMemoryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -54,5 +61,56 @@ class M2MemoryUnitTest {
         assertEquals(List.of(1L, 5L, 9L), codec.decode(json));
         assertTrue(codec.decode(null).isEmpty());
         assertTrue(codec.decode("bad-json").isEmpty());
+    }
+
+    /**
+     * 回归 Bug2：补偿 attempt 此前固定传 1，attempt>=maxRetries 永假，FAILED 与告警失效。
+     * 这里验证带真实 attempt 的状态机：失败累加、触顶置 FAILED、成功后清零重来。
+     */
+    @Test
+    void compensationAttemptsAccumulateAndReset() throws Exception {
+        // 用轻量 mock 构造补偿链路：embed 抛异常模拟失败，repository 用 mock 避免真实 DB
+        EmbeddingClient embedder = mock(EmbeddingClient.class);
+        EsLtmStore es = mock(EsLtmStore.class);
+        LongTermMemoryRepository repo = mock(LongTermMemoryRepository.class);
+        AiCsProperties props = new AiCsProperties();
+        // 只需 embeddingModel 字段，其他走默认；maxRetries 默认已是 3
+        LongTermMemoryService svc = new LongTermMemoryService(
+                repo, embedder, es, props, new SimpleMeterRegistry());
+        svc.init();
+
+        doThrow(new RuntimeException("embed down")).when(embedder).embed(anyString());
+
+        LongTermMemory m = new LongTermMemory();
+        m.setId(1L);
+        m.setTenantId(1L);
+        m.setUserId("u1");
+        m.setContent("用户偏好简洁回答");
+        m.setEmbeddingStatus("PENDING");
+
+        // 第 1、2 次失败：未触顶，状态仍 PENDING，但计数逐次累加并回写
+        assertFalse(svc.compensate(m, 1));
+        assertEquals(1, m.getEmbeddingAttempts());
+        assertEquals("PENDING", m.getEmbeddingStatus());
+        assertFalse(svc.compensate(m, 2));
+        assertEquals(2, m.getEmbeddingAttempts());
+        assertEquals("PENDING", m.getEmbeddingStatus());
+
+        // 第 3 次（= maxRetries）失败：触顶置 FAILED，计数为 3
+        assertFalse(svc.compensate(m, 3));
+        assertEquals(3, m.getEmbeddingAttempts());
+        assertEquals("FAILED", m.getEmbeddingStatus());
+
+        // 第 4 次（> maxRetries）仍失败：保持 FAILED，计数继续累加但不重复告警（告警分支只在 ==max）
+        assertFalse(svc.compensate(m, 4));
+        assertEquals(4, m.getEmbeddingAttempts());
+        assertEquals("FAILED", m.getEmbeddingStatus());
+
+        // 转为成功：embed/upsert 正常，置 DONE 且计数清零，下次再失败从 1 重新累计
+        // 用 doReturn 覆盖前面的 doThrow（when(...) 会触发真实调用，这里必须是 doReturn 形式）
+        doReturn(new float[]{0.1f, 0.2f}).when(embedder).embed(anyString());
+        assertTrue(svc.compensate(m, 1));
+        assertEquals("DONE", m.getEmbeddingStatus());
+        assertEquals(0, m.getEmbeddingAttempts());
     }
 }

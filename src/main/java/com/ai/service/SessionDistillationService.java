@@ -12,6 +12,7 @@ import com.ai.repository.SessionRepository;
 import com.ai.repository.SessionSummaryRepository;
 import com.ai.repository.TurnRepository;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -78,6 +79,24 @@ public class SessionDistillationService {
     }
 
     /** 蒸馏产出摘要，供上层决定写入的 summaryJson（避免重复 JSON 序列化）。 */
+    /**
+     * 把「过滤后的记忆」写回蒸馏产出并序列化为 summary_json（纯逻辑，供单测直接验证）。
+     *
+     * <p>这是「被拒内容不得落库」的最后一道闸：入参 {@code accepted} 已经过 PII 过滤，
+     * 本方法强制用它覆盖 parsed 的原始 memories 再序列化，保证落库的 JSON 与真正写库的记忆
+     * 完全一致。不覆盖会把命中 PII、未写库的条目原样带进摘要（本次修复的缺陷）。
+     *
+     * @param parsed   小模型原始结构化产出（其 memories 可能含被拒条目）
+     * @param accepted 经 PII 过滤后被写库的记忆列表（可为空）
+     * @param mapper   JSON 序列化器
+     * @return 只含 accepted 的 summary_json
+     */
+    String serializeSummary(DistillationResult parsed, List<DistillationResult.Memory> accepted,
+                            ObjectMapper mapper) throws JsonProcessingException {
+        parsed.setMemories(accepted);
+        return mapper.writeValueAsString(parsed);
+    }
+
     public record Outcome(String summaryJson, int memoriesWritten) {
     }
 
@@ -230,7 +249,9 @@ public class SessionDistillationService {
             memoriesWrittenCounter.increment(written);
 
             // 5. 置摘要 DONE（写 summary_json）。上下文已在步骤 4 每条后重建。
-            String summaryJson = objectMapper.writeValueAsString(parsed);
+            // 用 serializeSummary 强制把 PII 过滤后的 accepted 覆盖原始 memories——
+            // 否则模型产出里命中 PII、未写库的条目会原样落进 summary_json（本次修复的缺陷）。
+            String summaryJson = serializeSummary(parsed, accepted, objectMapper);
             if (summary != null) {
                 summary.setStatus("DISTILL_DONE");
                 summary.setSummaryJson(summaryJson);

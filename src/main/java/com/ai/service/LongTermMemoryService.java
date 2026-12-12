@@ -48,12 +48,14 @@ public class LongTermMemoryService {
      */
     private Counter rejectedCounter;
     private Counter writtenCounter;
+    private Counter compensationFailedCounter;
 
-    /** 注册写路径可观测计数器（PII 拒写 / 写入成功），用于拦截量与写入量观测。 */
+    /** 注册写路径可观测计数器（PII 拒写 / 写入成功 / 补偿触顶告警），用于拦截量与失败观测。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         this.rejectedCounter = meterRegistry.counter("aics.memory.write.rejected");
         this.writtenCounter = meterRegistry.counter("aics.memory.write.success");
+        this.compensationFailedCounter = meterRegistry.counter("aics.memory.compensation.failed");
     }
 
     /**
@@ -120,7 +122,17 @@ public class LongTermMemoryService {
         }
     }
 
-    /** 补偿单条：重做 embed + ES upsert，成功置 DONE，失败次数超限置 FAILED。 */
+    /**
+     * 补偿单条：重做 embed + ES upsert，成功置 DONE 并清零计数，失败累加计数、超限才置 FAILED。
+     *
+     * <p><b>attempt 语义（缺陷修复的关键）</b>：由调用方从实体持久化的 {@code embedding_attempts}
+     * 计算得到（首次为 1）。计数落在 MySQL 事实源，多实例下任一 Pod 扫描都能读到真实累计值，
+     * 不再固定传 1 导致「FAILED 与告警永不可达」的无限重试。
+     *
+     * @param memory  待补偿条目（其 embeddingAttempts 为上次失败累计值）
+     * @param attempt 本次是第几次尝试（= 已累计失败数 + 1，首次为 1）
+     * @return true 表示补偿成功（已置 DONE），false 表示本次失败
+     */
     public boolean compensate(LongTermMemory memory, int attempt) {
         AiCsProperties.Memory cfg = properties.getMemory();
         // 补偿在调度线程执行（无请求身份）；显式设置身份供租户拦截器使用，finally 清理防泄漏
@@ -132,7 +144,7 @@ public class LongTermMemoryService {
         }
     }
 
-    /** 实际补偿（调用方已设置 TenantContext）。 */
+    /** 实际补偿（调用方已设置 TenantContext）。成功清零计数；失败累加、触顶置 FAILED 并告警一次。 */
     private boolean doCompensate(LongTermMemory memory, int attempt, AiCsProperties.Memory cfg) {
         try {
             float[] vector = embeddingClient.embed(memory.getContent());
@@ -141,15 +153,25 @@ public class LongTermMemoryService {
                     cfg.getEmbeddingModel(), vector);
             memory.setEmbeddingStatus("DONE");
             memory.setEmbeddingModel(cfg.getEmbeddingModel());
+            // 成功即清零连续失败计数，下次再失败从 1 重新累计（避免历史失败污染后续判定）
+            memory.setEmbeddingAttempts(0);
             memoryRepository.updateById(memory);
             return true;
         } catch (Exception e) {
-            log.warn("补偿失败：id={} attempt={} reason={}", memory.getId(), attempt, e.getMessage());
+            // 失败计数必须持久化：否则多实例每轮都从头数，永远触不到上限
+            memory.setEmbeddingAttempts(attempt);
             if (attempt >= cfg.getCompensationMaxRetries()) {
                 memory.setEmbeddingStatus("FAILED");
-                memoryRepository.updateById(memory);
-                log.error("长期记忆补偿超限：id={}，保持 FAILED 待下个窗口重试", memory.getId());
+                // 仅在首次触顶时告警一次；attempt>max 的下个窗口仍会重试，但不重复刷告警
+                if (attempt == cfg.getCompensationMaxRetries()) {
+                    compensationFailedCounter.increment();
+                    log.error("长期记忆补偿连续失败达上限：id={}，attempt={}，置 FAILED 待下个窗口重试",
+                            memory.getId(), attempt);
+                }
             }
+            // 无论是否触顶都要回写计数（触顶额外写 FAILED 状态），保证累计值跨窗口、跨实例有效
+            memoryRepository.updateById(memory);
+            log.warn("补偿失败：id={} attempt={} reason={}", memory.getId(), attempt, e.getMessage());
             return false;
         }
     }
