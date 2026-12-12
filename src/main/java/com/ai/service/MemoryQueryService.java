@@ -45,8 +45,10 @@ public class MemoryQueryService {
             log.warn("记忆查询无身份上下文，返回空列表");
             return List.of();
         }
+        // 合规删除后不展示已删条目（2026-12-12）：DELETED 是软删终态，物理行仅留审计。
         List<LongTermMemory> memories = memoryRepository.list(Wrappers.<LongTermMemory>lambdaQuery()
                 .eq(LongTermMemory::getUserId, identity.getUserId())
+                .ne(LongTermMemory::getStatus, LongTermMemory.STATUS_DELETED)
                 .orderByDesc(LongTermMemory::getCreatedAt));
 
         Set<Long> recalled = sessionId == null ? Set.of() : recalledIdsOfLatestTurn(sessionId, identity);

@@ -233,6 +233,52 @@
 | D-M3-9 | 蒸馏开关 | `ai.cs.distillation.enabled`，默认 true；关闭时任务跳过 | 便于灰度/故障隔离，与 memory.enabled 语义一致 |
 | D-M3-10 | 空闲超时基准（实现期核准修正，用户已确认） | 用**该会话最新 turn 的 `created_at`**（空会话回退 `session.created_at`），**不用 `session.updated_at`** | 原方案误判 `updated_at` 随每轮更新，实测只在建会话时写入；照原假设会把"刚对话过但创建较久"的活跃会话错误蒸馏。改用 turn 时间语义才是"N 分钟无新轮次" |
 
+## 10. 跨会话摘要注入（2026-12-12 新增，D-M3-6 从「后续项」升为本轮实现）
+
+### 10.1 核心概念与归属（先厘清，避免和已有的两个"注入"混淆）
+"跨会话摘要注入"= 新会话首轮把当前用户最近若干份**已完成蒸馏**的 `session_summary` 摘要文本注入模型上下文，
+支撑"隔几天回来接着聊"的连续性体验。归属**长期记忆**消费侧（M3 产出的消费方）。
+
+三个容易混淆的概念对比：
+| 机制 | 读什么 | 跨会话？ | 归属 |
+|---|---|---|---|
+| `ContextRecoveryMiddleware`（4.7 短期，已做） | 同一会话 `turn` 表 user/answer 原文 | 否（同 sessionId） | 短期记忆 |
+| `MemoryRecallMiddleware`（M2，已做） | 长期记忆**条目**向量召回 | 是 | 长期记忆 |
+| **SessionSummaryInjectionMiddleware（本轮）** | `session_summary.summary_json` 的 **summary 字段** | 是（换 sessionId） | 长期记忆消费 |
+
+### 10.2 触发机制与时机
+- **触发方**：系统自动，每轮推理前由中间件判定；**不是**模型主动调用。
+- **时机**：仅新会话**首轮**注入一次。用 Redis 去重键 `aics:memory:summary:injected:{tenant}:{user}:{sessionId}`
+  （SET NX + 短 TTL）保证每会话仅一次；同会话后续轮次命中去重键直接跳过。
+- **同步/异步**：同步于推理前的 `onReasoning`，但只读、无写库副作用。
+- **幂等键**：上述 Redis 去重键；TTL 到期后同会话理论上可再注入一次，可接受（摘要内容稳定，重复注入无副作用）。
+
+### 10.3 注入内容与边界
+- 查 `session_summary`：`tenant_id + user_id` 匹配、`status=DISTILL_DONE`、按 `created_at/id` 倒序取最近 N 份
+  （默认 3，配置 `ai.cs.memory.summary-injection-limit`）。
+- **只取 JSON 里的 `summary` 字段**，绝不取 `memories` 明细——后者已走 M2 向量召回，重复注入会双份且挤占 token。
+- 注入形式复用 `MemoryRecallMiddleware` 的合成 USER 消息（`name="system"`、metadata `METADATA_SYNTHETIC=true`）
+  追加进 messages，位于 `<user_input>` 标签之外，不改写任何原文。
+- **不做什么**：不生成摘要（那是 M3 蒸馏）、不跨会话回放原文（那是 4.7）、不写库、不做向量召回。
+
+### 10.4 装配点（沿用"共用同语义"教训）
+主 Agent `HarnessAgentRuntime` 与领域 Agent `DomainAgentRegistry` **都挂**该中间件（order=4，在
+`MemoryRecallMiddleware`（order=3）之后）——此前领域 Agent 漏挂守卫/恢复已踩过两次坑，本轮一次性对齐。
+去重键只依赖 `(tenant,user,sessionId)`，两种 Agent 天然共享同一去重语义。
+
+### 10.5 失败降级与多实例
+- DB 查询 / JSON 解析失败 → WARN + Micrometer counter（`aics.memory.summary.injection.failed`），本轮不注入、
+  对话照常，绝不把摘要子系统故障传染主链（与 M2 召回降级同款语义）。
+- 中间件无状态、只读共享 MySQL、去重键在 Redis，多 Pod 行为一致；身份从 `RuntimeContext` 复合键解析
+  （同 `ToolIdentity`），查询按 tenant+user 隔离，注入不越权。
+
+### 10.6 改动清单
+- 新增：`SessionSummaryInjectionMiddleware`、`SessionSummaryQueryService`（查最近 N 份 DONE 摘要 + 解析 summary 字段）、
+  `RedisKeys.summaryInjected(...)`；对应单测。
+- 修改：`AiCsProperties.Memory`（+summaryInjectionLimit 等配置）、`application.yml`、
+  `HarnessAgentRuntime` + `DomainAgentRegistry`（挂载中间件 order=4）、本 design / spec / tasks。
+- 不碰：M3 蒸馏写路径、M2 召回链路、ES 索引、8083 知识库服务。
+
 ## 10. 改动清单（批准后才动）
 
 - 新增：`V3__session_distillation.sql`；`SessionDistillationService` / `SessionDistillationJob` /

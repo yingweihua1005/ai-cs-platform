@@ -43,6 +43,9 @@ public final class RedisKeys {
     /** 长期记忆向量化补偿任务的分布式锁（M2）：多 Pod 单执行。 */
     public static final String MEMORY_COMPENSATION_LOCK = PREFIX + "memory:compensation:lock";
 
+    /** 跨会话摘要注入去重键前缀（2026-12-12）：tenant:userId:sessionId，SET NX + 短 TTL，每会话仅注入一次。 */
+    public static final String SUMMARY_INJECTED = PREFIX + "memory:summary:injected:";
+
     /** 敏感词库热更新广播频道（守卫增强 D-GM-5）：词库改动后 PUBLISH，各实例重建本地 AC 自动机。 */
     public static final String GUARD_WORD_REFRESH_CHANNEL = PREFIX + "guard:word:refresh";
 
@@ -77,6 +80,14 @@ public final class RedisKeys {
     /** 企微长连接选主租约键：后接 botId，SET NX PX 获取，看门狗续期，释放/过期自愈。 */
     public static String channelConnLease(String botId) {
         return CHANNEL_CONN_LEASE + botId;
+    }
+
+    /**
+     * 跨会话摘要注入去重键（2026-12-12）：后接 tenantId:userId:sessionId。
+     * 首轮 SET NX 成功即注入一次，后续轮次键存在则跳过；短 TTL 到期自动清理。
+     */
+    public static String summaryInjected(long tenantId, String userId, String sessionId) {
+        return SUMMARY_INJECTED + tenantId + ":" + userId + ":" + sessionId;
     }
 
     /**

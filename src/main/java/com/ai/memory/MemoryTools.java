@@ -66,6 +66,8 @@ public class MemoryTools {
             case REJECTED_PII -> "无法记住该内容：包含订单号/金额/手机号等敏感或临时信息。";
             case REJECTED_EMPTY -> "内容为空，未保存。";
             case REJECTED_DISABLED -> "长期记忆功能当前未启用。";
+            // 用户曾主动删除过该内容（2026-12-12 墓碑）：尊重删除意愿，不提示可重试
+            case REJECTED_DELETED -> "该内容此前已被用户删除，不再保存。";
         };
     }
 

@@ -188,6 +188,73 @@
 | D-M2-5 | 查看界面能力范围 | **只读 + 详情 + 命中标记**；删除/编辑列后续 | 用户提的是"查看"；合规删除需单独设计审计，不夹带进 M2 |
 | D-M2-6 | M2 边界 | 只做写入/召回/补偿/界面；**蒸馏（M3）不在本轮** | M2 阶段记忆靠 memory_save 工具由模型主动写入；自动蒸馏是 M3 |
 
+> **2026-12-12 追加：合规删除落地（D-M2-5 从「后续项」升为本轮实现）。**
+> 用户数据主权（完整删除权）是工业级智能体的必备能力，不是"轻量实现"的代价。本轮在不牺牲
+> 任何既有能力的前提下增量补上，详见 §10。跨会话摘要注入（D-M3-6）同步在 design-m3 §10 落地。
+
+## 10. 合规删除（2026-12-12 新增）
+
+### 10.1 核心概念与归属
+"合规删除"= 用户对自己长期记忆的**完整删除权**：单条删除 + 全量清空，且删除后不得被自动流程复活。
+归属长期记忆子系统，作用于事实源 MySQL `long_term_memory` 与派生索引 ES；**不碰** `session_summary`
+（那是会话存档，不是"用户记忆条目"，全清范围按用户拍板只清记忆条目）。
+
+### 10.2 现状事实（调研核实）
+| 项 | 事实 | 证据 |
+|---|---|---|
+| 删除入口 | `MemoryController` 只有 GET，无任何 DELETE | `MemoryController.java:34` |
+| 状态模型 | `LongTermMemory.status` 只有 ACTIVE/INACTIVE，**无 DELETED** | `LongTermMemory.java:39` |
+| ES 删除能力 | `EsLtmStore.delete(long)` 已实现但**全仓无调用点** | `EsLtmStore.java:158` |
+| 回写漏洞 1 | 补偿扫描 SQL 只按 `embedding_status IN ('PENDING','FAILED')`，**无 status 条件** | `LongTermMemoryMapper.java:32-35` |
+| 回写漏洞 2 | `getByIds` 只按 id+租户查，**不复核 status/过期/user** | `LongTermMemoryService.java:192-203` |
+| 审计表 | 工程现有 audit 表均为敏感词库，与记忆无关 | 全量 grep |
+
+### 10.3 删除链路与幂等
+```
+DELETE /api/memory/{id}             DELETE /api/memory（全清）
+   │ 身份只取 TenantContext.current()（请求参数无 tenant/user）
+   ▼
+MemoryDeleteService
+   ├─ 归属校验：跨租户 id → 404（不泄漏存在性）
+   ├─ ① MySQL 事实源：命中的 ACTIVE/INACTIVE 行置 DELETED + deleted_at（事实源优先）
+   ├─ ② tombstone：每行内容算 SHA-256(tenant+user+content) 落 memory_delete_tombstone
+   ├─ ③ ES 派生索引：逐条 delete(id)；失败记 ERROR + counter，不回滚 MySQL
+   └─ ④ 审计：append-only 写 memory_delete_audit（who/when/scope/count，不含正文）
+```
+- **幂等键**：单条删除以 `(id, status=DELETED)` 判重（重复删返回已删数量 0，不重复审计）；
+  全清以本轮扫描到的非 DELETED 行为准；tombstone 表唯一键 `(tenant_id,user_id,content_hash)` 天然幂等。
+- **删除顺序**：先 MySQL 置 DELETED（事实源权威）→ tombstone → ES → 审计。ES 失败不影响 MySQL
+  权威状态；召回侧 `getByIds` 复核 status 拦截延迟窗口内的 ES 残留文档。
+
+### 10.4 tombstone 防复活（关键）
+`LongTermMemoryService.save()` 在 PII 过滤之后、MySQL 落库之前增加 tombstone 比对：
+算 `SHA-256(tenant+user+content.trim())`，命中 `memory_delete_tombstone` 即返回
+`WriteResult.REJECTED_DELETED`。这样 M2 工具与 M3 蒸馏两条写路径在**同一出口**被统一拦截，
+用户删过的内容不会被下次蒸馏原样写回。
+
+### 10.5 两个回写漏洞同步堵住
+- 补偿扫描 SQL 加 `AND status = 'ACTIVE'`：DELETED 行不再进入补偿，杜绝删了又被 upsert 回 ES。
+- `getByIds` 增加 `eq(status,'ACTIVE')` + `user_id` 复核 + 过期过滤：ES 物理删延迟窗口内也
+  不会把已删/过期/他人条目注入上下文。
+
+### 10.6 多实例与失败语义
+| 状态 | 载体 | 多 Pod 行为 |
+|---|---|---|
+| DELETED 状态 | MySQL | 事实源，删除事务落库后全局可见 |
+| tombstone | MySQL 唯一键 | 并发写入靠唯一键兜底，命中即拒 |
+| 审计 | MySQL append-only | 多个删除并发各写各的记录 |
+| ES 删除失败 | MySQL 权威 + counter | 记 ERROR 不静默；MySQL 已是 DELETED，召回侧复核拦截 |
+- 身份 fail-closed：`TenantContext.current()==null` 时拒绝删除并抛 401，不删任何数据。
+- 全清有界：按用户扫描，条数由该用户实际记忆数决定（无全表扫，租户拦截器 + user 条件走索引）。
+
+### 10.7 改动清单
+- 新增：`V10__memory_compliance.sql`（deleted_at + tombstone 表 + audit 表）、`MemoryDeleteService`、
+  `MemoryDeleteController`（或并入 MemoryController）、tombstone/audit 的实体+repository+mapper；对应单测。
+- 修改：`LongTermMemory`（+deletedAt、+STATUS_DELETED）、`LongTermMemoryService`（save 前置 tombstone 比对、
+  getByIds 复核）、`LongTermMemoryMapper`（补偿 SQL 加 status）、`MemoryQueryService`（列表排除 DELETED）、
+  `ErrorCode`（如需专用码）。
+- 不碰：M2 写/召回/补偿主链、M3 蒸馏、ES 索引 mapping、8083 知识库服务。
+
 ## 9. 改动清单（批准后才动）
 
 - 新增：`V2__memory_embedding.sql`；`EmbeddingClient` / `EsLtmStore` / `MemoryRecallMiddleware` /

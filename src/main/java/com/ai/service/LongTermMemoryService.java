@@ -6,7 +6,9 @@ import com.ai.config.AiCsProperties;
 import com.ai.entity.LongTermMemory;
 import com.ai.memory.EmbeddingClient;
 import com.ai.memory.EsLtmStore;
+import com.ai.memory.MemoryContentHash;
 import com.ai.repository.LongTermMemoryRepository;
+import com.ai.repository.MemoryDeleteTombstoneRepository;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -41,6 +43,8 @@ public class LongTermMemoryService {
     private final EsLtmStore esLtmStore;
     private final AiCsProperties properties;
     private final MeterRegistry meterRegistry;
+    /** 删除墓碑仓库（2026-12-12 合规删除）：写路径前置比对，防已删内容被复活。 */
+    private final MemoryDeleteTombstoneRepository tombstoneRepository;
 
     /**
      * 记忆拒写集已提取到 {@link PiiPatterns}（tasks §5 D-G-5：输出打码集与记忆拒写集分离，
@@ -49,13 +53,16 @@ public class LongTermMemoryService {
     private Counter rejectedCounter;
     private Counter writtenCounter;
     private Counter compensationFailedCounter;
+    /** 墓碑拒写计数（2026-12-12）：已删内容被召回/蒸馏重写时 +1，观测"复活尝试"频率。 */
+    private Counter tombstoneRejectedCounter;
 
-    /** 注册写路径可观测计数器（PII 拒写 / 写入成功 / 补偿触顶告警），用于拦截量与失败观测。 */
+    /** 注册写路径可观测计数器（PII 拒写 / 写入成功 / 补偿触顶告警 / 墓碑拒写），用于拦截量与失败观测。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         this.rejectedCounter = meterRegistry.counter("aics.memory.write.rejected");
         this.writtenCounter = meterRegistry.counter("aics.memory.write.success");
         this.compensationFailedCounter = meterRegistry.counter("aics.memory.compensation.failed");
+        this.tombstoneRejectedCounter = meterRegistry.counter("aics.memory.write.tombstone_rejected");
     }
 
     /**
@@ -79,9 +86,19 @@ public class LongTermMemoryService {
 
         // 身份快照：本方法可能在 AgentScope 的 boundedElastic 线程或补偿线程执行，
         // ThreadLocal 的 TenantContext 不会自动传播；必须显式设置，否则 MyBatis-Plus
-        // 租户拦截器拿不到 tenantId，UPDATE 会被加 NULL 条件而静默失败（fail-closed 陷阱）。
+        // 租户拦截器拿不到 tenantId，UPDATE 与墓碑查询会被加 NULL 条件而静默失效（fail-closed 陷阱）。
         TenantContext.set(tenantId, userId);
         try {
+            // 墓碑前置比对（2026-12-12 合规删除）：内容哈希命中说明用户曾删过这条，
+            // 拒绝重写——否则 M3 蒸馏下次会把同一偏好原样写回，删除形同虚设。
+            // 放在 PII 过滤之后、落库之前：两条写路径（工具/蒸馏）共用本出口，统一拦截。
+            String contentHash = MemoryContentHash.hash(tenantId, userId, content);
+            if (tombstoneRepository.existsByHash(contentHash)) {
+                tombstoneRejectedCounter.increment();
+                log.info("长期记忆墓碑拒写（用户已删除过该内容）：tenant={} user={} hash={}",
+                        tenantId, userId, contentHash.substring(0, 12));
+                return WriteResult.REJECTED_DELETED;
+            }
             return doSave(tenantId, userId, content, source, sourceTurnId, cfg);
         } finally {
             TenantContext.clear();
@@ -195,8 +212,16 @@ public class LongTermMemoryService {
         }
         TenantContext.set(tenantId, userId);
         try {
+            // 回表复核（2026-12-12 合规删除）：ES 物理删有延迟窗口，窗口内旧文档仍可能命中。
+            // 这里只认 MySQL 事实源里 ACTIVE + 未过期 + 属于当前 user 的行——已删/停用/过期/他人
+            // 条目一律不进注入段，避免"删了又被召回"和跨用户串记忆。
+            LocalDateTime now = LocalDateTime.now();
             return memoryRepository.list(new LambdaQueryWrapper<LongTermMemory>()
-                    .in(LongTermMemory::getId, ids));
+                    .in(LongTermMemory::getId, ids)
+                    .eq(LongTermMemory::getStatus, LongTermMemory.STATUS_ACTIVE)
+                    .eq(LongTermMemory::getUserId, userId)
+                    .and(w -> w.isNull(LongTermMemory::getExpiresAt)
+                            .or().gt(LongTermMemory::getExpiresAt, now)));
         } finally {
             TenantContext.clear();
         }
@@ -228,6 +253,8 @@ public class LongTermMemoryService {
         /** 拒写：蒸馏产物为空。 */
         REJECTED_EMPTY,
         /** 拒写：租户/用户记忆功能停用。 */
-        REJECTED_DISABLED
+        REJECTED_DISABLED,
+        /** 拒写（2026-12-12）：命中删除墓碑，用户曾删除过该内容，防复活。 */
+        REJECTED_DELETED
     }
 }

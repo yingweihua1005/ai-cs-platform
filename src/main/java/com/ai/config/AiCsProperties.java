@@ -428,6 +428,24 @@ public class AiCsProperties {
 
         /** 是否启用长期记忆（默认 true；关闭只影响记忆子系统，不阻断对话）。 */
         private Boolean enabled = Boolean.TRUE;
+
+        /**
+         * 跨会话摘要注入开关（2026-12-12，默认 true）。关闭时新会话不注入历史摘要，
+         * 不影响 M2 每轮条目召回——两者是独立的注入通道。
+         */
+        private Boolean summaryInjectionEnabled = Boolean.TRUE;
+
+        /**
+         * 跨会话摘要注入条数上限（默认 3）：取当前用户最近 N 份 DISTILL_DONE 摘要。
+         * 有界防一次注入撑爆模型输入。
+         */
+        private Integer summaryInjectionLimit = 3;
+
+        /**
+         * 摘要注入去重键 TTL（秒，默认 3600）：同会话首轮 SET NX，TTL 内后续轮次不重复注入。
+         * 取 1 小时覆盖典型会话时长；到期后同会话可再注入一次，摘要内容稳定无副作用。
+         */
+        private Long summaryInjectionDedupTtlSeconds = 3_600L;
     }
 
     /**

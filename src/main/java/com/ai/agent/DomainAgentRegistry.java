@@ -77,6 +77,12 @@ public class DomainAgentRegistry {
     /** Micrometer 指标（恢复次数计数）。 */
     private final io.micrometer.core.instrument.MeterRegistry meterRegistry;
 
+    /** 跨会话摘要查询（2026-12-12）：领域 Agent 与主 Agent 共用同一摘要注入语义。 */
+    private final com.ai.service.SessionSummaryQueryService sessionSummaryQueryService;
+
+    /** Redis 去重键（2026-12-12）：StringRedisTemplate 与主 Runtime 同源。 */
+    private final org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
+
     /** 领域 Agent 注册结果：id → agent（构建后只读）。 */
     private final Map<String, HarnessAgent> agents = new LinkedHashMap<>();
 
@@ -195,6 +201,10 @@ public class DomainAgentRegistry {
         // 领域轮的冷启动也需从 MySQL turn 重建上下文。
         com.ai.agent.memory.ContextRecoveryMiddleware contextRecovery =
                 new com.ai.agent.memory.ContextRecoveryMiddleware(turnRepository, properties, meterRegistry);
+        // 2026-12-12 跨会话摘要注入（order=4）：领域 Agent 与主 Agent 共用同一中间件与去重键语义。
+        com.ai.memory.SessionSummaryInjectionMiddleware summaryInjection =
+                new com.ai.memory.SessionSummaryInjectionMiddleware(
+                        sessionSummaryQueryService, properties, redisTemplate, meterRegistry);
         // SDK 侧永不触发：常规压缩由 order=2 守卫独占，仅保留应急兜底 hook（与主 Agent 同款）。
         CompactionConfig neverTrigger = guardedCompactionFactory.sdkNeverTrigger();
 
@@ -214,6 +224,8 @@ public class DomainAgentRegistry {
                 .compaction(neverTrigger)
                 .middleware(contextRecovery)
                 .middleware(guardedCompaction)
+                // 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要（与主 Agent 同款）
+                .middleware(summaryInjection)
                 .maxIters(domain.getMaxIters() == null ? 6 : domain.getMaxIters())
                 .build();
         // build() 完成后回填引用，守卫在后续推理期可安全取到 WorkspaceManager。

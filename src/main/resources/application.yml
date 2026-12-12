@@ -225,6 +225,11 @@ ai:
       compensation-interval-ms: ${AICS_MEMORY_COMPENSATION_INTERVAL_MS:30000}
       compensation-batch-size: ${AICS_MEMORY_COMPENSATION_BATCH_SIZE:100}
       compensation-max-retries: ${AICS_MEMORY_COMPENSATION_MAX_RETRIES:3}
+      # 跨会话摘要注入（2026-12-12）：新会话首轮注入最近 N 份 DONE 摘要（只取 summary 字段）。
+      # 与 M2 每轮条目召回是两条独立通道；去重键保证每会话仅注入一次。
+      summary-injection-enabled: ${AICS_MEMORY_SUMMARY_INJECTION_ENABLED:true}
+      summary-injection-limit: ${AICS_MEMORY_SUMMARY_INJECTION_LIMIT:3}
+      summary-injection-dedup-ttl-seconds: ${AICS_MEMORY_SUMMARY_INJECTION_DEDUP_TTL_SECONDS:3600}
 
     distillation:
       # 会话蒸馏（M3）：空闲超时 → 关闭会话 → 异步小模型蒸馏成摘要 + 0~3 条长期记忆。
