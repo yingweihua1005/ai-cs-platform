@@ -32,6 +32,7 @@ public interface LongTermMemoryMapper extends BaseMapper<LongTermMemory> {
     @Select("SELECT id, tenant_id, user_id, content, status, expires_at, embedding_status, "
             + "embedding_model, embedding_attempts, source_turn_id, created_at, updated_at "
             + "FROM long_term_memory WHERE embedding_status IN ('PENDING', 'FAILED') "
+            + "AND status = 'ACTIVE' "
             + "ORDER BY id ASC LIMIT #{limit}")
     List<LongTermMemory> selectPendingForCompensation(int limit);
 }

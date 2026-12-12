@@ -29,7 +29,7 @@ class M2MemoryUnitTest {
 
     @Test
     void piiPatternsRejectPhoneIdOrderAmount() {
-        LongTermMemoryService svc = new LongTermMemoryService(null, null, null, null, null);
+        LongTermMemoryService svc = new LongTermMemoryService(null, null, null, null, null, null);
         assertTrue(svc.containsPii("我的手机号是 13812345678"));
         assertTrue(svc.containsPii("身份证 11010119900101123X"));
         assertTrue(svc.containsPii("订单 ORD-202611-0014 还没发货"));
@@ -76,7 +76,8 @@ class M2MemoryUnitTest {
         AiCsProperties props = new AiCsProperties();
         // 只需 embeddingModel 字段，其他走默认；maxRetries 默认已是 3
         LongTermMemoryService svc = new LongTermMemoryService(
-                repo, embedder, es, props, new SimpleMeterRegistry());
+                repo, embedder, es, props, new SimpleMeterRegistry(),
+                mock(com.ai.repository.MemoryDeleteTombstoneRepository.class));
         svc.init();
 
         doThrow(new RuntimeException("embed down")).when(embedder).embed(anyString());

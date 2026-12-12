@@ -1,0 +1,161 @@
+package com.ai.memory;
+
+import com.ai.common.RedisKeys;
+import com.ai.config.AiCsProperties;
+import com.ai.service.SessionSummaryQueryService;
+import io.agentscope.core.agent.Agent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.middleware.ReasoningInput;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import reactor.core.publisher.Flux;
+
+/**
+ * 跨会话摘要注入中间件（2026-12-12，design-m3 §10 / spec「跨会话会话摘要注入」）。
+ *
+ * <p><b>作用</b>：新会话首轮把当前用户最近 N 份已完成蒸馏的摘要文本注入模型上下文，
+ * 支撑"隔几天回来接着聊"的连续性。只取 summary 字段、不取 memories（后者已走 M2 每轮向量召回）。
+ *
+ * <p><b>触发与去重</b>：每轮推理前（order=4，在 M2 召回 order=3 之后）先判开关；
+ * 再用 Redis 去重键 {@code aics:memory:summary:injected:{tenant}:{user}:{session}} 做 SET NX，
+ * 只有首轮抢到键才查库注入，同会话后续轮次直接放行——避免每轮重复注入同一段摘要。
+ *
+ * <p><b>注入形式</b>：复用 M2 召回的合成 USER 消息（{@code name="system"}、
+ * metadata {@code METADATA_SYNTHETIC=true}）追加进 messages，位于 {@code <user_input>} 标签之外，
+ * 不改写任何原文。不依赖 {@code ctx.put}——SDK 会复制 RuntimeContext，写属性读不回来。
+ *
+ * <p><b>降级</b>：Redis/DB/身份解析任一失败 → 本轮不注入、对话照常，WARN + counter；
+ * 记忆是增强不是阻断。身份从复合键解析，查询按 tenant+user 隔离，不越权。
+ *
+ * <p><b>多实例</b>：中间件无状态，去重键在 Redis（跨 Pod 共享），一个会话在多实例间
+ * 首轮只有一个 Pod 抢到注入权，行为一致。
+ *
+ * @author ai-cs-platform
+ */
+@Slf4j
+public class SessionSummaryInjectionMiddleware implements io.agentscope.core.middleware.MiddlewareBase {
+
+    private final SessionSummaryQueryService queryService;
+    private final AiCsProperties properties;
+    private final StringRedisTemplate redisTemplate;
+    private final Counter injectedCounter;
+    private final Counter failedCounter;
+
+    /**
+     * 构造器：注入查询服务、配置、Redis 与指标。
+     *
+     * @param queryService  摘要查询服务（查最近 N 份 DONE 摘要）
+     * @param properties    平台配置（开关 / 条数 / 去重 TTL）
+     * @param redisTemplate Redis 去重键（跨实例共享）
+     * @param meterRegistry Micrometer 指标注册中心
+     */
+    public SessionSummaryInjectionMiddleware(SessionSummaryQueryService queryService,
+                                             AiCsProperties properties,
+                                             StringRedisTemplate redisTemplate,
+                                             MeterRegistry meterRegistry) {
+        this.queryService = queryService;
+        this.properties = properties;
+        this.redisTemplate = redisTemplate;
+        this.injectedCounter = meterRegistry.counter("aics.memory.summary.injected");
+        this.failedCounter = meterRegistry.counter("aics.memory.summary.injection.failed");
+    }
+
+    /** order=4：在冷启动恢复(1)、压缩守卫(2)、M2 条目召回(3) 之后注入摘要。 */
+    @Override
+    public int order() {
+        return 4;
+    }
+
+    /**
+     * 每轮推理前的摘要注入入口（SDK MiddlewareBase 钩子）。
+     *
+     * <p>流程：判开关 → 解析身份 → Redis SET NX 去重（抢不到直接放行）→ 查最近 N 份摘要 →
+     * 拼注入段 → 造 synthetic USER 消息追加进 messages → 放行。任何异常只 WARN + 不注入，
+     * 绝不把摘要子系统故障传染给主对话。
+     *
+     * @return 原始事件流；注入成功时返回的流使用追加了摘要消息的新 input
+     */
+    @Override
+    public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
+                                        Function<ReasoningInput, Flux<AgentEvent>> next) {
+        AiCsProperties.Memory cfg = properties.getMemory();
+        if (!Boolean.TRUE.equals(cfg.getEnabled())
+                || !Boolean.TRUE.equals(cfg.getSummaryInjectionEnabled())) {
+            return next.apply(input);
+        }
+        ToolIdentity identity;
+        try {
+            identity = ToolIdentity.from(ctx);
+        } catch (Exception e) {
+            // 无有效身份：M2 召回同样依赖身份，这里静默放行（非异常场景，如 SDK 兜底上下文）
+            log.debug("摘要注入跳过：无法解析身份 {}", e.getMessage());
+            return next.apply(input);
+        }
+        String dedupKey = RedisKeys.summaryInjected(
+                identity.tenantId(), identity.userId(), identity.sessionId());
+        try {
+            // SET NX：仅首轮抢到键；抢不到说明本会话已注入过（或正在注入），直接放行
+            Boolean first = redisTemplate.opsForValue().setIfAbsent(
+                    dedupKey, "1", Duration.ofSeconds(cfg.getSummaryInjectionDedupTtlSeconds()));
+            if (!Boolean.TRUE.equals(first)) {
+                return next.apply(input);
+            }
+        } catch (Exception e) {
+            // Redis 不可用：不阻断对话；此时也无法去重，保守起见本轮不注入（避免重复风险）
+            failedCounter.increment();
+            log.warn("摘要注入去重键写入失败，本轮不注入：{}", e.getMessage());
+            return next.apply(input);
+        }
+        try {
+            List<String> summaries = queryService.recentSummaries(identity.tenantId(), identity.userId());
+            if (summaries.isEmpty()) {
+                return next.apply(input);
+            }
+            Msg reminder = Msg.builder()
+                    .role(MsgRole.USER)
+                    .name("system")
+                    .content(TextBlock.builder().text(render(summaries)).build())
+                    .metadata(Map.of(Msg.METADATA_SYNTHETIC, true))
+                    .build();
+            List<Msg> messages = input.messages() != null
+                    ? new ArrayList<>(input.messages()) : new ArrayList<>();
+            messages.add(reminder);
+            injectedCounter.increment();
+            log.info("跨会话摘要注入：tenant={} user={} session={} summaries={}",
+                    identity.tenantId(), identity.userId(), identity.sessionId(), summaries.size());
+            return next.apply(new ReasoningInput(messages, input.tools(), input.options()));
+        } catch (Exception e) {
+            // DB/解析故障降级：本轮不注入但对话照常。注意删掉去重键，让下一轮能重试注入，
+            // 否则一次短暂 DB 故障会让整个会话都拿不到摘要（键在首轮已 SET NX）。
+            failedCounter.increment();
+            try {
+                redisTemplate.delete(dedupKey);
+            } catch (Exception ignore) {
+                log.debug("摘要注入失败后清理去重键失败，等待 TTL 自清");
+            }
+            log.warn("跨会话摘要注入降级（本轮不注入）：{}", e.getMessage());
+            return next.apply(input);
+        }
+    }
+
+    /** 注入段文本格式：与 M2 召回段同层，位于 user_input 之外。 */
+    private static String render(List<String> summaries) {
+        StringBuilder sb = new StringBuilder("<session_summaries>\n")
+                .append("以下是该用户之前会话的摘要，可用于延续对话（若与当前问题无关请忽略）：\n");
+        for (String s : summaries) {
+            sb.append("- ").append(s).append('\n');
+        }
+        return sb.append("</session_summaries>").toString();
+    }
+}

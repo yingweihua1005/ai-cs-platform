@@ -162,7 +162,15 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p1-a13">6. 降级与失败语义</a></li>
 <li class="lv2"><a href="#p1-a14">7. E2E 自测矩阵（M2 实现后执行，M4 出报告）</a></li>
 <li class="lv2"><a href="#p1-a15">8. 待用户拍板的决策点</a></li>
-<li class="lv2"><a href="#p1-a16">9. 改动清单（批准后才动）</a></li>
+<li class="lv2"><a href="#p1-a16">10. 合规删除（2026-12-12 新增）</a></li>
+<li class="lv3"><a href="#p1-a17">10.1 核心概念与归属</a></li>
+<li class="lv3"><a href="#p1-a18">10.2 现状事实（调研核实）</a></li>
+<li class="lv3"><a href="#p1-a19">10.3 删除链路与幂等</a></li>
+<li class="lv3"><a href="#p1-a20">10.4 tombstone 防复活（关键）</a></li>
+<li class="lv3"><a href="#p1-a21">10.5 两个回写漏洞同步堵住</a></li>
+<li class="lv3"><a href="#p1-a22">10.6 多实例与失败语义</a></li>
+<li class="lv3"><a href="#p1-a23">10.7 改动清单</a></li>
+<li class="lv2"><a href="#p1-a24">9. 改动清单（批准后才动）</a></li>
 <li><a href="#part2">M2 自测报告（真实 E2E 证据 / 缺陷修复 / 未验证边界）</a></li>
 <li class="lv2"><a href="#p2-a2">1. 编译与自动化验证</a></li>
 <li class="lv2"><a href="#p2-a3">2. 真实 E2E 判据</a></li>
@@ -296,7 +304,59 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>D-M2-6</td><td>M2 边界</td><td>只做写入/召回/补偿/界面；<strong>蒸馏（M3）不在本轮</strong></td><td>M2 阶段记忆靠 memory_save 工具由模型主动写入；自动蒸馏是 M3</td></tr>
 </tbody>
 </table>
-<h2 id="p1-a16">9. 改动清单（批准后才动）</h2>
+<blockquote>
+<p><strong>2026-12-12 追加：合规删除落地（D-M2-5 从「后续项」升为本轮实现）。</strong></p>
+<p>用户数据主权（完整删除权）是工业级智能体的必备能力，不是"轻量实现"的代价。本轮在不牺牲</p>
+<p>任何既有能力的前提下增量补上，详见 §10。跨会话摘要注入（D-M3-6）同步在 design-m3 §10 落地。</p>
+</blockquote>
+<h2 id="p1-a16">10. 合规删除（2026-12-12 新增）</h2>
+<h3 id="p1-a17">10.1 核心概念与归属</h3>
+<p>"合规删除"= 用户对自己长期记忆的<strong>完整删除权</strong>：单条删除 + 全量清空，且删除后不得被自动流程复活。 归属长期记忆子系统，作用于事实源 MySQL <code>long_term_memory</code> 与派生索引 ES；<strong>不碰</strong> <code>session_summary</code> （那是会话存档，不是"用户记忆条目"，全清范围按用户拍板只清记忆条目）。</p>
+<h3 id="p1-a18">10.2 现状事实（调研核实）</h3>
+<table>
+<thead>
+<tr><th>项</th><th>事实</th><th>证据</th></tr>
+</thead>
+<tbody>
+<tr><td>删除入口</td><td><code>MemoryController</code> 只有 GET，无任何 DELETE</td><td><code>MemoryController.java:34</code></td></tr>
+<tr><td>状态模型</td><td><code>LongTermMemory.status</code> 只有 ACTIVE/INACTIVE，<strong>无 DELETED</strong></td><td><code>LongTermMemory.java:39</code></td></tr>
+<tr><td>ES 删除能力</td><td><code>EsLtmStore.delete(long)</code> 已实现但<strong>全仓无调用点</strong></td><td><code>EsLtmStore.java:158</code></td></tr>
+<tr><td>回写漏洞 1</td><td>补偿扫描 SQL 只按 <code>embedding_status IN ('PENDING','FAILED')</code>，<strong>无 status 条件</strong></td><td><code>LongTermMemoryMapper.java:32-35</code></td></tr>
+<tr><td>回写漏洞 2</td><td><code>getByIds</code> 只按 id+租户查，<strong>不复核 status/过期/user</strong></td><td><code>LongTermMemoryService.java:192-203</code></td></tr>
+<tr><td>审计表</td><td>工程现有 audit 表均为敏感词库，与记忆无关</td><td>全量 grep</td></tr>
+</tbody>
+</table>
+<h3 id="p1-a19">10.3 删除链路与幂等</h3>
+<pre><code>DELETE /api/memory/{id}             DELETE /api/memory（全清）
+   │ 身份只取 TenantContext.current()（请求参数无 tenant/user）
+   ▼
+MemoryDeleteService
+   ├─ 归属校验：跨租户 id → 404（不泄漏存在性）
+   ├─ ① MySQL 事实源：命中的 ACTIVE/INACTIVE 行置 DELETED + deleted_at（事实源优先）
+   ├─ ② tombstone：每行内容算 SHA-256(tenant+user+content) 落 memory_delete_tombstone
+   ├─ ③ ES 派生索引：逐条 delete(id)；失败记 ERROR + counter，不回滚 MySQL
+   └─ ④ 审计：append-only 写 memory_delete_audit（who/when/scope/count，不含正文）</code></pre>
+<ul><li><strong>幂等键</strong>：单条删除以 <code>(id, status=DELETED)</code> 判重（重复删返回已删数量 0，不重复审计）； 全清以本轮扫描到的非 DELETED 行为准；tombstone 表唯一键 <code>(tenant_id,user_id,content_hash)</code> 天然幂等。</li><li><strong>删除顺序</strong>：先 MySQL 置 DELETED（事实源权威）→ tombstone → ES → 审计。ES 失败不影响 MySQL 权威状态；召回侧 <code>getByIds</code> 复核 status 拦截延迟窗口内的 ES 残留文档。</li></ul>
+<h3 id="p1-a20">10.4 tombstone 防复活（关键）</h3>
+<p><code>LongTermMemoryService.save()</code> 在 PII 过滤之后、MySQL 落库之前增加 tombstone 比对： 算 <code>SHA-256(tenant+user+content.trim())</code>，命中 <code>memory_delete_tombstone</code> 即返回 <code>WriteResult.REJECTED_DELETED</code>。这样 M2 工具与 M3 蒸馏两条写路径在<strong>同一出口</strong>被统一拦截， 用户删过的内容不会被下次蒸馏原样写回。</p>
+<h3 id="p1-a21">10.5 两个回写漏洞同步堵住</h3>
+<ul><li>补偿扫描 SQL 加 <code>AND status = 'ACTIVE'</code>：DELETED 行不再进入补偿，杜绝删了又被 upsert 回 ES。</li><li><code>getByIds</code> 增加 <code>eq(status,'ACTIVE')</code> + <code>user_id</code> 复核 + 过期过滤：ES 物理删延迟窗口内也 不会把已删/过期/他人条目注入上下文。</li></ul>
+<h3 id="p1-a22">10.6 多实例与失败语义</h3>
+<table>
+<thead>
+<tr><th>状态</th><th>载体</th><th>多 Pod 行为</th></tr>
+</thead>
+<tbody>
+<tr><td>DELETED 状态</td><td>MySQL</td><td>事实源，删除事务落库后全局可见</td></tr>
+<tr><td>tombstone</td><td>MySQL 唯一键</td><td>并发写入靠唯一键兜底，命中即拒</td></tr>
+<tr><td>审计</td><td>MySQL append-only</td><td>多个删除并发各写各的记录</td></tr>
+<tr><td>ES 删除失败</td><td>MySQL 权威 + counter</td><td>记 ERROR 不静默；MySQL 已是 DELETED，召回侧复核拦截</td></tr>
+</tbody>
+</table>
+<ul><li>身份 fail-closed：<code>TenantContext.current()==null</code> 时拒绝删除并抛 401，不删任何数据。</li><li>全清有界：按用户扫描，条数由该用户实际记忆数决定（无全表扫，租户拦截器 + user 条件走索引）。</li></ul>
+<h3 id="p1-a23">10.7 改动清单</h3>
+<ul><li>新增：<code>V10__memory_compliance.sql</code>（deleted_at + tombstone 表 + audit 表）、<code>MemoryDeleteService</code>、 <code>MemoryDeleteController</code>（或并入 MemoryController）、tombstone/audit 的实体+repository+mapper；对应单测。</li><li>修改：<code>LongTermMemory</code>（+deletedAt、+STATUS_DELETED）、<code>LongTermMemoryService</code>（save 前置 tombstone 比对、 getByIds 复核）、<code>LongTermMemoryMapper</code>（补偿 SQL 加 status）、<code>MemoryQueryService</code>（列表排除 DELETED）、 <code>ErrorCode</code>（如需专用码）。</li><li>不碰：M2 写/召回/补偿主链、M3 蒸馏、ES 索引 mapping、8083 知识库服务。</li></ul>
+<h2 id="p1-a24">9. 改动清单（批准后才动）</h2>
 <ul><li>新增：<code>V2__memory_embedding.sql</code>；<code>EmbeddingClient</code> / <code>EsLtmStore</code> / <code>MemoryRecallMiddleware</code> / <code>MemoryTools</code> / <code>MemoryCompensationJob</code> / <code>MemoryQueryController</code>；对应单测。</li><li>修改：<code>pom.xml</code>（ES 客户端）、<code>application.yml</code> + <code>AiCsProperties</code>（配置）、<code>HarnessAgentRuntime</code> （禁 SDK 记忆 + 注册工具 + 注册召回中间件 + context put）、<code>index.html</code>（查看面板）、 <code>design.md</code> 4.6（M2 状态）。</li><li>不碰：SDK jar、M1 压缩守卫语义、8083 知识库服务。</li></ul>
 </section>
 <section class="part" id="part2">
@@ -352,7 +412,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-12 12:10:17 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-12 13:08:08 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

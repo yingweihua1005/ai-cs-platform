@@ -12,7 +12,9 @@ import com.ai.memory.EsLtmStore;
 import com.ai.memory.MemoryRecallMiddleware;
 import com.ai.memory.MemoryTools;
 import com.ai.memory.RecalledIdsCodec;
+import com.ai.memory.SessionSummaryInjectionMiddleware;
 import com.ai.service.LongTermMemoryService;
+import com.ai.service.SessionSummaryQueryService;
 import com.ai.service.TokenUsageService;
 import com.ai.metrics.TokenMetrics;
 import com.ai.dto.ModelCallResult;
@@ -118,6 +120,9 @@ public class HarnessAgentRuntime {
 
     /** 召回 id 编解码（M2）。 */
     private final RecalledIdsCodec recalledIdsCodec;
+
+    /** 跨会话摘要查询（2026-12-12）：新会话首轮注入历史摘要，支撑连续性。 */
+    private final SessionSummaryQueryService sessionSummaryQueryService;
 
     /** MCP client 注册表（R3 多 server：工具清单的唯一事实源，按 id 取各 server 连接）。 */
     private final com.ai.config.McpClientRegistry mcpClientRegistry;
@@ -271,6 +276,9 @@ public class HarnessAgentRuntime {
         // 2026-12-12 修复 2：会话状态冷启动恢复（order=1，先于守卫）。
         ContextRecoveryMiddleware contextRecovery = new ContextRecoveryMiddleware(
                 turnRepository, properties, meterRegistry);
+        // 2026-12-12 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要。
+        SessionSummaryInjectionMiddleware summaryInjection = new SessionSummaryInjectionMiddleware(
+                sessionSummaryQueryService, properties, redisTemplate, meterRegistry);
 
         // maxIters 用 AgentScope 保守默认 10：限制 ReAct 循环上限，防止工具调用失控打爆 token。
         // disableSubagents（R3 spec「模型无派活权」）：多智能体总开关开启时，主 Agent 也不得
@@ -302,6 +310,8 @@ public class HarnessAgentRuntime {
                 .middleware(guardedCompaction)
                 // 长期记忆召回注入（order=3）：每轮 kNN → synthetic 消息
                 .middleware(memoryRecall)
+                // 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要（只取 summary）
+                .middleware(summaryInjection)
                 .maxIters(10);
         if (Boolean.TRUE.equals(properties.getAgent().getMultiAgent().getEnabled())) {
             builder.disableSubagents();

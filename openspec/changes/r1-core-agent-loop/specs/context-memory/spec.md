@@ -79,3 +79,59 @@
 - **GIVEN** 该会话摘要已存在
 - **WHEN** 再次触发关闭或蒸馏
 - **THEN** 不产生第二条摘要记录，也不重复调用摘要模型
+
+### Requirement: 长期记忆合规删除
+系统 SHALL 提供当前用户长期记忆的单条删除与全量清空能力；身份 MUST 只从 `TenantContext` 取，请求参数不得携带 tenant/user。删除 MUST 以 MySQL 事实源置 `DELETED` 软删状态为权威动作、随后删 ES 派生文档、并写 append-only 审计（who/when/which/scope，不存记忆正文）。对已删除内容 MUST 以 `tenant+user+内容哈希` tombstone 阻止后续写入路径（含 M3 蒸馏）原样复活；补偿任务 MUST NOT 把已删除条目重新 upsert 回 ES；召回注入 MUST NOT 命中已删除条目。
+
+#### Scenario: 单条删除后不可见且不可召回
+- **GIVEN** 某条长期记忆存在且此前可被召回
+- **WHEN** 当前用户删除该条
+- **THEN** 该行 status 置 DELETED、列表不再返回该条、后续 kNN 召回不再命中它，且写入一条 scope=SINGLE 的审计记录
+
+#### Scenario: 全清只清记忆条目不碰会话摘要
+- **GIVEN** 当前用户有多条长期记忆与多份 session_summary 摘要
+- **WHEN** 用户执行全量清空
+- **THEN** 全部长期记忆置 DELETED 且 ES 文档被删、写入一条 scope=ALL 的审计记录，session_summary 摘要保持不变
+
+#### Scenario: 已删除内容不被蒸馏复活
+- **GIVEN** 用户曾删除内容为「我偏好藏青色」的记忆，tombstone 已记录其内容哈希
+- **WHEN** 后续会话蒸馏或模型再次调用 memory_save 写入内容完全相同的记忆
+- **THEN** 写入被 tombstone 拦截并返回拒写结果，MySQL 不新增 ACTIVE 行，ES 不出现该文档
+
+#### Scenario: 跨租户删除被拒
+- **GIVEN** 某条记忆属于租户 A 的用户
+- **WHEN** 租户 B 的用户按 id 请求删除该条
+- **THEN** 返回 404（不泄漏资源存在性），不修改任何数据，不产生审计记录
+
+#### Scenario: 删除后补偿不再回写 ES
+- **GIVEN** 一条记忆已置 DELETED，但其 embedding_status 仍为 PENDING
+- **WHEN** 向量化补偿任务扫描到该行
+- **THEN** 补偿扫描 SQL 过滤掉 DELETED 行，不会把它重新 upsert 回 ES
+
+### Requirement: 跨会话会话摘要注入
+系统 SHALL 在新会话首轮把当前用户最近若干份已完成蒸馏的 `session_summary` 摘要拼接注入模型上下文，作为跨会话连续性的增强；只取摘要文本、MUST NOT 注入 `memories` 明细（避免与 M2 条目召回双份）。注入 MUST 复用 synthetic USER 消息且位于 `<user_input>` 标签之外；MUST 用 Redis 去重键保证每会话仅注入一次；DB/JSON 失败 MUST 降级为本轮不注入、对话照常，不得把摘要子系统故障传染给主链路。
+
+#### Scenario: 新会话开场注入最近摘要
+- **GIVEN** 当前用户已有 3 份 status=DISTILL_DONE 的历史会话摘要
+- **WHEN** 用户开启新会话并在首轮提问
+- **THEN** 注入段包含这 3 份摘要文本，位于 `<user_input>` 标签之外，且不含 memories 明细
+
+#### Scenario: 同一会话只注入一次
+- **GIVEN** 某会话首轮已注入过历史摘要
+- **WHEN** 同一会话后续轮次继续提问
+- **THEN** 不再重复注入摘要段（Redis 去重键命中即跳过），但 M2 每轮条目召回不受影响
+
+#### Scenario: 摘要查询或解析失败降级
+- **GIVEN** 查询 session_summary 的 DB 不可用，或 summary_json 解析失败
+- **WHEN** 用户在新会话首轮提问
+- **THEN** 本轮不注入摘要、对话照常完成，记录 WARN 与可观测计数，不抛异常打断主链
+
+#### Scenario: 主 Agent 与领域 Agent 行为一致
+- **GIVEN** 首轮被路由到领域 Agent
+- **WHEN** 该轮执行摘要注入
+- **THEN** 与主 Agent 使用同一中间件与同一去重键语义，注入行为一致
+
+#### Scenario: 摘要注入不越权
+- **GIVEN** 当前用户 A 与另一用户 B 各有历史摘要
+- **WHEN** 用户 A 开启新会话
+- **THEN** 注入段只含用户 A 的摘要，不含用户 B 的任何摘要内容

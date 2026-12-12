@@ -20,6 +20,19 @@ import lombok.Data;
 @Data
 @TableName("long_term_memory")
 public class LongTermMemory {
+
+    /** 状态：有效（可被召回注入）。 */
+    public static final String STATUS_ACTIVE = "ACTIVE";
+
+    /** 状态：停用（保留但不注入）。 */
+    public static final String STATUS_INACTIVE = "INACTIVE";
+
+    /**
+     * 状态：用户合规删除（2026-12-12）。物理行保留供审计，但永不被召回/补偿，
+     * 且内容已进入 tombstone 防复活。删除语义以此状态为准，不做物理删除。
+     */
+    public static final String STATUS_DELETED = "DELETED";
+
     /** 记忆 ID。 */
     @TableId(type = IdType.AUTO)
     private Long id;
@@ -36,11 +49,14 @@ public class LongTermMemory {
     /** 来源：DISTILL / MANUAL。 */
     private String source;
 
-    /** 状态：ACTIVE / INACTIVE。 */
+    /** 状态：ACTIVE / INACTIVE / DELETED（2026-12-12 合规删除新增 DELETED）。 */
     private String status;
 
     /** 过期时间。 */
     private LocalDateTime expiresAt;
+
+    /** 软删时间（status=DELETED 时写入，NULL 表示未删除；V10 迁移）。 */
+    private LocalDateTime deletedAt;
 
     /** 向量化状态（M2）：PENDING / DONE / FAILED。 */
     private String embeddingStatus;

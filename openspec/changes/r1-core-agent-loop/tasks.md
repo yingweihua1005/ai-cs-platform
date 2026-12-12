@@ -347,6 +347,31 @@
       失权回调 CAS 收口本轮阻止旧状态提交。AgentStateTtlJob 用 SET NX PX 单执行 + SCAN/OBJECT IDLETIME +
       Lua 二次校验删除，只清 Redis 热状态不动 MySQL turn，与 4.7 恢复配套。
       SessionLeaseWatchdogTest 4 项真实 Redis 单测覆盖续期保活/失权回调/token 防误删/TTL 刷新。）
+- [x] 4.9 长期记忆合规删除（2026-12-12 新增能力，spec: context-memory「长期记忆合规删除」）。
+      判据：单条删除后列表无该项、召回不再命中；全清只清记忆条目不碰 session_summary；
+      已删内容不被蒸馏/工具写入复活；跨租户删除返回 404；补偿任务不回写已删条目。
+      实现要点：V10 加 deleted_at + memory_delete_tombstone + memory_delete_audit 三处；
+      LongTermMemory 加 DELETED 态；删除链路 MySQL 置 DELETED → tombstone → ES delete → 审计；
+      LongTermMemoryService.save 前置内容哈希比对（M2/M3 两写路径同出口拦截）；
+      补偿 SQL 加 status='ACTIVE'、getByIds 回表复核 status/过期/user；列表排除 DELETED。
+      全清范围与 tombstone 粒度按用户 2026-12-12 拍板：全清只清记忆条目，tombstone 按内容哈希。
+      （验证：MemoryComplianceTest 8 项 mock 单测覆盖哈希稳定性/身份隔离/含冒号不歧义、
+      墓碑命中拒写不落库、单删状态机+tombstone+ES+审计、幂等、跨租户 404、全清 scope=ALL、
+      无身份 401；MemoryQueryServiceTest 覆盖列表。全量 249/249 通过。
+      **未做真实 DB/ES/HTTP E2E**：未起应用验证"删后 HTTP 列表消失/ES 真删/召回不命中"，
+      属仅局部验证，待统一 E2E 窗口补。）
+- [x] 4.10 跨会话会话摘要注入（2026-12-12 新增能力，spec: context-memory「跨会话会话摘要注入」）。
+      判据：新会话首轮注入最近 N 份 DONE 摘要、只取 summary 不含 memories、位于 user_input 标签外；
+      同会话后续轮次不重复注入；DB/JSON 失败降级对话照常；主 Agent 与领域 Agent 行为一致；不越权。
+      实现要点：SessionSummaryInjectionMiddleware order=4（在 M2 召回 order=3 之后），
+      Redis 去重键每会话仅注入一次；SessionSummaryQueryService 查最近 N 份 DONE 摘要并解析 summary 字段；
+      主/领域 Agent 均挂载；配置 summary-injection-limit 等有界参数。
+      这是 design-m3 D-M3-6 从「只落库不注入」升为本轮落地，与 4.7（短期同会话原文恢复）、
+      M2 条目召回三者边界不混淆（见 design-m3 §10.1 对比表）。
+      （验证：SessionSummaryQueryServiceTest 4 项单测覆盖只取 summary 不取 memories、
+      坏 JSON 跳过、按旧→新正序有界、limit=0 不查库。中间件去重/降级/装配为代码审查 + 编译验证，
+      **未做真实多轮 E2E**：未起应用验证"新会话首轮真注入、同会话第二轮不重复、DB 故障降级"，
+      属仅局部验证，待统一 E2E 窗口补。）
 
 ## 5. 输入守卫（input-guard）
 
