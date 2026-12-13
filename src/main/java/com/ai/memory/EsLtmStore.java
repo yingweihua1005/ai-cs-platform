@@ -171,9 +171,22 @@ public class EsLtmStore {
     /**
      * kNN 语义召回：租户 + 用户 + ACTIVE + 未过期过滤全部下推 ES。
      *
-     * @return 命中的 memory_id 列表（按相似度排序，已截取 topK）
+     * @return 命中的 memory_id 列表（按相似度排序，已截取 topK）；分数由 {@link #searchWithScores} 提供
      */
     public List<Long> search(long tenantId, String userId, float[] vector, int topK) {
+        return searchWithScores(tenantId, userId, vector, topK).stream()
+                .map(ScoredHit::id).toList();
+    }
+
+    /**
+     * 带分数的 kNN 召回（V12，codex P1-4/5）：保留 ES 原始排名与 score，供相关性门槛过滤与诊断。
+     *
+     * <p>不在这里做分数过滤——阈值需按真实样本校准，且被过滤的候选要进诊断 trace，
+     * 故过滤决策留给调用方（MemoryRecallMiddleware），本类只如实返回。
+     *
+     * @return 命中列表，顺序即相似度从高到低
+     */
+    public List<ScoredHit> searchWithScores(long tenantId, String userId, float[] vector, int topK) {
         List<Float> boxed = new ArrayList<>(vector.length);
         for (float f : vector) {
             boxed.add(f);
@@ -203,17 +216,21 @@ public class EsLtmStore {
             SearchResponse<Map> response = client.search(
                     s -> s.index(index).knn(knn).size(topK).source(sc -> sc.filter(f -> f.includes("memory_id"))),
                     Map.class);
-            List<Long> ids = new ArrayList<>();
+            List<ScoredHit> hits = new ArrayList<>();
             for (Hit<Map> hit : response.hits().hits()) {
                 Object id = hit.source() == null ? null : hit.source().get("memory_id");
                 if (id instanceof Number n) {
-                    ids.add(n.longValue());
+                    hits.add(new ScoredHit(n.longValue(), hit.score() == null ? 0.0 : hit.score()));
                 }
             }
-            return ids;
+            return hits;
         } catch (IOException e) {
             throw new EsLtmException("kNN 搜索失败: " + e.getMessage(), e);
         }
+    }
+
+    /** 一条带分数的召回命中：id 为记忆主键，score 为 ES 相似度（cosine 经 ES 归一）。 */
+    public record ScoredHit(long id, double score) {
     }
 
     /** ES 领域异常：上层据此走降级（本轮不注入）或补偿重试。 */

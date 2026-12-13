@@ -8,6 +8,7 @@ import com.ai.dto.ModelMessage;
 import com.ai.entity.Session;
 import com.ai.entity.SessionSummary;
 import com.ai.entity.Turn;
+import com.ai.entity.LongTermMemory;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.SessionSummaryRepository;
 import com.ai.repository.TurnRepository;
@@ -80,21 +81,38 @@ public class SessionDistillationService {
 
     /** 蒸馏产出摘要，供上层决定写入的 summaryJson（避免重复 JSON 序列化）。 */
     /**
-     * 把「过滤后的记忆」写回蒸馏产出并序列化为 summary_json（纯逻辑，供单测直接验证）。
+     * 把「真正写库的记忆」写回蒸馏产出并序列化为 summary_json（纯逻辑，供单测直接验证）。
      *
-     * <p>这是「被拒内容不得落库」的最后一道闸：入参 {@code accepted} 已经过 PII 过滤，
-     * 本方法强制用它覆盖 parsed 的原始 memories 再序列化，保证落库的 JSON 与真正写库的记忆
-     * 完全一致。不覆盖会把命中 PII、未写库的条目原样带进摘要（本次修复的缺陷）。
+     * <p>这是「未写库内容不得落进摘要明细」的最后一道闸：入参 {@code written} 是逐条调用
+     * save() 后仅保留 OK/DEGRADED 的条目。本方法强制用它覆盖 parsed 的原始 memories 再序列化，
+     * 保证 summary_json.memories 与真正落库的长期记忆完全一致。PII 命中、墓碑拒写、去重
+     * 跳过的条目都不会出现——它们没有对应事实源，留在摘要里只会误导后续解释（codex P1-3）。
      *
      * @param parsed   小模型原始结构化产出（其 memories 可能含被拒条目）
-     * @param accepted 经 PII 过滤后被写库的记忆列表（可为空）
+     * @param written  经 save() 确认写入成功（OK/DEGRADED）的记忆列表（可为空）
      * @param mapper   JSON 序列化器
-     * @return 只含 accepted 的 summary_json
+     * @return 只含真正写入条目的 summary_json
      */
     String serializeSummary(DistillationResult parsed, List<DistillationResult.Memory> accepted,
                             ObjectMapper mapper) throws JsonProcessingException {
         parsed.setMemories(accepted);
         return mapper.writeValueAsString(parsed);
+    }
+
+    /**
+     * 校验蒸馏产出的更正引用：只有落在候选清单内的 id 才有效，幻觉/越权 id 归 null（V12 更正语义）。
+     *
+     * <p>纯逻辑，供单测直接验证"模型编造 id 不得停用他人记忆"这一安全边界。
+     *
+     * @param proposed          模型给出的 supersedesId（可为 null）
+     * @param validExistingIds  本次喂给模型的 ACTIVE 候选 id 集合
+     * @return 有效引用原样返回；无效返回 null（降级为普通新增）
+     */
+    static Long validateSupersedesId(Long proposed, java.util.Set<Long> validExistingIds) {
+        if (proposed == null || validExistingIds == null || !validExistingIds.contains(proposed)) {
+            return null;
+        }
+        return proposed;
     }
 
     public record Outcome(String summaryJson, int memoriesWritten) {
@@ -200,8 +218,19 @@ public class SessionDistillationService {
             List<Turn> turns = listSucceededTurns(sessionId);
             String transcript = buildTranscript(turns, cfg.getMaxInputTokens());
 
-            // 2. 调真实小模型 + 结构化输出（禁本地模拟）
-            String raw = callSmallForJson(transcript, cfg.getMaxMemories());
+            // 2. 取已有 ACTIVE 记忆作为冲突识别上下文（V12 更正语义，design §3.2）。
+            // 调度线程无身份：listActiveForCorrection 内部显式设/清 TenantContext。
+            List<LongTermMemory> existing = memoryService.listActiveForCorrection(
+                    tenantId, userId, cfg.getCorrectionCandidateLimit());
+            java.util.Set<Long> validExistingIds = new java.util.HashSet<>();
+            for (LongTermMemory em : existing) {
+                if (em.getId() != null) {
+                    validExistingIds.add(em.getId());
+                }
+            }
+
+            // 3. 调真实小模型 + 结构化输出（禁本地模拟）
+            String raw = callSmallForJson(transcript, cfg.getMaxMemories(), existing);
             DistillationResult parsed = parseStrict(raw, cfg.getMaxMemories());
 
             // 3. PII 双保险：summary 命中判失败；单条 memory 命中丢弃并告警
@@ -233,15 +262,36 @@ public class SessionDistillationService {
             // 每写一条都会把本方法入口设的身份清掉，因此每条之后必须重建快照，
             // 否则第 5 步的 summary UPDATE 会因租户拦截器加 NULL 条件而静默影响 0 行
             // （现象：有记忆的会话反复被重蒸馏、重复写记忆，summary 永远停在 PENDING）。
+            // V12：只有真正写入成功（OK/DEGRADED）的条目才进 summary_json.memories；
+            // 被墓碑/去重拒写的条目不进摘要明细，避免"没写库却留在 JSON 里"的脏数据。
             int written = 0;
+            List<DistillationResult.Memory> actuallyWritten = new ArrayList<>();
+            Long sourceTurnId = turns.isEmpty() ? null : turns.get(turns.size() - 1).getId();
             for (DistillationResult.Memory m : accepted) {
+                // 更正引用校验：模型只能覆盖"本次清单里确实存在"的旧 id；幻觉/越权 id 一律归 null，
+                // 降级为普通新增（supersede 内部还有一次 DB 归属复核，双保险）。
+                Long supersedesId = validateSupersedesId(m.getSupersedesId(), validExistingIds);
+                if (m.getSupersedesId() != null && supersedesId == null) {
+                    log.warn("蒸馏更正引用不在候选清单，降级为新增：sessionId={} supersedesId={}",
+                            sessionId, m.getSupersedesId());
+                }
+                // save 内部 finally 会清 TenantContext；每次调用前重建身份快照。
+                TenantContext.set(tenantId, userId);
                 LongTermMemoryService.WriteResult result =
-                        memoryService.save(tenantId, userId, m.getContent(), "DISTILL", null);
-                // 恢复 save() 清理掉的上下文（save 内部 finally 清 TenantContext，此处循环还要继续用）
+                        memoryService.save(tenantId, userId, m.getContent(), "DISTILL",
+                                sourceTurnId, sessionId, "MODEL_INFERRED", "GLOBAL", null, supersedesId);
+                // 恢复 save() 清理掉的上下文（循环后续还要用）
                 TenantContext.set(tenantId, userId);
                 if (result == LongTermMemoryService.WriteResult.OK
                         || result == LongTermMemoryService.WriteResult.DEGRADED) {
                     written++;
+                    actuallyWritten.add(m);
+                    // 新条已落库才停用旧条：顺序保证"先有新事实、再撤旧事实"，中断也不会丢信息。
+                    // supersede 内部设/清身份，调用后重建供第 5 步 summary UPDATE 使用。
+                    if (supersedesId != null) {
+                        memoryService.supersede(supersedesId, tenantId, userId);
+                        TenantContext.set(tenantId, userId);
+                    }
                 } else {
                     log.warn("蒸馏记忆写入返回 {}：sessionId={} kind={}", result, sessionId, m.getKind());
                 }
@@ -249,9 +299,9 @@ public class SessionDistillationService {
             memoriesWrittenCounter.increment(written);
 
             // 5. 置摘要 DONE（写 summary_json）。上下文已在步骤 4 每条后重建。
-            // 用 serializeSummary 强制把 PII 过滤后的 accepted 覆盖原始 memories——
-            // 否则模型产出里命中 PII、未写库的条目会原样落进 summary_json（本次修复的缺陷）。
-            String summaryJson = serializeSummary(parsed, accepted, objectMapper);
+            // 用 serializeSummary 强制把「真正写入」的条目覆盖原始 memories——
+            // 命中 PII、墓碑拒写、去重跳过、未写库的条目一律不进摘要（codex P1-2/P1-3）。
+            String summaryJson = serializeSummary(parsed, actuallyWritten, objectMapper);
             if (summary != null) {
                 summary.setStatus("DISTILL_DONE");
                 summary.setSummaryJson(summaryJson);
@@ -370,15 +420,45 @@ public class SessionDistillationService {
         return String.join("\n\n", parts);
     }
 
-    /** 调真实小模型，要求严格 JSON；去掉可能的 ```json 代码围栏后交严格解析。 */
-    private String callSmallForJson(String transcript, int maxMemories) throws Exception {
+    /**
+     * 调真实小模型，要求严格 JSON；去掉可能的 ```json 代码围栏后交严格解析。
+     *
+     * <p>V12 更正语义：把该用户已有 ACTIVE 记忆（id + 内容）作为「已有记忆清单」喂给模型，
+     * 让它判断新事实是否覆盖某条旧记忆——这是 design §3.2「蒸馏时 conflict 提示」的落地。
+     * 清单为空时 prompt 带空数组，模型自然不会输出 supersedesId，行为退化为只新增。
+     *
+     * @param transcript        对话文本
+     * @param maxMemories       产出记忆上限
+     * @param existingMemories  已有记忆（id + content），来自 memoryService.listActiveForCorrection
+     */
+    private String callSmallForJson(String transcript, int maxMemories,
+                                    List<LongTermMemory> existingMemories) throws Exception {
+        StringBuilder existing = new StringBuilder("[");
+        if (existingMemories != null) {
+            for (int i = 0; i < existingMemories.size(); i++) {
+                if (i > 0) {
+                    existing.append(',');
+                }
+                LongTermMemory m = existingMemories.get(i);
+                // 只暴露 id 与内容；用 Jackson 转义内容里的引号/换行，避免破坏 JSON 形状
+                existing.append("{\"id\":").append(m.getId())
+                        .append(",\"content\":").append(objectMapper.writeValueAsString(m.getContent()))
+                        .append('}');
+            }
+        }
+        existing.append(']');
         String system = "你是会话记忆蒸馏器。只输出一个 JSON 对象，不要任何额外文字、不要代码围栏。"
                 + "格式严格为 {\"summary\":\"整段会话的结构化摘要(中文,不超过200字)\","
-                + "\"memories\":[{\"content\":\"值得长期记住的稳定事实或偏好,一句话,中文\",\"kind\":\"PREFERENCE或FACT\"}]}。"
+                + "\"memories\":[{\"content\":\"值得长期记住的稳定事实或偏好,一句话,中文\","
+                + "\"kind\":\"PREFERENCE或FACT\",\"supersedesId\":null或要覆盖的已有记忆id}]}。"
                 + "memories 最多 " + maxMemories + " 条，没有值得记的就返回空数组。"
+                + "若某条新事实与『已有记忆清单』中某条表达同一偏好/事实、只是更准确或更新，"
+                + "把 supersedesId 设为那条已有记忆的 id（表示更正覆盖）；否则 supersedesId 用 null。"
+                + "supersedesId 只能取清单里出现过的 id，不得编造。"
                 + "严禁写入手机号、身份证号、订单号、银行卡号、单笔金额等 PII 或一次性业务数据。"
                 + "只提炼可跨会话复用的稳定信息；一次性问答、寒暄、临时任务不要写入。";
-        String user = "<transcript>\n" + transcript + "\n</transcript>";
+        String user = "<existing_memories>" + existing + "</existing_memories>\n"
+                + "<transcript>\n" + transcript + "\n</transcript>";
         ModelCallResult result = modelGateway.callSmall(List.of(
                 ModelMessage.system(system), ModelMessage.user(user)));
         String text = result.getText() == null ? "" : result.getText().trim();

@@ -2,7 +2,9 @@ package com.ai.memory;
 
 import com.ai.common.RedisKeys;
 import com.ai.config.AiCsProperties;
+import com.ai.service.MemoryDiagnosticsService;
 import com.ai.service.SessionSummaryQueryService;
+import com.ai.service.SessionSummaryQueryService.SummaryItem;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
@@ -49,6 +51,7 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
     private final SessionSummaryQueryService queryService;
     private final AiCsProperties properties;
     private final StringRedisTemplate redisTemplate;
+    private final MemoryDiagnosticsService diagnosticsService;
     private final Counter injectedCounter;
     private final Counter failedCounter;
 
@@ -63,10 +66,12 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
     public SessionSummaryInjectionMiddleware(SessionSummaryQueryService queryService,
                                              AiCsProperties properties,
                                              StringRedisTemplate redisTemplate,
+                                             MemoryDiagnosticsService diagnosticsService,
                                              MeterRegistry meterRegistry) {
         this.queryService = queryService;
         this.properties = properties;
         this.redisTemplate = redisTemplate;
+        this.diagnosticsService = diagnosticsService;
         this.injectedCounter = meterRegistry.counter("aics.memory.summary.injected");
         this.failedCounter = meterRegistry.counter("aics.memory.summary.injection.failed");
     }
@@ -124,22 +129,24 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
             return next.apply(input);
         }
         try {
-            List<String> summaries = queryService.recentSummaries(identity.tenantId(), identity.userId());
-            if (summaries.isEmpty()) {
+            List<SummaryItem> items = queryService.recentSummaryItems(identity.tenantId(), identity.userId());
+            if (items.isEmpty()) {
                 return next.apply(input);
             }
             Msg reminder = Msg.builder()
                     .role(MsgRole.USER)
                     .name("system")
-                    .content(TextBlock.builder().text(render(summaries)).build())
+                    .content(TextBlock.builder().text(render(items.stream().map(SummaryItem::text).toList())).build())
                     .metadata(Map.of(Msg.METADATA_SYNTHETIC, true))
                     .build();
             List<Msg> messages = input.messages() != null
                     ? new ArrayList<>(input.messages()) : new ArrayList<>();
             messages.add(reminder);
             injectedCounter.increment();
+            // 诊断：把实际注入的摘要 ID 记入 trace（与召回 trace 同表，按 createdAt 时序对齐）
+            recordTrace(identity, items);
             log.info("跨会话摘要注入：tenant={} user={} session={} summaries={}",
-                    identity.tenantId(), identity.userId(), identity.sessionId(), summaries.size());
+                    identity.tenantId(), identity.userId(), identity.sessionId(), items.size());
             return next.apply(new ReasoningInput(messages, input.tools(), input.options()));
         } catch (Exception e) {
             // DB/解析故障降级：本轮不注入但对话照常。注意删掉去重键，让下一轮能重试注入，
@@ -153,6 +160,19 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
             log.warn("跨会话摘要注入降级（本轮不注入）：{}", e.getMessage());
             return next.apply(input);
         }
+    }
+
+    /**
+     * 把实际注入的摘要 ID 写入诊断 trace（V12 codex P1-5）。
+     *
+     * <p>与召回 trace 共用一张表、按 createdAt 时序对齐；摘要通道只填 summaryIds/summaryCount，
+     * 候选/淘汰/注入条目字段留空字符串。诊断写失败只 WARN，不阻断对话。
+     */
+    private void recordTrace(ToolIdentity identity, List<SummaryItem> items) {
+        String idsJson = "[" + items.stream().map(s -> String.valueOf(s.id()))
+                .reduce((a, b) -> a + "," + b).orElse("") + "]";
+        diagnosticsService.recordSummary(identity.tenantId(), identity.userId(),
+                identity.sessionId(), idsJson, items.size());
     }
 
     /** 注入段文本格式：与 M2 召回段同层，位于 user_input 之外。 */

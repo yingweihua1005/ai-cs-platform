@@ -84,6 +84,9 @@ public class DomainAgentRegistry {
     /** 跨会话摘要查询（2026-12-12）：领域 Agent 与主 Agent 共用同一摘要注入语义。 */
     private final com.ai.service.SessionSummaryQueryService sessionSummaryQueryService;
 
+    /** 注入诊断服务（V12）：摘要注入写 trace，与主 Runtime 同表，经 service 访问。 */
+    private final com.ai.service.MemoryDiagnosticsService memoryDiagnosticsService;
+
     /** Redis 去重键（2026-12-12）：StringRedisTemplate 与主 Runtime 同源。 */
     private final org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
 
@@ -208,7 +211,8 @@ public class DomainAgentRegistry {
         // 2026-12-12 跨会话摘要注入（order=2，最后注入）：领域 Agent 与主 Agent 共用同一中间件与去重键语义。
         com.ai.memory.SessionSummaryInjectionMiddleware summaryInjection =
                 new com.ai.memory.SessionSummaryInjectionMiddleware(
-                        sessionSummaryQueryService, properties, redisTemplate, meterRegistry);
+                        sessionSummaryQueryService, properties, redisTemplate,
+                        memoryDiagnosticsService, meterRegistry);
         // 修复 9：领域 Agent 同款调用前输入准入（order=0，全链最内层），与主 Agent 共用配置口径。
         com.ai.agent.memory.InputTokenBudgetMiddleware inputTokenBudget =
                 new com.ai.agent.memory.InputTokenBudgetMiddleware(properties.getToken(), meterRegistry);

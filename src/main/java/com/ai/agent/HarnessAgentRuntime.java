@@ -124,6 +124,9 @@ public class HarnessAgentRuntime {
     /** 召回 id 编解码（M2）。 */
     private final RecalledIdsCodec recalledIdsCodec;
 
+    /** 注入诊断服务（V12，codex P1-5）：中间件经此写 trace，不直接依赖 repository。 */
+    private final com.ai.service.MemoryDiagnosticsService memoryDiagnosticsService;
+
     /** 跨会话摘要查询（2026-12-12）：新会话首轮注入历史摘要，支撑连续性。 */
     private final SessionSummaryQueryService sessionSummaryQueryService;
 
@@ -281,14 +284,16 @@ public class HarnessAgentRuntime {
         log.info("MCP 工具注册完成：servers={} total={} identityGuarded={}",
                 mcpClientRegistry.all().size(), toolkit.getToolNames().size(), guarded);
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
-                embeddingClient, esLtmStore, longTermMemoryService, properties,
-                redisTemplate, recalledIdsCodec);
+                embeddingClient, esLtmStore, longTermMemoryService,
+                memoryDiagnosticsService, properties,
+                redisTemplate, recalledIdsCodec, meterRegistry);
         // 2026-12-12 修复 2：会话状态冷启动恢复（order=1，先于守卫）。
         ContextRecoveryMiddleware contextRecovery = new ContextRecoveryMiddleware(
                 turnRepository, properties, meterRegistry);
         // 2026-12-12 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要。
         SessionSummaryInjectionMiddleware summaryInjection = new SessionSummaryInjectionMiddleware(
-                sessionSummaryQueryService, properties, redisTemplate, meterRegistry);
+                sessionSummaryQueryService, properties, redisTemplate,
+                memoryDiagnosticsService, meterRegistry);
         // 修复 9：调用前输入 token 准入（order=0，全链最内层最后执行），看到所有注入后的最终输入；
         // 配置 max-input-tokens 留空时自动透传，不改既有行为。
         com.ai.agent.memory.InputTokenBudgetMiddleware inputTokenBudget =

@@ -355,6 +355,7 @@ class ContextRecoveryMiddlewareTest {
         int summary = new com.ai.memory.SessionSummaryInjectionMiddleware(
                 mock(com.ai.service.SessionSummaryQueryService.class), new AiCsProperties(),
                 mock(org.springframework.data.redis.core.StringRedisTemplate.class),
+                mock(com.ai.service.MemoryDiagnosticsService.class),
                 new SimpleMeterRegistry()).order();
 
         // 恢复必须最先执行（注入历史先于压缩守卫可见）

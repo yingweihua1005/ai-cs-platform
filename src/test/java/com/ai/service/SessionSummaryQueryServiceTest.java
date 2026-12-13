@@ -85,6 +85,7 @@ class SessionSummaryQueryServiceTest {
 
     private static SessionSummary summary(long sessionId, String json, LocalDateTime createdAt) {
         SessionSummary s = new SessionSummary();
+        s.setId(sessionId);
         s.setSessionId(sessionId);
         s.setTenantId(1L);
         s.setUserId("u1");

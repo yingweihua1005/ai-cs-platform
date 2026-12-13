@@ -1,7 +1,11 @@
 package com.ai.controller;
 
 import com.ai.common.ApiResponse;
+import com.ai.common.BizException;
+import com.ai.common.ErrorCode;
+import com.ai.common.TenantContext;
 import com.ai.dto.MemoryItemView;
+import com.ai.service.LongTermMemoryService;
 import com.ai.service.MemoryDeleteService;
 import com.ai.service.MemoryQueryService;
 import java.util.List;
@@ -11,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,6 +35,7 @@ public class MemoryController {
 
     private final MemoryQueryService queryService;
     private final MemoryDeleteService deleteService;
+    private final LongTermMemoryService memoryService;
 
     /**
      * 列出当前用户的长期记忆。
@@ -63,5 +69,23 @@ public class MemoryController {
     @DeleteMapping
     public ResponseEntity<ApiResponse<Map<String, Integer>>> deleteAll() {
         return ResponseEntity.ok(ApiResponse.success(Map.of("deleted", deleteService.deleteAll())));
+    }
+
+    /**
+     * 人工重放当前用户的 FAILED 记忆（V12 codex P1-6）：清退避、置 PENDING 供补偿任务下一轮捞起。
+     *
+     * <p>身份从 TenantContext 取（过滤器注入），不接受请求参数传 tenant/user。
+     *
+     * @return 本次重置条数
+     */
+    @PostMapping("/replay-failed")
+    public ResponseEntity<ApiResponse<Map<String, Integer>>> replayFailed() {
+        TenantContext.Identity identity = TenantContext.current();
+        if (identity == null || identity.getTenantId() == null
+                || identity.getUserId() == null || identity.getUserId().isBlank()) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
+        int reset = memoryService.replayFailed(identity.getTenantId(), identity.getUserId());
+        return ResponseEntity.ok(ApiResponse.success(Map.of("reset", reset)));
     }
 }
