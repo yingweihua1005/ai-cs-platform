@@ -6,11 +6,12 @@ import com.ai.common.TenantContext;
 import com.ai.entity.LongTermMemory;
 import com.ai.entity.MemoryDeleteAudit;
 import com.ai.entity.MemoryDeleteTombstone;
-import com.ai.memory.EsLtmStore;
+import com.ai.entity.MemoryEsDeleteOutbox;
 import com.ai.memory.MemoryContentHash;
 import com.ai.repository.LongTermMemoryRepository;
 import com.ai.repository.MemoryDeleteAuditRepository;
 import com.ai.repository.MemoryDeleteTombstoneRepository;
+import com.ai.repository.MemoryEsDeleteOutboxRepository;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -20,22 +21,21 @@ import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 长期记忆合规删除服务（2026-12-12，用户数据主权）。
+ * 长期记忆合规删除服务（V10 + V12 修正）。
  *
- * <p><b>事实源优先 + 不复活</b>：删得以 MySQL 置 {@code DELETED} 为权威动作；随后写 tombstone
- * （内容哈希，堵住蒸馏/工具复活）、删 ES 派生文档、写 append-only 审计。ES 删除失败不回滚
- * MySQL——召回侧 getByIds 已复核 status，延迟窗口内也不会把已删条目注入。
+ * <p><b>事务边界（codex P0-1 修复）</b>：软删 CAS、墓碑、审计、ES 删除 outbox 四条写入
+ * 全部在同一个数据库事务内——中断时整体回滚，不会出现「已删但没墓碑/没审计」的半状态。
+ * ES 物理删除是外部派生索引操作，不能进 DB 事务，改为 outbox 由独立 job 重试（见 MemoryEsDeleteJob）。
  *
- * <p><b>身份 fail-closed</b>：identity 必须来自 TenantContext（过滤器注入，不可伪造）；
- * 跨租户 id 一律当作不存在（404），不泄漏资源存在性。请求参数不接受 tenant/user。
+ * <p><b>CAS 幂等</b>：软删带 status≠DELETED + version 守卫，并发下只有一个实例 affected=1；
+ * 另一个返回 0，不重复写墓碑/审计。v10 的「先 getById 看状态」检查仍有，但不能替代 CAS。
  *
- * <p><b>幂等</b>：单条重复删除返回已删数量 0、不重复审计；全清以本轮非 DELETED 行为准；
- * tombstone 唯一键 {@code (tenant,user,hash)} 兜住并发。
+ * <p><b>身份 fail-closed</b>：identity 必须来自 TenantContext；跨租户 id 一律 404。
  *
- * <p><b>多实例</b>：本类无状态，删除状态/tombstone/审计全在共享 MySQL，ES 删除幂等
- * （文档不存在视为成功），单例可安全并发。
+ * <p><b>多实例</b>：状态全在共享 MySQL，事务由数据库行锁保证；本类无状态。
  *
  * @author ai-cs-platform
  */
@@ -53,28 +53,25 @@ public class MemoryDeleteService {
     private final LongTermMemoryRepository memoryRepository;
     private final MemoryDeleteTombstoneRepository tombstoneRepository;
     private final MemoryDeleteAuditRepository auditRepository;
-    private final EsLtmStore esLtmStore;
+    private final MemoryEsDeleteOutboxRepository esDeleteOutboxRepository;
     private final MeterRegistry meterRegistry;
 
     private Counter deletedCounter;
-    private Counter esFailedCounter;
 
-    /** 注册删除可观测计数器（成功删除条数 / ES 删除失败次数）。 */
+    /** 注册删除计数器（实际删除条数）。 */
     @jakarta.annotation.PostConstruct
     public void init() {
         this.deletedCounter = meterRegistry.counter("aics.memory.delete.success");
-        this.esFailedCounter = meterRegistry.counter("aics.memory.delete.es_failed");
     }
 
     /**
-     * 单条删除：先置 MySQL DELETED（事实源），再 tombstone → ES → 审计。
+     * 单条删除：事务内 CAS 软删 + 墓碑 + 审计 + ES 删除任务入队。
      *
-     * <p>归属校验：id 不存在或不属于当前用户返回 404（与跨租户同语义，不泄漏存在性）。
-     * 已是 DELETED 视为幂等成功，返回 0 且不重复写墓碑/审计。
+     * <p>已是 DELETED 视为幂等成功返回 0；CAS 冲突（并发另一实例先删）同样返回 0。
      *
-     * @param memoryId 目标记忆 id
      * @return 本次实际置 DELETED 的条数（0 或 1）
      */
+    @Transactional(rollbackFor = Exception.class)
     public int deleteOne(long memoryId) {
         TenantContext.Identity identity = requireIdentity();
         TenantContext.set(identity.getTenantId(), identity.getUserId());
@@ -88,20 +85,21 @@ public class MemoryDeleteService {
                 log.info("记忆已删除，幂等跳过：id={}", memoryId);
                 return 0;
             }
-            int count = softDeleteAndRecord(List.of(m), identity, SCOPE_SINGLE, memoryId);
-            log.info("单条记忆删除完成：id={} tenant={} user={}", memoryId,
-                    identity.getTenantId(), identity.getUserId());
-            return count;
+            int deleted = softDeleteAndRecord(List.of(m), identity, SCOPE_SINGLE, memoryId);
+            log.info("单条记忆删除完成：id={} tenant={} user={} deleted={}",
+                    memoryId, identity.getTenantId(), identity.getUserId(), deleted);
+            return deleted;
         } finally {
             TenantContext.clear();
         }
     }
 
     /**
-     * 全量清空当前用户长期记忆（不动 session_summary——那是会话存档，按用户拍板范围）。
+     * 全量清空当前用户长期记忆（不动 session_summary——按用户拍板范围）。
      *
      * @return 本次实际置 DELETED 的条数
      */
+    @Transactional(rollbackFor = Exception.class)
     public int deleteAll() {
         TenantContext.Identity identity = requireIdentity();
         TenantContext.set(identity.getTenantId(), identity.getUserId());
@@ -124,15 +122,16 @@ public class MemoryDeleteService {
     }
 
     /**
-     * 执行软删主链路：MySQL 置 DELETED → 每条写 tombstone → 删 ES → 写一条审计。
+     * 事务内执行删除四件事：CAS 软删 → 墓碑 → ES 删除任务入队 → 审计。
      *
-     * <p>顺序理由：MySQL 是事实源必须先落；tombstone 比 ES 更关键（防复活），故紧随其后；
-     * ES 删除失败只记数不抛（事实源已删，召回侧复核拦截）；审计最后写，记录"本次实际删了几条"。
+     * <p>顺序理由：CAS 软删是权威动作且决定幂等；只有 affected=1 的行才写墓碑与入队；
+     * 墓碑防内容复活，比 ES 派生索引清理更关键；审计最后写实际删除条数。
+     * 任一步抛异常，事务整体回滚（MySQL 状态不变）。
      *
-     * @param targets   待删条目（调用方已按身份过滤且排除 DELETED）
-     * @param identity  当前身份
-     * @param scope     审计范围 SINGLE/ALL
-     * @param memoryId  单条删除目标 id；全清传 null
+     * @param targets  已按身份过滤、排除 DELETED 的候选
+     * @param identity 当前身份
+     * @param scope    审计范围 SINGLE / ALL
+     * @param memoryId 单条目标；全清为 null
      * @return 实际删除条数
      */
     private int softDeleteAndRecord(List<LongTermMemory> targets, TenantContext.Identity identity,
@@ -140,29 +139,23 @@ public class MemoryDeleteService {
         LocalDateTime now = LocalDateTime.now();
         int deleted = 0;
         for (LongTermMemory m : targets) {
-            // 1. MySQL 事实源置 DELETED（权威动作；按 id 更新，租户条件由拦截器兜底）
-            m.setStatus(LongTermMemory.STATUS_DELETED);
-            m.setDeletedAt(now);
-            memoryRepository.updateById(m);
-
-            // 2. tombstone：内容哈希落库，防蒸馏/工具把同一内容原样写回
+            // version 为 NULL 的历史行按 0 处理（V12 迁移已回填，防御性兜底）
+            int version = m.getVersion() == null ? 0 : m.getVersion();
+            if (!memoryRepository.casSoftDelete(m.getId(), version, now)) {
+                // 并发删除或版本变化：不写墓碑/入队/计数，避免重复副作用
+                log.info("删除 CAS 未命中（并发已删或版本变化）：id={}", m.getId());
+                continue;
+            }
             String hash = MemoryContentHash.hash(identity.getTenantId(), identity.getUserId(), m.getContent());
             saveTombstone(identity, hash, now);
-
-            // 3. ES 派生索引删除：失败记 ERROR + counter，不回滚 MySQL 事实源
-            try {
-                esLtmStore.delete(m.getId());
-            } catch (Exception e) {
-                esFailedCounter.increment();
-                log.error("记忆 ES 删除失败（MySQL 已置 DELETED，召回侧复核拦截）：id={} reason={}",
-                        m.getId(), e.getMessage());
-            }
+            enqueueEsDelete(identity, m.getId(), now);
             deleted++;
         }
-        deletedCounter.increment(deleted);
-
-        // 4. append-only 审计：只记范围与条数，不含正文
-        saveAudit(identity, scope, memoryId, deleted, now);
+        if (deleted > 0) {
+            deletedCounter.increment(deleted);
+            // append-only 审计：只记范围与条数，不含正文；只在真删了条目时写一条
+            saveAudit(identity, scope, memoryId, deleted, now);
+        }
         return deleted;
     }
 
@@ -179,8 +172,25 @@ public class MemoryDeleteService {
         try {
             tombstoneRepository.save(tombstone);
         } catch (org.springframework.dao.DuplicateKeyException e) {
-            // 并发删除同一内容：唯一键兜底，墓碑已存在，语义成立
             log.debug("墓碑并发写入命中唯一键，视为已存在：user={}", identity.getUserId());
+        }
+    }
+
+    /** ES 删除任务入队：同一事务内落库，job 异步删派生索引并重试。 */
+    private void enqueueEsDelete(TenantContext.Identity identity, long memoryId, LocalDateTime now) {
+        try {
+            MemoryEsDeleteOutbox task = new MemoryEsDeleteOutbox();
+            task.setTenantId(identity.getTenantId());
+            task.setUserId(identity.getUserId());
+            task.setMemoryId(memoryId);
+            task.setStatus(MemoryEsDeleteOutbox.STATUS_PENDING);
+            task.setAttempts(0);
+            task.setNextRetryAt(null);
+            task.setCreatedAt(now);
+            task.setUpdatedAt(now);
+            esDeleteOutboxRepository.save(task);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            log.debug("ES 删除任务已入队（唯一键命中）：id={}", memoryId);
         }
     }
 
@@ -198,7 +208,7 @@ public class MemoryDeleteService {
         auditRepository.save(audit);
     }
 
-    /** 读取当前身份；无身份即 401（fail-closed，正常请求由过滤器已挡）。 */
+    /** 读取当前身份；无身份即 401。 */
     private TenantContext.Identity requireIdentity() {
         TenantContext.Identity identity = TenantContext.current();
         if (identity == null || identity.getTenantId() == null

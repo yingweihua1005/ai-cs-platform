@@ -459,6 +459,30 @@ public class AiCsProperties {
          * 取 1 小时覆盖典型会话时长；到期后同会话可再注入一次，摘要内容稳定无副作用。
          */
         private Long summaryInjectionDedupTtlSeconds = 3_600L;
+
+        /**
+         * 相关性分数门槛（V12，codex P1-4）：kNN 返回的 score 低于本值时不注入。
+         *
+         * <p>默认 0（不过滤）——ES cosine score 需在实际样本上校准后再调高，
+         * 贸然设阈值会把所有记忆挡掉。诊断 trace 记录原始分数供校准。
+         */
+        private Float minScore = 0.0F;
+
+        /** ES 删除重试队列单批上限（V12）。 */
+        private Integer esDeleteBatchSize = 100;
+
+        /** ES 删除重试队列扫描间隔（毫秒，V12）。 */
+        private Integer esDeleteIntervalMs = 10_000;
+
+        /**
+         * 会话级记忆的有效期（毫秒，默认 24h；V12 有效期链路）。
+         *
+         * <p>对齐 design-context-memory.md §3.2「expires_at（TTL 归档）」：
+         * 当记忆被标记为 {@code SESSION_BOUND} 或 {@code scope=SESSION} 且调用方未显式给
+         * expiresAt 时，按本值自动赋 TTL；到期后 ES kNN 与 MySQL 回表双重过滤，不再注入。
+         * 稳定偏好（GLOBAL/MODEL_INFERRED）不设 TTL，永久有效。
+         */
+        private Long sessionMemoryTtlMs = 86_400_000L;
     }
 
     /**
@@ -487,6 +511,14 @@ public class AiCsProperties {
 
         /** 蒸馏产出的记忆条数上限，默认 3。 */
         private Integer maxMemories = 3;
+
+        /**
+         * 蒸馏冲突识别喂给模型的已有记忆条数上限（V12 更正语义，默认 20）。
+         *
+         * <p>有界防 prompt 撑爆；取该用户最近 ACTIVE 未过期记忆。模型据此判断新事实是否覆盖旧条目，
+         * 输出 supersedesId。取不到/关闭更正时用空清单，行为退化为"只新增不更正"，不影响主链。
+         */
+        private Integer correctionCandidateLimit = 20;
 
         /** 蒸馏最大重试次数，超限置 DISTILL_FAILED，默认 3。 */
         private Integer maxRetries = 3;

@@ -2,6 +2,7 @@ package com.ai.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,12 +84,26 @@ class M3DistillationUnitTest {
     }
 
     @Test
+    void validateSupersedesIdRejectsHallucinatedAndCrossUserIds() {
+        java.util.Set<Long> candidates = java.util.Set.of(3L, 7L, 11L);
+        assertEquals(7L, SessionDistillationService.validateSupersedesId(7L, candidates),
+                "清单内的合法 id 原样保留");
+        assertNull(SessionDistillationService.validateSupersedesId(999L, candidates),
+                "模型幻觉的 id 必须归 null，降级为新增");
+        assertNull(SessionDistillationService.validateSupersedesId(3L, java.util.Set.of()),
+                "空候选清单不接受任何更正");
+        assertNull(SessionDistillationService.validateSupersedesId(null, candidates),
+                "无更正引用保持 null");
+    }
+
+    @Test
     void distillationConfigDefaultsAreSane() {
         AiCsProperties.Distillation cfg = new AiCsProperties.Distillation();
         assertEquals(Boolean.TRUE, cfg.getEnabled());
         assertEquals(600_000L, cfg.getIdleTimeoutMs());
         assertEquals(60_000, cfg.getScanIntervalMs());
         assertEquals(3, cfg.getMaxMemories());
+        assertEquals(20, cfg.getCorrectionCandidateLimit(), "更正候选有界，默认 20");
         assertEquals(3, cfg.getMaxRetries());
         assertEquals(List.of(1_000L, 5_000L, 15_000L), cfg.getRetryDelaysMs());
         assertEquals(3_600_000L, cfg.getFailedRecheckIntervalMs());

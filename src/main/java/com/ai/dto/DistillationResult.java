@@ -23,11 +23,22 @@ public class DistillationResult {
     /** 0~3 条值得长期记住的稳定事实（走 M2 写路径入长期记忆）。 */
     private List<Memory> memories;
 
-    /** 单条记忆：内容 + 类别（PREFERENCE / FACT 等，仅做审计分类，不影响写路径）。 */
+    /**
+     * 单条记忆：内容 + 类别（PREFERENCE / FACT 等，仅做审计分类，不影响写路径）
+     * + 可选的更正引用（V12：模型识别本条覆盖了某条已有记忆时给出其 id）。
+     */
     @Data
     @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Memory {
         private String content;
         private String kind;
+
+        /**
+         * 被本条覆盖的旧记忆 ID（V12 更正语义）。
+         *
+         * <p>由蒸馏 prompt 在同义覆盖时给出。模型可能幻觉出不存在的 id，代码侧会做归属校验
+         * （见 LongTermMemoryService#supersede），无效引用被忽略，绝不影响新条写入。
+         */
+        private Long supersedesId;
     }
 }

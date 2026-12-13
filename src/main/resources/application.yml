@@ -236,6 +236,13 @@ ai:
       summary-injection-enabled: ${AICS_MEMORY_SUMMARY_INJECTION_ENABLED:true}
       summary-injection-limit: ${AICS_MEMORY_SUMMARY_INJECTION_LIMIT:3}
       summary-injection-dedup-ttl-seconds: ${AICS_MEMORY_SUMMARY_INJECTION_DEDUP_TTL_SECONDS:3600}
+      # V12 相关性门槛：默认 0 不过滤，等真实样本校准 score 后再调高（trace 记录原始分数）。
+      min-score: ${AICS_MEMORY_MIN_SCORE:0.0}
+      # V12 ES 删除重试队列：软删事务内入队，job 异步删派生索引并退避重试。
+      es-delete-batch-size: ${AICS_MEMORY_ES_DELETE_BATCH_SIZE:100}
+      es-delete-interval-ms: ${AICS_MEMORY_ES_DELETE_INTERVAL_MS:10000}
+      # V12 有效期链路：SESSION_BOUND / scope=SESSION 且未显式给 expiresAt 时按此 TTL 归档（默认 24h）
+      session-memory-ttl-ms: ${AICS_MEMORY_SESSION_TTL_MS:86400000}
 
     distillation:
       # 会话蒸馏（M3）：空闲超时 → 关闭会话 → 异步小模型蒸馏成摘要 + 0~3 条长期记忆。
@@ -247,6 +254,8 @@ ai:
       batch-size: ${AICS_DISTILLATION_BATCH_SIZE:20}
       max-input-tokens: ${AICS_DISTILLATION_MAX_INPUT_TOKENS:8000}
       max-memories: ${AICS_DISTILLATION_MAX_MEMORIES:3}
+      # V12 更正语义：喂给模型做冲突识别的已有记忆条数上限（有界防 prompt 撑爆）
+      correction-candidate-limit: ${AICS_DISTILLATION_CORRECTION_CANDIDATE_LIMIT:20}
       max-retries: ${AICS_DISTILLATION_MAX_RETRIES:3}
       # 重试间隔（毫秒，递增）：第 1/2/3 次失败分别等 1s/5s/15s
       retry-delays-ms: 1000,5000,15000

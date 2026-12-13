@@ -75,6 +75,45 @@ public class LongTermMemory {
     /** 产生该记忆的轮次 ID（M2 审计溯源）。 */
     private Long sourceTurnId;
 
+    /**
+     * 产生该记忆的会话 ID（V12 来源语义修正）。
+     *
+     * <p>MANUAL 路径只有 sessionId、拿不到 turnId，因此不再把 sessionId 误塞进 sourceTurnId，
+     * 而是写本字段；DISTILL 路径两者都写（末轮 turn + session）。
+     */
+    private Long sourceSessionId;
+
+    /**
+     * 断言类型（V12）：USER_CONFIRMED（用户明确要求记住）/ MODEL_INFERRED（模型提炼）/ SESSION_BOUND（仅本会话有效）。
+     *
+     * <p>当前工具与蒸馏都由模型主动提炼，默认写 MODEL_INFERRED；USER_CONFIRMED 的显式入口留待产品拍板。
+     */
+    private String assertionType;
+
+    /** 作用范围（V12）：GLOBAL（跨会话）/ SESSION（仅本会话），默认 GLOBAL。 */
+    private String scope;
+
+    /** 更正语义（V12）：本条替代的旧记忆 ID；旧条置 INACTIVE，新条保留指向以便解释来源。 */
+    private Long supersedesId;
+
+    /**
+     * 乐观锁版本（V12）：每次条件更新 +1。
+     *
+     * <p>向量化完成/补偿成功都带 {@code version + status=ACTIVE + deleted_at IS NULL} 守卫，
+     * 一旦用户在向量化窗口内删除，affected rows=0，旧实体绝无可能把状态覆盖回 ACTIVE。
+     */
+    private Integer version;
+
+    /** 内容哈希（V12）：sha256(tenant:user:content.trim())，唯一键防重复写入与重复蒸馏。 */
+    private String contentHash;
+
+    /**
+     * 下次补偿时间（V12）：失败按 attempt 退避，NULL 表示立即可补。
+     *
+     * <p>与 PENDING/FAILED 混合扫描配合：PENDING 优先、退避未到期的不占批次。
+     */
+    private java.time.LocalDateTime nextRetryAt;
+
     /** 创建时间。 */
     private LocalDateTime createdAt;
 
