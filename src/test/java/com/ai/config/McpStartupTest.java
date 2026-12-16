@@ -1,7 +1,9 @@
 package com.ai.config;
 
+import io.modelcontextprotocol.spec.McpSchema;
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,6 +19,38 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @ExtendWith(OutputCaptureExtension.class)
 class McpStartupTest {
+
+    /** AT-MCP-07：直接检查 SDK 返回类型的名称边界，不建立网络连接。 */
+    @Test
+    void atMcp07ValidatesBeforeSdkCanOverwriteNames() {
+        String prefix = "main-mcp__";
+        String longest = "a".repeat(64 - prefix.length());
+        var valid = McpSchema.Tool.builder().name(longest).build();
+        assertDoesNotThrow(() -> ValidatingMcpClient.validateNames(prefix, List.of(valid)));
+        assertThrows(IllegalStateException.class,
+                () -> ValidatingMcpClient.validateNames(prefix, List.of(valid, valid)));
+        for (String raw : List.of(longest + "a", "bad.name", " ")) {
+            // 直接用反序列化入口的 record，避免 Builder 提前拒绝空白名称。
+            var invalid = new McpSchema.Tool(raw, null, null, null, null, null, null);
+            assertThrows(IllegalStateException.class,
+                    () -> ValidatingMcpClient.validateNames(prefix, List.of(invalid)));
+        }
+    }
+
+    /** AT-MCP-07：在启动校验中拒绝非法或重复的客户端 ID。 */
+    @Test
+    void atMcp07RejectsInvalidClientIds() {
+        var first = new AiCsProperties.Mcp.Client();
+        var second = new AiCsProperties.Mcp.Client();
+        first.setId("bad.id");
+        second.setId(first.getId());
+        var properties = new AiCsProperties();
+        properties.getMcp().setClients(List.of(first, second));
+        var validator = new StartupConfigValidator(properties, new StandardEnvironment(), null, null, null);
+        String error = assertThrows(IllegalStateException.class, validator::afterPropertiesSet).getMessage();
+        assertTrue(error.contains("clients[0].id"));
+        assertTrue(error.contains("重复 id"));
+    }
 
     /** 持续离线时实际建连两次，只等待一次，异常指向端点且输出不含密钥。 */
     @Test

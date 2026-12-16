@@ -1,11 +1,15 @@
 package com.ai.tool;
 
+import com.ai.config.AiCsProperties;
 import com.ai.config.McpClientRegistry;
 import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.Toolkit;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -32,7 +36,41 @@ public class McpToolRegistrar {
     }
 
     /**
-     * 先逐个检查来源及重名，再写入目标，避免 SDK 对同名工具的覆盖导致调用目标和签名不一致。
+     * 领域排除仅修改当前 Agent 的工具集。完整名精确匹配，旧的原始名对每个绑定来源都生效，
+     * 避免升级后被禁用的工具重新开放。按已知前缀构造候选名，工具名本身可以含双下划线。
+     * @param target 领域独占的空工具集
+     * @param domain 当前领域与所绑客户端
+     * @return 实际排除的完整名称，便于核对生效范围
+     */
+    public Set<String> registerDomain(Toolkit target, AiCsProperties.Agent.Domain domain) {
+        register(target, domain.getMcpClients());
+        Set<String> excluded = new LinkedHashSet<>();
+        List<String> rules = domain.getExcludeTools();
+        if (rules == null || rules.isEmpty()) {
+            return excluded;
+        }
+        for (String rule : rules) {
+            boolean matched = target.getTool(rule) != null;
+            if (matched) {
+                excluded.add(rule);
+            }
+            for (String id : domain.getMcpClients()) {
+                String name = registry.all().get(id).client().toolPrefix() + rule;
+                if (target.getTool(name) != null) {
+                    matched = true;
+                    excluded.add(name);
+                }
+            }
+            if (!matched) {
+                log.warn("领域 {} exclude-tools 引用不存在的工具 {}", domain.getId(), rule);
+            }
+        }
+        excluded.forEach(target::removeTool);
+        return excluded;
+    }
+
+    /**
+     * 只按已带客户端前缀的最终名称检查冲突。先校验全部来源，再写入目标，防止部分注册。
      * @param target 启动中尚未交付的工具集
      * @param clientIds 本次要装入的客户端 ID
      * @throws IllegalStateException 来源不存在或名称冲突，目标保持原样

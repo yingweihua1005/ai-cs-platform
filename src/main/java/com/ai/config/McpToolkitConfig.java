@@ -83,7 +83,7 @@ public class McpToolkitConfig {
     }
 
     /**
-     * 每次尝试都新建客户端与独立工具集。SDK 2.0.4 的 registerMcpClient 会关闭注册失败的客户端，
+     * 每次尝试都新建客户端与独立工具集。SDK 2.0.4 的 MCP 注册流程会关闭注册失败的客户端，
      * 因此不能在重试时复用上一次的连接或已写入部分工具的 Toolkit。
      * @param client 端点配置
      * @param url 已拼接的 MCP 地址
@@ -94,7 +94,12 @@ public class McpToolkitConfig {
         Toolkit toolkit = new Toolkit();
         McpClientWrapper wrapper = McpClientBuilder.create(client.getId())
                 .streamableHttpTransport(url).timeout(timeout).initializationTimeout(timeout).buildSync();
-        toolkit.registerMcpClient(wrapper).block();
+        // 前缀只作用于模型名称，SDK 另存远端原名，tools/call 无需拆串或维护映射。
+        String prefix = client.toolPrefix();
+        toolkit.registration()
+                .mcpClient(new ValidatingMcpClient(wrapper, prefix))
+                .mcpToolNamePrefix(prefix)
+                .apply();
         return toolkit;
     }
 

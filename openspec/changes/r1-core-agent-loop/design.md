@@ -167,14 +167,22 @@ R1 只做 traceId + 结构化日志 + 本地诊断落库，**不引入 Langfuse*
 
 - 启动时对配置的工具端点做 `tools/list`，用返回的 name / description / inputSchema 注册
   Function Calling 定义。每个实例按客户端独立建立连接。每次尝试用新的 SDK 客户端及独立 Toolkit
-  执行 `registerMcpClient`，成功后由注册表持有。失败连接交给 SDK 关闭，后续端点失败时释放先前成功的连接。
+  执行 `registration().mcpClient(...).mcpToolNamePrefix(...).apply()`，成功后由注册表持有。
+  失败连接交给 SDK 关闭，后续端点失败时释放先前成功的连接。
 - 仅启动期握手与发现的暂时性网络故障由 Resilience4j 重试。`ai.cs.mcp.startup-max-attempts`
   默认 4（含首次，1 表示不重试，范围 1～6），`startup-backoff-ms` 默认 1000（范围 1～10000），
   等待时间逐次翻倍，默认 1、2、4 秒；每个客户端的 timeout-ms 同时限定 SDK 初始化和单次请求。
   配置错误与重名不重试，尝试耗尽拒绝启动。运行期不重连，不重放 tools/call。
-- AgentScope 2.0.4 对同名工具后写覆盖，额外 listTools 会再次访问网络。主 Agent 取全部来源，
-  领域 Agent 取配置的来源，按各客户端已注册的工具检查与本地及其他来源的重名，再统一装入目标 Toolkit。
-  直接绑定来源密钥，不按工具名二次查询或回退全局密钥。领域排除配置仍生效，本地工具不加 MCP 装饰器。
+- 单端点和多端点统一使用 AgentScope 2.0.4 原生 `mcpToolNamePrefix(clientId + "__")`。
+  clientId 取自 `ai.cs.mcp.clients[].id`（旧单端点默认 main-mcp），不依赖服务端自报名称或地址。
+  模型定义、调用事件和诊断保留完整名称，SDK 持有远端原名用于 tools/call。改 ID 会改变模型可见名，
+  部署时所有实例应保持相同 ID 和工具定义，同步迁移引用完整名的排除规则，避免新旧轮次混用。
+- SDK 对同名工具后写覆盖。在 SDK 用于注册的那次 tools/list 响应上检查同源重名，
+  不额外请求。按 [OpenAI 函数命名约束](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)，
+  拼接后的名称为 1～64 位 ASCII 字母、数字、下划线或连字符，客户端 ID 最长 61 位。
+  不截断、不替换。主 Agent 取全部来源，领域 Agent 取所绑来源，最终名与本地或其他来源冲突时整批拒绝。
+  直接绑定来源密钥，不按工具名二次查询或回退全局密钥。本地工具不改名、不加 MCP 装饰器。
+  领域 exclude-tools 允许完整名称精准排除，也保留原名按全部绑定来源排除的语义。未匹配只告警。
   注册表仅持有实例级 SDK 资源和启动定义，用户身份只在调用时读取。
 - 业务代码与前端不维护工具名清单、别名映射或翻译层；新增/移除工具只需改端点或重启，不改代码。
 - **身份上下文注入是安全红线**：平台从租户和用户上下文解析业务用户 ID，按现有服务端契约签发 callerToken。

@@ -188,7 +188,7 @@ public class AiCsProperties {
             /** 绑定的 MCP client id 列表（ai.cs.mcp.clients[].id）：工具集 = 这些 server 的 tools/list 动态全量。 */
             private List<String> mcpClients = new java.util.ArrayList<>();
 
-            /** 可选排除工具名清单：仅禁用语义（server 删了自动失效无害）；默认空。 */
+            /** 领域排除清单：完整名限定单个来源，旧原名匹配该领域的全部对应工具。 */
             private List<String> excludeTools = new java.util.ArrayList<>();
 
             /** 领域 Agent 的工具循环上限（查询类场景 2~3 轮足够，默认 6 收紧止损）。 */
@@ -616,8 +616,13 @@ public class AiCsProperties {
         @Data
         public static class Client {
 
-            /** client 标识（领域 Agent 绑定用），如 main-mcp；须全局唯一。 */
+            /** 客户端标识，同时用于领域绑定及模型工具名前缀，所有实例应保持一致。 */
             private String id;
+
+            /** @return SDK 注册和领域排除共用的前缀，单端点也保留，扩容时已注册工具无需改名 */
+            public String toolPrefix() {
+                return id + "__";
+            }
 
             /** MCP server 地址，例如 {@code http://127.0.0.1:8081/mcp}。不可达则启动失败。 */
             private String baseUrl;

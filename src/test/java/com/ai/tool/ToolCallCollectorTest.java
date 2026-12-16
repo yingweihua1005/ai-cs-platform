@@ -18,19 +18,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ToolCallCollectorTest {
 
+    /** AT-MCP-05：诊断中完整保留模型调用名，不能丢失来源。 */
     @Test
     void shouldCollectCompleteToolCallLifecycle() {
         ToolCallCollector c = new ToolCallCollector();
         // 模拟一次完整工具调用的事件序列
-        c.onEvent(new ToolCallStartEvent("r1", "call-1", "get_order"));
-        c.onEvent(new ToolCallDeltaEvent("r1", "call-1", "get_order", "{\"orderId\":\"ORD-1\"}"));
-        c.onEvent(new ToolResultTextDeltaEvent("r1", "call-1", "get_order", "{\"status\":\"SHIPPED\"}"));
-        c.onEvent(new ToolResultEndEvent("r1", "call-1", "get_order", ToolResultState.SUCCESS));
+        c.onEvent(new ToolCallStartEvent("r1", "call-1", "main-mcp__get_order"));
+        c.onEvent(new ToolCallDeltaEvent("r1", "call-1", "main-mcp__get_order", "{\"orderId\":\"ORD-1\"}"));
+        c.onEvent(new ToolResultTextDeltaEvent("r1", "call-1", "main-mcp__get_order", "{\"status\":\"SHIPPED\"}"));
+        c.onEvent(new ToolResultEndEvent("r1", "call-1", "main-mcp__get_order", ToolResultState.SUCCESS));
 
         List<Map<String, Object>> nodes = c.flush();
         assertEquals(1, nodes.size());
         Map<String, Object> node = nodes.get(0);
-        assertEquals("get_order", node.get("tool"));
+        assertEquals("main-mcp__get_order", node.get("tool"));
         assertEquals("SUCCESS", node.get("state"));
         assertTrue(((String) node.get("args")).contains("ORD-1"));
         assertTrue(((String) node.get("result")).contains("SHIPPED"));

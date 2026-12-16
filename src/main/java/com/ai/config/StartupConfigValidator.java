@@ -39,6 +39,9 @@ public class StartupConfigValidator implements InitializingBean {
     /** 默认策略允许少量调整，但限制指数退避，最长累计等待 310 秒（不含网络耗时）。 */
     private static final int MAX_MCP_STARTUP_ATTEMPTS = 6;
     private static final int MAX_MCP_BACKOFF_MS = 10_000;
+    /** 当前模型函数名最多 64 字符，除去双下划线和至少一位远端名称。 */
+    private static final java.util.regex.Pattern MCP_CLIENT_ID =
+            java.util.regex.Pattern.compile("[a-zA-Z0-9_-]{1,61}");
 
     /** 平台类型化配置。 */
     private final AiCsProperties properties;
@@ -98,7 +101,9 @@ public class StartupConfigValidator implements InitializingBean {
         for (int i = 0; i < mcpClients.size(); i++) {
             AiCsProperties.Mcp.Client client = mcpClients.get(i);
             String prefix = "ai.cs.mcp.clients[" + i + "]";
-            requireText(client.getId(), prefix + ".id", missing);
+            if (client.getId() == null || !MCP_CLIENT_ID.matcher(client.getId()).matches()) {
+                missing.add(prefix + ".id（限 1～61 位英文字母、数字、下划线或连字符）");
+            }
             requireText(client.getBaseUrl(), prefix + ".base-url", missing);
             requirePositive(client.getTimeoutMs(), prefix + ".timeout-ms", missing);
             // 身份令牌签名密钥是安全红线（tasks 6.4）：不配密钥则「身份注入」退化为摆设，

@@ -9,7 +9,7 @@ import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
 import io.agentscope.harness.agent.workspace.WorkspaceManager;
 import jakarta.annotation.PostConstruct;
-import java.util.ArrayList;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.LinkedHashMap;
@@ -129,26 +129,11 @@ public class DomainAgentRegistry {
      */
     @SuppressWarnings("PMD.MethodTooLongRule")
     private void buildDomainAgent(AiCsProperties.Agent.Domain domain) {
-        // ── 1) Toolkit：所绑 server 动态全量注册（fail-fast）──
+        // 只过滤本领域的最终工具集，复用客户端原始定义的其他 Agent 不受影响。
         Toolkit toolkit = new Toolkit();
-        mcpToolRegistrar.register(toolkit, domain.getMcpClients());
+        Set<String> excluded = mcpToolRegistrar.registerDomain(toolkit, domain);
 
-        // ── 2) exclude-tools 过滤：禁用语义，引用不存在工具仅 WARN ──
-        List<String> excluded = new ArrayList<>();
-        if (domain.getExcludeTools() != null && !domain.getExcludeTools().isEmpty()) {
-            for (String toolName : domain.getExcludeTools()) {
-                if (toolkit.getTool(toolName) == null) {
-                    // 配置过期提示（server 有权单边删工具），不是启动事故
-                    log.warn("领域 {} exclude-tools 引用不存在的工具 {}（可能已从 server 下线）",
-                            domain.getId(), toolName);
-                } else {
-                    toolkit.removeTool(toolName);
-                    excluded.add(toolName);
-                }
-            }
-        }
-
-        // ── 3) HarnessAgent 装配：领域 sysPrompt + 共享状态底座 + disableSubagents ──
+        // 领域 Agent 保持独立的系统提示、迭代上限和工具集。
         AiCsProperties.Model model = properties.getModel();
         OpenAIChatModel primary = buildModel(model.getPrimary());
 

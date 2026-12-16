@@ -197,7 +197,7 @@ ai:
       startup-max-attempts: ${AICS_MCP_STARTUP_MAX_ATTEMPTS:4}
       startup-backoff-ms: ${AICS_MCP_STARTUP_BACKOFF_MS:1000}
       # R3 多 server 形态（D-R3-1）：领域 Agent 按 client id 绑定 server，工具集从所绑
-      # server 的 tools/list 动态全量注册——工具名不出现在任何配置里。
+      # server 的 tools/list 动态全量注册。id 作为模型工具名前缀，跨实例保持稳定。
       # clients 列表优先；留空时回退下方 R1 单数兼容字段（effectiveClients() 归一化）。
       clients:
         - id: main-mcp
@@ -448,7 +448,7 @@ ai:
         # 缺订单号时订单/物流分支的澄清话术（{tag} 会替换为意图标签）
         order-clarify-text: "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。"
       # 领域路由映射（D-R3-1：绑 server 连接，不绑工具名；工具集=所绑 server tools/list 动态全量）
-      # exclude-tools 仅禁用语义（引用不存在工具只 WARN 不失败——server 有权单边增删工具）
+      # exclude-tools：clientId__原名排除指定来源，旧原名排除全部匹配；未命中只告警。
       domains:
         - id: order
           tags: [ORDER]
