@@ -26,6 +26,7 @@ HTML 永远由本脚本从 Markdown 生成，**禁止手工编辑 HTML**。
     docs/R1-需求文档.html        <- proposal.md + specs/*/spec.md
     docs/R1-技术实现方案.html    <- design.md + tasks.md
     docs/R1-上下文与记忆方案.html <- design-context-memory.md（§4 详细方案）
+    docs/短期记忆实现-团队分享.html <- short-term-memory-sharing.md（源码走读）
     docs/R1-压缩收益守卫方案.html <- design-4.2-guard.md + test-report-4.2.md
     docs/R1-M2长期记忆方案.html   <- design-m2-long-term-memory.md + test-report-m2.md
     docs/R1-M3会话蒸馏方案.html   <- design-m3-session-distillation.md + test-report-m3.md
@@ -637,6 +638,16 @@ def build_page(page_title, subtitle, parts, generated_at):
         renderer = Renderer("p%d" % idx)
         body = renderer.render(md_text)
 
+        # 单篇分享稿沿用 Markdown 解析与同步校验，投屏样式和互动演示只用于该稿。
+        if rel_path == "short-term-memory-sharing.md":
+            template = os.path.join(REPO_ROOT, "tools", "memory-sharing.html.in")
+            with open(template, encoding="utf-8") as fh:
+                layout = fh.read()
+            nav = "".join('<a href="#%s">%s</a>' % (anchor, html.escape(label))
+                          for level, label, anchor in renderer.toc if level == 2)
+            return (layout.replace("{{title}}", html.escape(page_title))
+                    .replace("{{nav}}", nav).replace("{{body}}", body))
+
         sections.append(
             '<section class="part" id="part%d">\n'
             '<div class="part-head">'
@@ -712,6 +723,8 @@ def main():
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     targets = [
+        ("短期记忆实现-团队分享.html", "短期记忆是怎么实现的？ · ai-cs-platform", "",
+         [("short-term-memory-sharing.md", "短期记忆源码走读")]),
         ("R1-导读.html",
          "R1 导读（第一章 · 商用级 Agent 最小闭环）",
          "一页纸总览 · 能力地图 · 用户旅程 · 设计取舍 · 阅读路径",

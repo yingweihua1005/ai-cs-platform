@@ -287,10 +287,10 @@ public class HarnessAgentRuntime {
                 embeddingClient, esLtmStore, longTermMemoryService,
                 memoryDiagnosticsService, properties,
                 redisTemplate, recalledIdsCodec, meterRegistry);
-        // 2026-12-12 修复 2：会话状态冷启动恢复（order=1，先于守卫）。
+        // 2026-12-12 修复 2：会话状态冷启动恢复（order=5，租约守卫之后第二个执行，先于压缩守卫）。
         ContextRecoveryMiddleware contextRecovery = new ContextRecoveryMiddleware(
                 turnRepository, properties, meterRegistry);
-        // 2026-12-12 跨会话摘要注入（order=4）：新会话首轮注入最近 N 份 DONE 摘要。
+        // 2026-12-12 跨会话摘要注入（order=2）：新会话首轮注入最近 N 份 DONE 摘要。
         SessionSummaryInjectionMiddleware summaryInjection = new SessionSummaryInjectionMiddleware(
                 sessionSummaryQueryService, properties, redisTemplate,
                 memoryDiagnosticsService, meterRegistry);
@@ -326,9 +326,11 @@ public class HarnessAgentRuntime {
                 .compaction(neverTrigger)
                 // ---- 中间件链（2026-12-12 修复 6：按 SDK 语义重排 order）----
                 // SDK 语义：order 越大越靠外层、越先执行（ReActAgent.build() 按 order 降序排序）。
-                // 故本链实际执行序为：冷启动恢复(5) → 收益守卫(4) → 记忆召回(3) → 摘要注入(2) → SDK 兜底 hook(1)。
-                // 注册顺序与执行顺序解耦，此处按执行序排列便于阅读。
-                // 会话状态冷启动恢复（order=5，最先）：Redis 热状态缺失时从 MySQL 最近成功轮次重建上下文，
+                // 全链执行序：租约守卫(6) → 冷启动恢复(5) → 收益守卫(4) → 记忆召回(3)
+                //   → 摘要注入(2) → SDK 兜底 hook(1) → 输入准入(0)。
+                // 租约守卫(order=6) 已通过 .middleware(leaseFencedStateStore) 注册在上方 stateStore 之后，
+                //   它排在本段所有中间件之前；注册顺序与执行顺序解耦，此处注释按执行序说明。
+                // 会话状态冷启动恢复（order=5，租约守卫之后）：Redis 热状态缺失时从 MySQL 最近成功轮次重建上下文，
                 //   注入的历史先进 input.messages()，收益守卫才看得到并纳入 token 保护。
                 .middleware(contextRecovery)
                 // 收益守卫（order=4）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断

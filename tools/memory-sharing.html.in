@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+*{box-sizing:border-box}
+:root{--teal:#006b5a;--ink:#143448;--line:#dce7eb;--muted:#4d6776;scroll-padding-top:78px}
+body{margin:0;color:#294757;background:#fff;font:17px/1.82 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
+header{position:sticky;top:0;background:var(--ink);color:white;z-index:3}
+header div{max-width:1250px;margin:auto;padding:12px 28px;display:flex;align-items:center;gap:14px}
+header b{letter-spacing:.03em;font-size:18px}header span{color:#b6d4dd;font-size:14px;margin-right:auto}header i{height:3px;background:#46c9ab;display:block;width:0}
+button,input{font:inherit}button{cursor:pointer;font-size:14px;padding:3px 13px;border:1px solid #bad4d8;background:transparent;border-radius:6px;color:inherit}
+button:hover,button:focus-visible{background:#d4f3ea;color:#094b41}
+.layout{max-width:1250px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:50px;padding:0 28px;margin:auto}
+nav{position:sticky;top:100px;align-self:start;max-height:calc(100vh - 115px);overflow:auto}
+nav:before{content:"分享提纲";display:block;color:var(--muted);font-size:14px;font-weight:bold;margin:0 0 12px 12px}
+nav a{display:block;padding:9px 11px;color:var(--muted);text-decoration:none;font-size:15px;border-left:3px solid var(--line)}
+nav a:hover,nav a.active{background:#e6f7f1;color:var(--teal);border-color:#099c82;font-weight:650}
+main{min-width:0;max-width:865px;padding:45px 0 70px}
+h1,h2,h3,strong{color:var(--ink)}
+h1{font-size:clamp(33px,4vw,49px);line-height:1.25;letter-spacing:-.04em;margin:0}
+h1+p{font-size:15px;color:var(--muted);margin:12px 0 27px}h1+p strong{color:var(--teal)}
+h1+p+p{font-size:1.18em}
+h2{font-size:1.85em;line-height:1.38;letter-spacing:-.02em;margin:54px 0 17px;border-top:1px solid var(--line);padding-top:34px}
+h3{font-size:1.29em;margin:1.55em 0 .5em;line-height:1.45;color:var(--teal)}
+p{margin:.7em 0}
+li{margin:.6em 0}li::marker{font-weight:bold;color:var(--teal)}ol,ul{padding-left:1.6em}
+code{font: .89em/1.6 "SFMono-Regular",Consolas,monospace;color:#225674;background:#eef4f8;border-radius:4px;padding:2px 4px}
+pre{background:#112f43;padding:18px 21px;border-radius:10px;white-space:pre-wrap;tab-size:4;line-height:1.6}
+pre code{background:none;color:#dcf3fc;padding:0}
+blockquote{margin:24px 0;padding:8px 19px;border-left:4px solid #e0a046;background:#fff7e8;font-size:.96em}
+.figure{margin:22px 0 18px;padding:14px;background:#f6fafb;border:1px solid var(--line);border-radius:14px;overflow:auto}
+svg{display:block;width:100%;min-width:665px}
+table{border-collapse:collapse;font-size:.93em;width:100%;line-height:1.6;table-layout:fixed;margin:18px 0 24px}
+td,th{text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:12px}
+th{background:#e8f1f5;color:var(--ink)}
+td:first-child{font-weight:600;color:#1b4557}
+tr:nth-child(even){background:#f8fbfc}
+table:has(th:nth-child(3):last-child) th:first-child{width:23%}
+table:has(th:nth-child(3):last-child) th:nth-child(2){width:34%}
+table:has(th:nth-child(4)) th:last-child{width:40%}
+hr{border:0;border-top:1px solid var(--line)}
+.lab{background:#eaf7f3;padding:20px 24px;border-radius:12px;margin:20px 0;color:var(--ink)}
+.lab button{margin:0 8px 10px 0;background:white;font:600 15px/1.8 monospace}
+.lab label{font-weight:600;display:block;margin-top:5px}
+.lab input{display:block;width:100%;accent-color:var(--teal);margin:12px 0 18px;cursor:pointer}
+output{display:block;font-weight:700}
+summary{color:var(--teal);font-weight:bold;cursor:pointer}details{padding:14px 0}
+body.show .layout{display:block;max-width:1120px}body.show main{max-width:none;font-size:21px}body.show nav{display:none}
+@media(max-width:1000px){
+.layout{display:block;max-width:900px;padding:0 20px}nav{display:flex;position:static;overflow:auto;padding:10px 0}
+nav:before,header span{display:none}nav a{white-space:nowrap;padding:5px 10px}header b{margin-right:auto}header div{padding:10px 15px}
+main{padding-top:22px}h2{font-size:1.55em}body.show main{font-size:18px}}
+@media(max-width:700px){
+body{font-size:16px}header div{gap:7px}button{padding:3px 8px}
+table{display:block;overflow:auto}thead,tbody{display:table;width:660px;table-layout:fixed}
+.figure{padding:8px}.figure:before{content:"左右滑动查看全图 →";display:block;font-size:13px;color:var(--muted);margin-bottom:7px}
+main,nav,.layout{width:100%}main{overflow-x:clip}code{word-break:break-all;box-decoration-break:clone}li{padding-right:4px}pre{overflow:auto;font-size:15px;padding:14px}h2{margin-top:33px;padding-top:22px}}
+@media print{
+@page{margin:15mm}
+header,nav,.lab{display:none}.layout{display:block;padding:0}main,body.show main{max-width:none;font-size:11pt;padding:0}h2{break-before:page;border:0;margin-top:0;padding-top:0}
+h1,h2,h3{break-after:avoid}tr,pre,blockquote,.figure{break-inside:avoid}svg{min-width:0}*{print-color-adjust:exact}details>*{display:block!important}}
+</style>
+</head>
+<body>
+<header><div><b>ai-cs-platform</b><span>／　工程实践　 ·　 短期记忆</span><button id="mode" aria-pressed="false">投屏模式</button><button id="print">打印</button></div><i></i></header>
+<div class="layout"><nav aria-label="分享提纲">{{nav}}</nav>
+<main>{{body}}</main></div>
+<script>
+const one=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s));
+const sections=all('h2'),anchors=all('nav a');
+function progress(){
+ let n=sections.filter(e=>e.getBoundingClientRect().top<135).length-1;
+ anchors.forEach((e,i)=>e.classList.toggle('active',i===n));
+ one('header i').style.width=(scrollY/Math.max(1,document.documentElement.scrollHeight-innerHeight))*100+'%';
+}
+addEventListener('scroll',progress,{passive:true});addEventListener('resize',progress);progress();
+one('#mode').onclick=function(){
+ const current=all('main > *').find(e=>e.getBoundingClientRect().bottom>80);
+ const y=current?.getBoundingClientRect().top;
+ const on=document.body.classList.toggle('show');
+ this.textContent=on?'退出投屏':'投屏模式';this.setAttribute('aria-pressed',on);
+ if(current)scrollBy(0,current.getBoundingClientRect().top-y);
+ progress();
+};
+all('svg').forEach(e=>{e.parentElement.tabIndex=0});
+const answer=all('h3').find(e=>e.textContent==='参考答案');
+if(answer){
+ const fold=document.createElement('details'),list=answer.nextElementSibling;
+ fold.innerHTML='<summary>展开参考答案</summary>';answer.replaceWith(fold);fold.append(list);
+ addEventListener('beforeprint',()=>{fold.open=true});
+}
+one('#print').onclick=()=>window.print();
+// 使用讲稿表格中的压缩数据演示 G2，按 Java 的向上取整方式计算拒绝线。
+const marker=one('table + hr');
+if(marker){
+ const rows=Array.from(marker.previousElementSibling.querySelectorAll('tbody tr'));
+ const box=document.createElement('div');box.className='lab';
+ box.innerHTML='<div></div><label for="size"></label><input id="size" type="range" min="1"><output for="size" aria-live="polite"></output>';
+ marker.replaceWith(box);
+ const slider=box.querySelector('input');
+ function refresh(){
+   const before=Number(slider.max),after=Number(slider.value),limit=Math.ceil(before*(1-0.30));
+   box.querySelector('label').textContent='压缩前 '+before+'  →  候选 '+after+' token';
+   const result=box.querySelector('output');
+   result.textContent=(after<limit?'通过 · 替换原列表':'拒绝 · 保留原列表')+'　节省 '+((1-after/before)*100).toFixed(1)+'%　通过上限 '+(limit-1)+' token';
+   result.style.color=after<limit?'#006453':'#96372f';
+ }
+ rows.forEach(row=>{
+   const [a,b]=Array.from(row.cells,c=>c.textContent.trim());
+   const btn=document.createElement('button');btn.textContent=a+' → '+b;
+   btn.onclick=()=>{slider.max=a;slider.value=b;refresh()};
+   box.firstElementChild.append(btn);
+ });
+ slider.oninput=refresh;box.querySelector('button').click();
+}
+</script>
+</body>
+</html>
