@@ -36,6 +36,10 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class StartupConfigValidator implements InitializingBean {
 
+    /** 默认策略允许少量调整，但限制指数退避，最长累计等待 310 秒（不含网络耗时）。 */
+    private static final int MAX_MCP_STARTUP_ATTEMPTS = 6;
+    private static final int MAX_MCP_BACKOFF_MS = 10_000;
+
     /** 平台类型化配置。 */
     private final AiCsProperties properties;
 
@@ -82,12 +86,21 @@ public class StartupConfigValidator implements InitializingBean {
 
         // ---- MCP：工具能力的事实源，缺失即不可用（R3 升级多 server 校验）----
         // 两形态收敛：clients 列表优先；空则回退 R1 单数形态，都缺即 fail-fast。
-        List<AiCsProperties.Mcp.Client> mcpClients = properties.getMcp().effectiveClients();
+        AiCsProperties.Mcp mcp = properties.getMcp();
+        // 限制指数退避的最大总等待时间，防止误配让启动无限期滞留。
+        if (mcp.getStartupMaxAttempts() < 1 || mcp.getStartupMaxAttempts() > MAX_MCP_STARTUP_ATTEMPTS) {
+            missing.add("ai.cs.mcp.startup-max-attempts（含首次，范围 1～6）");
+        }
+        if (mcp.getStartupBackoffMs() < 1 || mcp.getStartupBackoffMs() > MAX_MCP_BACKOFF_MS) {
+            missing.add("ai.cs.mcp.startup-backoff-ms（范围 1～10000）");
+        }
+        List<AiCsProperties.Mcp.Client> mcpClients = mcp.effectiveClients();
         for (int i = 0; i < mcpClients.size(); i++) {
             AiCsProperties.Mcp.Client client = mcpClients.get(i);
             String prefix = "ai.cs.mcp.clients[" + i + "]";
             requireText(client.getId(), prefix + ".id", missing);
             requireText(client.getBaseUrl(), prefix + ".base-url", missing);
+            requirePositive(client.getTimeoutMs(), prefix + ".timeout-ms", missing);
             // 身份令牌签名密钥是安全红线（tasks 6.4）：不配密钥则「身份注入」退化为摆设，
             // MCP server 端一律验签失败——表现为「所有订单都查不到」的静默失效，必须 fail-fast。
             requireText(client.getCallerSecret(), prefix + ".caller-secret", missing);

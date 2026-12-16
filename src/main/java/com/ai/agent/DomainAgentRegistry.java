@@ -2,11 +2,8 @@ package com.ai.agent;
 
 import com.ai.config.AiCsProperties;
 import com.ai.agent.memory.LeaseFencedStateStore;
-import com.ai.tool.IdentityGuardedTool;
-import com.ai.tool.TracedTool;
-import io.agentscope.core.tool.AgentTool;
+import com.ai.tool.McpToolRegistrar;
 import io.agentscope.core.tool.Toolkit;
-import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
@@ -16,7 +13,6 @@ import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -43,7 +39,7 @@ import org.springframework.stereotype.Component;
  * <p><b>模型无派活权（spec「模型无派活权」）</b>：全部领域 Agent disableSubagents，
  * 任务分发只在应用层（路由器/编排器），Agent 之间不得互相调用。
  *
- * <p><b>fail-fast 锚连接</b>：所绑 server 不可达 → 注册握手抛异常 → 启动失败，
+ * <p><b>fail-fast 锚连接</b>：所绑 server 有限重试后仍不可达 → 注册握手抛异常 → 启动失败，
  * 报错带 server id 与地址（不含密钥）。
  *
  * <p><b>多实例</b>：构建产物是无状态单例（call 之间无状态，按 (userId, sessionId)
@@ -62,8 +58,8 @@ public class DomainAgentRegistry {
     /** 领域 Agent 与主 Agent 共用同一租约写入保护。 */
     private final LeaseFencedStateStore leaseFencedStateStore;
 
-    /** MCP client 注册表（按 id 取各 server 连接）。 */
-    private final com.ai.config.McpClientRegistry mcpClientRegistry;
+    /** 复用启动期同一批 SDK 工具定义与来源校验。 */
+    private final McpToolRegistrar mcpToolRegistrar;
 
     /** Spring Boot Redis 属性（与主 Runtime 同源，避免重复造配置）。 */
     private final org.springframework.boot.autoconfigure.data.redis.RedisProperties springRedisProperties;
@@ -135,28 +131,7 @@ public class DomainAgentRegistry {
     private void buildDomainAgent(AiCsProperties.Agent.Domain domain) {
         // ── 1) Toolkit：所绑 server 动态全量注册（fail-fast）──
         Toolkit toolkit = new Toolkit();
-        Map<String, AiCsProperties.Mcp.Client> clientById = new LinkedHashMap<>();
-        for (AiCsProperties.Mcp.Client client : properties.getMcp().effectiveClients()) {
-            clientById.put(client.getId(), client);
-        }
-        for (String clientId : domain.getMcpClients()) {
-            McpClientWrapper wrapper = mcpClientRegistry.get(clientId);
-            if (wrapper == null) {
-                // StartupConfigValidator 已挡过，此处防御性失败保上下文
-                throw new IllegalStateException("领域 " + domain.getId()
-                        + " 绑定的 mcp-client 不存在：" + clientId);
-            }
-            try {
-                toolkit.registerMcpClient(wrapper).block();
-            } catch (Exception e) {
-                AiCsProperties.Mcp.Client client = clientById.get(clientId);
-                String url = client == null ? "unknown" : client.getBaseUrl();
-                // fail-fast（spec「所绑 server 不可达启动失败」）：报错指向该 server 地址
-                throw new IllegalStateException("领域 " + domain.getId()
-                        + " 的 MCP 工具注册失败（client=" + clientId
-                        + " endpoint=" + url + "）：拒绝以降级状态启动", e);
-            }
-        }
+        mcpToolRegistrar.register(toolkit, domain.getMcpClients());
 
         // ── 2) exclude-tools 过滤：禁用语义，引用不存在工具仅 WARN ──
         List<String> excluded = new ArrayList<>();
@@ -173,27 +148,7 @@ public class DomainAgentRegistry {
             }
         }
 
-        // ── 3) 安全包装：身份注入 + 追踪（与主 Agent 同款，不绕过安全层）──
-        int guarded = 0;
-        Map<String, String> toolToClient = buildToolToClientIndex(domain);
-        for (String toolName : new LinkedHashSet<>(toolkit.getToolNames())) {
-            AgentTool original = toolkit.getTool(toolName);
-            if (original == null) {
-                continue;
-            }
-            AgentTool wrapped = original;
-            if (IdentityGuardedTool.needsGuard(original)) {
-                AiCsProperties.Mcp.Client client = clientById.get(toolToClient.get(toolName));
-                String secret = client != null ? client.getCallerSecret()
-                        : properties.getMcp().getCallerSecret();
-                wrapped = new IdentityGuardedTool(wrapped, secret);
-                guarded++;
-            }
-            toolkit.removeTool(toolName);
-            toolkit.registerAgentTool(new TracedTool(wrapped));
-        }
-
-        // ── 4) HarnessAgent 装配：领域 sysPrompt + 共享状态底座 + disableSubagents ──
+        // ── 3) HarnessAgent 装配：领域 sysPrompt + 共享状态底座 + disableSubagents ──
         AiCsProperties.Model model = properties.getModel();
         OpenAIChatModel primary = buildModel(model.getPrimary());
 
@@ -253,9 +208,9 @@ public class DomainAgentRegistry {
                 log.warn("意图标签 {} 同时配置给领域 {} 与 {}，路由取先者 {}", tag, prev, domain.getId(), prev);
             }
         }
-        log.info("领域 Agent 构建完成：id={} clients={} tools={} identityGuarded={} excluded={} maxIters={}",
+        log.info("领域 Agent 构建完成：id={} clients={} tools={} excluded={} maxIters={}",
                 domain.getId(), domain.getMcpClients(), toolkit.getToolNames().size(),
-                guarded, excluded, domain.getMaxIters());
+                excluded, domain.getMaxIters());
     }
 
     /**
@@ -374,33 +329,6 @@ public class DomainAgentRegistry {
                     ep.getProxyHost(), ep.getProxyPort()));
         }
         return builder.build();
-    }
-
-    /**
-     * 构建「工具名 → client id」索引（本领域所绑 server 范围内）。
-     *
-     * <p>与主 Runtime 的 buildToolToClientIndex 同构：按工具来源 server 取各自
-     * caller-secret；注册握手后 listTools 走 wrapper 缓存，不产生新网络调用。
-     *
-     * @param domain 领域配置
-     * @return 工具名 → client id 映射
-     */
-    private Map<String, String> buildToolToClientIndex(AiCsProperties.Agent.Domain domain) {
-        Map<String, String> index = new LinkedHashMap<>();
-        for (String clientId : domain.getMcpClients()) {
-            McpClientWrapper wrapper = mcpClientRegistry.get(clientId);
-            if (wrapper == null) {
-                continue;
-            }
-            try {
-                wrapper.listTools().block()
-                        .forEach(tool -> index.putIfAbsent(tool.name(), clientId));
-            } catch (Exception e) {
-                log.warn("领域 {} 构建工具归属索引失败（client={}）：{}",
-                        domain.getId(), clientId, e.getMessage());
-            }
-        }
-        return index;
     }
 
     /**

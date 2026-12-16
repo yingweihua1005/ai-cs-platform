@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -87,6 +88,25 @@ class IdentityGuardedToolTest {
         // schema 含 callerToken → 需要身份注入；不含 → 不需要。判定与工具名无关（红线：无工具名清单）
         assertTrue(IdentityGuardedTool.needsGuard(new CapturingTool()));
         assertFalse(IdentityGuardedTool.needsGuard(new PlainTool()));
+    }
+
+    /** AT-MCP-04：只改模型视图，复用原始 Schema 的其他 Agent 仍然能够判定身份保护。 */
+    @Test
+    void atMcp04ShouldHideCallerTokenWithoutMutatingSourceSchema() {
+        Map<String, Object> schema = Map.of("properties", Map.of("orderId", Map.of(), "callerToken", Map.of()),
+                "required", List.of("orderId", "callerToken"), "additionalProperties", false);
+        AgentTool original = new CapturingTool() {
+            @Override
+            public Map<String, Object> getParameters() {
+                return schema;
+            }
+        };
+        AgentTool wrapped = new TracedTool(new IdentityGuardedTool(original, "s"));
+        assertEquals(Map.of("orderId", Map.of()), wrapped.getParameters().get("properties"));
+        assertEquals(List.of("orderId"), wrapped.getParameters().get("required"));
+        assertEquals(false, wrapped.getParameters().get("additionalProperties"));
+        assertTrue(IdentityGuardedTool.needsGuard(original));
+        assertEquals(List.of("orderId", "callerToken"), schema.get("required"));
     }
 
     @Test

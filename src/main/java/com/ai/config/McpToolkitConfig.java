@@ -1,35 +1,31 @@
 package com.ai.config;
 
+import io.agentscope.core.tool.Toolkit;
 import io.agentscope.core.tool.mcp.McpClientBuilder;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
+import io.github.resilience4j.core.IntervalFunction;
+import io.github.resilience4j.retry.Retry;
+import io.github.resilience4j.retry.RetryConfig;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.concurrent.TimeoutException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.DependsOn;
 
 /**
- * MCP 工具源装配（tasks 6.1/6.2 + R3 多 server 升级）。
+ * 启动期按客户端隔离 SDK 原生注册。只对建连和发现的暂时性网络故障做有限重试，
+ * 所有端点成功才向容器交付注册表。各实例独立持有连接，业务调用不会进入重试。
  *
- * <p>把配置的每个 MCP server 构建为独立 {@link McpClientWrapper}，工具名、参数 schema、
- * 描述全部来自运行时各 server 的 tools/list 响应，由模型自行决定调用哪个；
- * 本工程业务代码不维护工具名清单、别名映射或翻译层（spec tool-calling 红线）。
- *
- * <p>关键取舍（对齐 design「商用红线」与 D-R3-1）：
- * <ul>
- *   <li>连接懒初始化：bean 创建时不连服务，首次 {@code registerMcpClient} 才握手；
- *       任一 server 握手（含 tools/list）失败由 {@code HarnessAgentRuntime} 抛异常
- *       → 应用启动失败——fail-fast 锚定连接，不锚定工具名存在性（server 有权单边增删工具）。</li>
- *   <li>地址全部来自配置（clients 列表），代码零硬编码端点（spec「端点变更不应要求改代码」）。</li>
- *   <li>单工具调用预算：超时以工具失败结果回喂模型，由模型决定致歉/换路径，
- *       不中断整轮对话（tasks 6.3）。每个 client 独立超时配置。</li>
- *   <li>多 server 形态（R3）：领域 Agent 按 client id 绑定 server（design §2），
- *       工具集从所绑 server 动态全量注册——工具名不出现在任何配置里。</li>
- * </ul>
  * @author ai-cs-platform
  */
+@Slf4j
 @Configuration
 public class McpToolkitConfig {
 
@@ -37,34 +33,85 @@ public class McpToolkitConfig {
     private static final java.util.regex.Pattern BARE_HOST_PATTERN =
             java.util.regex.Pattern.compile("https?://[^/]+");
 
-    private static final Logger log = LoggerFactory.getLogger(McpToolkitConfig.class);
+    /**
+     * 配置校验通过后才联网。构造失败时 Spring 尚未接管该 Bean，需主动清理前序连接。
+     * @param properties 已校验的端点和启动重试配置
+     * @return 按 client id 索引的只读注册结果
+     * @throws IllegalStateException 任一端点最终不可用
+     */
+    @Bean(destroyMethod = "close")
+    @DependsOn("startupConfigValidator")
+    public McpClientRegistry mcpClientRegistry(AiCsProperties properties) {
+        AiCsProperties.Mcp mcp = properties.getMcp();
+        Map<String, McpClientRegistry.Source> sources = new LinkedHashMap<>();
+        try {
+            for (AiCsProperties.Mcp.Client client : mcp.effectiveClients()) {
+                Toolkit tools = registerWithRetry(client, mcp);
+                sources.put(client.getId(), new McpClientRegistry.Source(client, tools));
+            }
+            return new McpClientRegistry(sources);
+        } catch (RuntimeException failure) {
+            McpClientRegistry.closeSources(sources.values());
+            throw failure;
+        }
+    }
 
     /**
-     * 构建 MCP client 注册表 bean：id → wrapper，保持配置顺序（LinkedHashMap）。
-     *
-     * <p>Map 形态是领域绑定（DomainAgentRegistry 按 id 取 wrapper）与单数消费方
-     * （取唯一值即可）的共同事实源。@Bean 生命周期由容器管理，停机时逐个 close
-     * 底层连接，不泄漏 HTTP 连接池。
-     *
-     * @param properties 平台类型化配置（clients 列表来自 ai.cs.mcp.clients）
-     * @return 有序的 MCP client 注册表（key = 配置 id）
+     * 每个端点独立计算重试次数，首次失败后按配置间隔指数退避。
+     * @param client 当前端点，不在日志中打印整个配置
+     * @param mcp 共享的启动策略
+     * @return 只包含当前客户端工具的 Toolkit
      */
-    @Bean(destroyMethod = "closeAll")
-    public McpClientRegistry mcpClientRegistry(AiCsProperties properties) {
-        List<AiCsProperties.Mcp.Client> clients = properties.getMcp().effectiveClients();
-        Map<String, McpClientWrapper> registry = new LinkedHashMap<>();
-        for (AiCsProperties.Mcp.Client client : clients) {
-            // base-url 已含 /mcp 路径时 endpoint 留空不重复拼接；只给根地址时补默认端点
-            String url = joinUrl(client.getBaseUrl(), client.getEndpoint());
-            McpClientWrapper wrapper = McpClientBuilder.create(client.getId())
-                    .streamableHttpTransport(url)
-                    // 单工具调用预算：MCP 调用超时后以失败结果回喂模型（tasks 6.3）
-                    .timeout(java.time.Duration.ofMillis(client.getTimeoutMs()))
-                    .buildSync();
-            registry.put(client.getId(), wrapper);
-            log.info("MCP client 已配置：id={} url={} timeout={}ms", client.getId(), url, client.getTimeoutMs());
+    private Toolkit registerWithRetry(AiCsProperties.Mcp.Client client, AiCsProperties.Mcp mcp) {
+        String url = joinUrl(client.getBaseUrl(), client.getEndpoint());
+        RetryConfig policy = RetryConfig.custom()
+                .maxAttempts(mcp.getStartupMaxAttempts())
+                .intervalFunction(IntervalFunction.ofExponentialBackoff(mcp.getStartupBackoffMs(), 2.0))
+                .retryOnException(McpToolkitConfig::isNetworkFailure)
+                .build();
+        Retry retry = Retry.of(client.getId(), policy);
+        retry.getEventPublisher().onRetry(event -> log.warn(
+                "MCP 启动连接失败：client={} 重试序号={} 等待={}ms 异常类型={}",
+                client.getId(), event.getNumberOfRetryAttempts(), event.getWaitInterval().toMillis(),
+                event.getLastThrowable().getClass().getSimpleName()));
+        try {
+            return retry.executeSupplier(() -> registerOnce(client, url));
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("MCP 工具注册失败（client=" + client.getId()
+                    + " endpoint=" + url + "），拒绝无工具启动", failure);
         }
-        return new McpClientRegistry(registry);
+    }
+
+    /**
+     * 每次尝试都新建客户端与独立工具集。SDK 2.0.4 的 registerMcpClient 会关闭注册失败的客户端，
+     * 因此不能在重试时复用上一次的连接或已写入部分工具的 Toolkit。
+     * @param client 端点配置
+     * @param url 已拼接的 MCP 地址
+     * @return SDK 完成握手和工具发现后的工具集
+     */
+    private Toolkit registerOnce(AiCsProperties.Mcp.Client client, String url) {
+        Duration timeout = Duration.ofMillis(client.getTimeoutMs());
+        Toolkit toolkit = new Toolkit();
+        McpClientWrapper wrapper = McpClientBuilder.create(client.getId())
+                .streamableHttpTransport(url).timeout(timeout).initializationTimeout(timeout).buildSync();
+        toolkit.registerMcpClient(wrapper).block();
+        return toolkit;
+    }
+
+    /**
+     * 沿 SDK 与 Reactor 的包装异常识别连接拒绝、断连、域名解析失败和超时。
+     * @param failure 启动异常
+     * @return 仅暂时性网络故障允许重试，配置、协议和工具定义错误直接失败
+     */
+    private static boolean isNetworkFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SocketException || cause instanceof UnknownHostException
+                    || cause instanceof SocketTimeoutException || cause instanceof HttpTimeoutException
+                    || cause instanceof TimeoutException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

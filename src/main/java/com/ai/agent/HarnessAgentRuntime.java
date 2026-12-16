@@ -22,9 +22,8 @@ import com.ai.dto.ModelCallResult;
 import com.ai.dto.ModelMessage;
 import com.ai.dto.ModelUsage;
 import com.ai.service.DiagnosticRecorder;
-import com.ai.tool.IdentityGuardedTool;
+import com.ai.tool.McpToolRegistrar;
 import com.ai.tool.ToolCallCollector;
-import com.ai.tool.TracedTool;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ModelCallEndEvent;
@@ -39,9 +38,7 @@ import io.agentscope.core.message.UserMessage;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.ExecutionConfig;
 import io.agentscope.core.model.transport.ProxyConfig;
-import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.Toolkit;
-import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.redis.RedisDistributedStore;
 import io.agentscope.extensions.redis.state.RedisAgentStateStore;
@@ -53,9 +50,7 @@ import io.agentscope.harness.agent.workspace.WorkspaceManager;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -130,8 +125,8 @@ public class HarnessAgentRuntime {
     /** 跨会话摘要查询（2026-12-12）：新会话首轮注入历史摘要，支撑连续性。 */
     private final SessionSummaryQueryService sessionSummaryQueryService;
 
-    /** MCP client 注册表（R3 多 server：工具清单的唯一事实源，按 id 取各 server 连接）。 */
-    private final com.ai.config.McpClientRegistry mcpClientRegistry;
+    /** 复用启动期同一批 SDK 工具定义与来源校验。 */
+    private final McpToolRegistrar mcpToolRegistrar;
 
     /** 诊断落库（tasks 6.5：工具节点合并进 turn_diagnostic）。 */
     private final DiagnosticRecorder diagnosticRecorder;
@@ -238,51 +233,8 @@ public class HarnessAgentRuntime {
         Toolkit toolkit = new Toolkit();
         // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
         toolkit.registerTool(memoryTools);
-        // MCP 工具注册（tasks 6.1/6.2 + R3 多 server）：tools/list 是唯一事实源——工具名/schema/
-        // 描述全部来自各 server 端返回，代码零工具名清单。注册即握手：任一 server 失败抛异常
-        // → 应用启动失败，不做「无工具静默启动」（无工具的 Agent 会编造业务数据）。
-        // caller-secret 按来源 server 各自取（多 server 下不同 server 可有不同密钥）。
-        java.util.Map<String, AiCsProperties.Mcp.Client> clientById = new java.util.LinkedHashMap<>();
-        for (AiCsProperties.Mcp.Client client : properties.getMcp().effectiveClients()) {
-            clientById.put(client.getId(), client);
-        }
-        for (Map.Entry<String, McpClientWrapper> entry : mcpClientRegistry.all().entrySet()) {
-            try {
-                toolkit.registerMcpClient(entry.getValue()).block();
-            } catch (Exception e) {
-                // 报错带 server id 与地址（不含密钥），运维可定位到具体哪个 server 失联
-                AiCsProperties.Mcp.Client client = clientById.get(entry.getKey());
-                String url = client == null ? "unknown" : client.getBaseUrl();
-                throw new IllegalStateException("MCP 工具注册失败（client=" + entry.getKey()
-                        + " endpoint=" + url + "）：无可用业务工具，拒绝以降级状态启动", e);
-            }
-        }
-        // schema 驱动的工具包装（tasks 6.4/6.5）：判定依据是 inputSchema.properties 是否含
-        // callerToken 字段——身份保护范围由 server 端 schema 自描述，本工程不维护工具名清单。
-        //   身份包装（内层）：注入 HMAC 签名的 callerToken，覆盖模型填写的任何值（安全红线）；
-        //   追踪包装（外层）：注入当前轮次 turnId 作 traceId，MCP server 据此做分段计时。
-        //   R3 多 server：按「工具 → 所属 server」查 caller-secret（Idmap 在注册时由
-        //   toolkit 的工具名前缀映射，见 buildToolToClientIndex）。
-        int guarded = 0;
-        java.util.Map<String, String> toolToClient = buildToolToClientIndex();
-        for (String toolName : new java.util.LinkedHashSet<>(toolkit.getToolNames())) {
-            AgentTool original = toolkit.getTool(toolName);
-            if (original == null) {
-                continue; // 注册表竞态下的防御：跳过而非 NPE
-            }
-            AgentTool wrapped = original;
-            if (IdentityGuardedTool.needsGuard(original)) {
-                AiCsProperties.Mcp.Client client = clientById.get(toolToClient.get(toolName));
-                String secret = client != null ? client.getCallerSecret()
-                        : properties.getMcp().getCallerSecret();
-                wrapped = new IdentityGuardedTool(wrapped, secret);
-                guarded++;
-            }
-            toolkit.removeTool(toolName);
-            toolkit.registerAgentTool(new TracedTool(wrapped));
-        }
-        log.info("MCP 工具注册完成：servers={} total={} identityGuarded={}",
-                mcpClientRegistry.all().size(), toolkit.getToolNames().size(), guarded);
+        // 全部来源校验通过后才装入 MCP 工具，记忆工具沿用本地实现。
+        mcpToolRegistrar.registerAll(toolkit);
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
                 embeddingClient, esLtmStore, longTermMemoryService,
                 memoryDiagnosticsService, properties,
@@ -802,34 +754,5 @@ public class HarnessAgentRuntime {
             log.warn("读回召回 id 失败（不影响答复）：{}", e.getMessage());
             return null;
         }
-    }
-
-    /**
-     * 构建「工具名 → 所属 client id」索引（R3 多 server 身份注入用）。
-     *
-     * <p>目的：身份包装时按工具来源 server 取各自 caller-secret（多 server 下允许
-     * 不同 server 不同密钥）。构建方式：逐 client 查询 wrapper 缓存的 tools/list
-     * （注册握手时已缓存，此处 {@code listTools} 不产生新的网络调用），工具名 → 该
-     * client。映射冲突（两个 server 同名工具）时以注册顺序先者为准——与 toolkit
-     * 内部注册覆盖行为一致，保证 secret 与工具实际归属一致。
-     *
-     * <p>不缓存到字段：init() 只调用一次，局部变量即可；工具集刷新边界是重启
-     * （design §5），运行期不存在索引与 toolkit 实态漂移的问题。
-     *
-     * @return 工具名 → client id 映射；查询失败的工具不进映射（身份注入回退全局 caller-secret）
-     */
-    private java.util.Map<String, String> buildToolToClientIndex() {
-        java.util.Map<String, String> index = new java.util.LinkedHashMap<>();
-        for (Map.Entry<String, McpClientWrapper> entry : mcpClientRegistry.all().entrySet()) {
-            try {
-                // 注册握手后 listTools 走 wrapper 缓存，不产生新网络调用
-                entry.getValue().listTools().block()
-                        .forEach(tool -> index.putIfAbsent(tool.name(), entry.getKey()));
-            } catch (Exception e) {
-                // 单个 server 查询失败不中断注册主流程（该 server 注册失败已在上游整体失败）
-                log.warn("构建工具归属索引失败（client={}）：{}", entry.getKey(), e.getMessage());
-            }
-        }
-        return index;
     }
 }

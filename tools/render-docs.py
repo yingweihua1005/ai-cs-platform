@@ -731,7 +731,7 @@ def main():
          OVERVIEW_PARTS),
         ("R1-需求文档.html",
          "R1 需求文档（第一章 · 商用级 Agent 最小闭环）",
-         "提案 + 10 份增量规格 · 40 条需求 · 104 个验收场景",
+         "提案 + %d 份增量规格及验收场景" % len(SPEC_ORDER),
          REQUIREMENT_PARTS),
         ("R1-技术实现方案.html",
          "R1 技术实现方案（第一章 · 商用级 Agent 最小闭环）",

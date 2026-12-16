@@ -193,6 +193,9 @@ ai:
       cancel-poll-every-events: 1
 
     mcp:
+      # 只在启动握手/发现时重试，含首次最多 4 次，默认间隔 1、2、4 秒。
+      startup-max-attempts: ${AICS_MCP_STARTUP_MAX_ATTEMPTS:4}
+      startup-backoff-ms: ${AICS_MCP_STARTUP_BACKOFF_MS:1000}
       # R3 多 server 形态（D-R3-1）：领域 Agent 按 client id 绑定 server，工具集从所绑
       # server 的 tools/list 动态全量注册——工具名不出现在任何配置里。
       # clients 列表优先；留空时回退下方 R1 单数兼容字段（effectiveClients() 归一化）。

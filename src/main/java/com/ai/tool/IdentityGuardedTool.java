@@ -8,6 +8,7 @@ import io.agentscope.core.tool.ToolCallParam;
 import reactor.core.publisher.Mono;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -18,7 +19,7 @@ import java.util.Map;
  *   <li>从 RuntimeContext 取服务端已认证的 userId（模型不可见，不可伪造）；</li>
  *   <li>fail closed：身份缺失即拒绝调用，绝不放行到 MCP；</li>
  *   <li>以共享密钥签名生成 callerToken 注入工具入参，<b>覆盖</b>模型可能提供的任何值
- *       （即使模型从 schema 里看到该字段并试图填别人的身份也无效）。</li>
+ *       （该字段已从模型可见定义移除，执行时仍然覆盖输入）。</li>
  * </ol>
  * MCP server 端校验签名并把归属过滤放进 SQL，形成双端防御。
  *
@@ -27,7 +28,7 @@ import java.util.Map;
  * 代码不维护工具名清单（spec tool-calling 红线）；server 端新增/改名身份保护工具无需改本类。
  *
  * <p>实现说明：AgentScope 2.0.4 无 ToolCallInterceptor，这里通过实现 AgentTool 接口
- * 包装原 McpTool 并在 Toolkit 注册表替换，效果等价：参数在离开模型、进入真实执行前
+ * 包装原 McpTool 再装入目标 Toolkit：参数在离开模型、进入真实执行前
  * 被确定性改写。
  * @author ai-cs-platform
  */
@@ -35,6 +36,8 @@ public final class IdentityGuardedTool implements AgentTool {
 
     /** 身份保护工具的 schema 标记字段：server 端约定用该可选字段承接服务端注入的身份令牌。 */
     public static final String CALLER_TOKEN_FIELD = "callerToken";
+    private static final String PROPERTIES = "properties";
+    private static final String REQUIRED = "required";
 
     private final AgentTool delegate;
     private final String secret;
@@ -62,7 +65,7 @@ public final class IdentityGuardedTool implements AgentTool {
         if (params == null) {
             return false;
         }
-        Object props = params.get("properties");
+        Object props = params.get(PROPERTIES);
         return props instanceof Map<?, ?> m && m.containsKey(CALLER_TOKEN_FIELD);
     }
 
@@ -76,9 +79,23 @@ public final class IdentityGuardedTool implements AgentTool {
         return delegate.getDescription();
     }
 
+    /**
+     * 返回模型使用的参数副本。原工具会被多个 Agent 复用，不能原地删除身份标记。
+     * @return 保留业务字段、约束及嵌套定义，仅隐藏平台负责的顶层身份参数
+     */
     @Override
     public Map<String, Object> getParameters() {
-        return delegate.getParameters();
+        Map<String, Object> schema = new LinkedHashMap<>(delegate.getParameters());
+        if (schema.get(PROPERTIES) instanceof Map<?, ?> properties) {
+            Map<?, ?> visible = new LinkedHashMap<>(properties);
+            visible.remove(CALLER_TOKEN_FIELD);
+            schema.put(PROPERTIES, visible);
+        }
+        // 只删 properties 会留下无法满足的 required 约束。
+        if (schema.get(REQUIRED) instanceof List<?> required) {
+            schema.put(REQUIRED, required.stream().filter(key -> !CALLER_TOKEN_FIELD.equals(key)).toList());
+        }
+        return schema;
     }
 
     @Override

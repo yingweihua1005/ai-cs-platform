@@ -265,23 +265,28 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p8-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p8-a2">Requirement: 工具清单以真实端点 tools/list 为唯一事实源</a></li>
 <li class="lv4"><a href="#p8-a3">Scenario: 工具发现</a></li>
-<li class="lv4"><a href="#p8-a4">Scenario: 端点不可达即启动失败</a></li>
+<li class="lv4"><a href="#p8-a4">Scenario: 端点持续不可达时启动失败</a></li>
 <li class="lv4"><a href="#p8-a5">Scenario: 端点工具变更后重启即生效</a></li>
 <li class="lv4"><a href="#p8-a6">Scenario: 代码中无工具名常量</a></li>
-<li class="lv3"><a href="#p8-a7">Requirement: 模型自主发起工具调用与结果回喂</a></li>
-<li class="lv4"><a href="#p8-a8">Scenario: 模型查询订单</a></li>
-<li class="lv4"><a href="#p8-a9">Scenario: 工具超时</a></li>
-<li class="lv4"><a href="#p8-a10">Scenario: 工具返回错误</a></li>
-<li class="lv4"><a href="#p8-a11">Scenario: 无工具调用时直接作答</a></li>
-<li class="lv4"><a href="#p8-a12">Scenario: 单轮多次工具调用</a></li>
-<li class="lv3"><a href="#p8-a13">Requirement: 工具调用携带身份上下文</a></li>
-<li class="lv4"><a href="#p8-a14">Scenario: 工具查询条件取自注入身份</a></li>
-<li class="lv4"><a href="#p8-a15">Scenario: 提问中携带他人标识不改变查询范围</a></li>
-<li class="lv4"><a href="#p8-a16">Scenario: 模型无法覆盖身份参数</a></li>
-<li class="lv3"><a href="#p8-a17">Requirement: 工具调用可观测</a></li>
-<li class="lv4"><a href="#p8-a18">Scenario: 线程池复用的作用域隔离</a></li>
-<li class="lv4"><a href="#p8-a19">Scenario: 工具失败有独立节点</a></li>
-<li class="lv4"><a href="#p8-a20">Scenario: 工具入参返回已脱敏</a></li>
+<li class="lv3"><a href="#p8-a7">Requirement: 启动时有限重试并校验工具来源</a></li>
+<li class="lv4"><a href="#p8-a8">Scenario: AT-MCP-01 启动期间恢复</a></li>
+<li class="lv4"><a href="#p8-a9">Scenario: AT-MCP-02 有限失败</a></li>
+<li class="lv4"><a href="#p8-a10">Scenario: AT-MCP-03 工具重名</a></li>
+<li class="lv4"><a href="#p8-a11">Scenario: AT-MCP-04 模型参数与身份隔离</a></li>
+<li class="lv3"><a href="#p8-a12">Requirement: 模型自主发起工具调用与结果回喂</a></li>
+<li class="lv4"><a href="#p8-a13">Scenario: 模型查询订单</a></li>
+<li class="lv4"><a href="#p8-a14">Scenario: 工具超时</a></li>
+<li class="lv4"><a href="#p8-a15">Scenario: 工具返回错误</a></li>
+<li class="lv4"><a href="#p8-a16">Scenario: 无工具调用时直接作答</a></li>
+<li class="lv4"><a href="#p8-a17">Scenario: 单轮多次工具调用</a></li>
+<li class="lv3"><a href="#p8-a18">Requirement: 工具调用携带身份上下文</a></li>
+<li class="lv4"><a href="#p8-a19">Scenario: 工具查询条件取自注入身份</a></li>
+<li class="lv4"><a href="#p8-a20">Scenario: 提问中携带他人标识不改变查询范围</a></li>
+<li class="lv4"><a href="#p8-a21">Scenario: 模型无法覆盖身份参数</a></li>
+<li class="lv3"><a href="#p8-a22">Requirement: 工具调用可观测</a></li>
+<li class="lv4"><a href="#p8-a23">Scenario: 线程池复用的作用域隔离</a></li>
+<li class="lv4"><a href="#p8-a24">Scenario: 工具失败有独立节点</a></li>
+<li class="lv4"><a href="#p8-a25">Scenario: 工具入参返回已脱敏</a></li>
 <li><a href="#part9">增量规格：wecom-channel</a></li>
 <li class="lv2"><a href="#p9-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p9-a2">Requirement: 长连接订阅与连接单例</a></li>
@@ -372,7 +377,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </nav>
 <main class="main">
 <h1 class="doc-title">R1 需求文档（第一章 · 商用级 Agent 最小闭环）</h1>
-<p class="doc-meta">提案 + 10 份增量规格 · 40 条需求 · 104 个验收场景</p>
+<p class="doc-meta">提案 + 10 份增量规格及验收场景</p>
 <div class="notice">
 <strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
 唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
@@ -390,7 +395,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <p>第一章要交付的不是骨架或演示，而是<strong>一次完整生产发布</strong>：真实模型驱动的「提问 → 回复」闭环， 具备租户隔离、身份上下文注入、流式输出、上下文记忆、输入守卫、真实工具调用、企业微信接入， 以及线上运行必需的可观测、幂等、限流与降级能力。后续 R2~R6 在此之上增量发布，不推翻本层。</p>
 <p><strong>重心是智能体开发技术本身</strong>。身份怎么传、接入怎么鉴权都是接入面的事，不该占用学习重心—— R1 用最简方式实现（请求头声明租户与用户标识，入口校验后注入上下文），把精力放在 轮次闭环、模型网关、上下文记忆、输入守卫、工具调用、流式推送、可观测与多实例高可用上。</p>
 <h2 id="p1-a3">What Changes</h2>
-<ul><li>新建独立 Maven 工程 <code>ai-cs-platform</code>，包根 <code>com.ai</code>，服务端口 <strong>7070</strong>，独立数据库与 Redis 键空间， 不影响现有 8080 / 8083 及其中间件。</li><li>建立租户隔离与身份传递（最简形态）：所有业务表带 <code>tenant_id</code>；HTTP 接入由请求头声明租户与用户标识， 入口校验后注入请求上下文；业务代码只从上下文取身份，不直接读请求头。 应用凭证、签名、配额、审计属接入治理，不在本发布范围。</li><li>建立内部账号登录体系（BCrypt + Redis 凭证），用于内部验证入口。</li><li>建立网页控制台作为<strong>内部验证入口</strong>（登录页 + 对话页 + 版本号与版本更新记录页），供开发与运维验证链路； 静态页面随应用部署在 <code>src/main/resources/static/</code>，采用 HTML + CSS + jQuery，不引入前端构建链。</li><li>建立一轮对话的完整执行链路：幂等提交 → 限流 → 会话租约 → 异步执行 → 事件流 → 终态收口。</li><li>接入两个<strong>真实</strong>模型：主模型 <code>gpt-6-luna</code>（对话主链路），小模型 <code>agnes-2.5-flash</code> @ <code>https://your-ai-gateway.example.com/v1</code>（守卫语义复核、摘要、记忆蒸馏等旁路）。</li><li>实现短期记忆（多轮上下文 + token 预算压缩）、长期记忆（跨会话偏好召回）、会话摘要（会话关闭异步蒸馏）。</li><li>实现输入守卫：敏感词/注入规则的确定性快筛 + 小模型语义二级复核（只收紧不放松）。</li><li>实现工具调用：Function Calling 与真实 MCP 端点，工具定义以端点 <code>tools/list</code> 为唯一事实源， 端点不可达即启动失败；每次调用注入租户与用户身份上下文，模型填入的用户标识一律被覆盖。</li><li>实现企业微信智能机器人渠道（<strong>长连接模式</strong>：主动 WebSocket 订阅、分布式选主保单连接、 增量转全量节流推送、终态强制收口、用户反馈事件落库）。</li><li>建立 R1 可观测基线：<code>traceId</code>、结构化日志、Micrometer 指标、轮次诊断落库（脱敏）。 本发布<strong>不引入 Langfuse</strong>（R4 范围），但埋好 OTel 语义约定与 traceId。</li><li>提供 Docker Compose 编排（只编排本应用，外部引用既有 MySQL/Redis/Kafka/ES）。</li><li>建立 E2E 自测与测试报告流程，含<strong>多实例 E2E、容量压测与故障注入</strong>。</li></ul>
+<ul><li>新建独立 Maven 工程 <code>ai-cs-platform</code>，包根 <code>com.ai</code>，服务端口 <strong>7070</strong>，独立数据库与 Redis 键空间， 不影响现有 8080 / 8083 及其中间件。</li><li>建立租户隔离与身份传递（最简形态）：所有业务表带 <code>tenant_id</code>；HTTP 接入由请求头声明租户与用户标识， 入口校验后注入请求上下文；业务代码只从上下文取身份，不直接读请求头。 应用凭证、签名、配额、审计属接入治理，不在本发布范围。</li><li>建立内部账号登录体系（BCrypt + Redis 凭证），用于内部验证入口。</li><li>建立网页控制台作为<strong>内部验证入口</strong>（登录页 + 对话页 + 版本号与版本更新记录页），供开发与运维验证链路； 静态页面随应用部署在 <code>src/main/resources/static/</code>，采用 HTML + CSS + jQuery，不引入前端构建链。</li><li>建立一轮对话的完整执行链路：幂等提交 → 限流 → 会话租约 → 异步执行 → 事件流 → 终态收口。</li><li>接入两个<strong>真实</strong>模型：主模型 <code>gpt-6-luna</code>（对话主链路），小模型 <code>agnes-2.5-flash</code> @ <code>https://your-ai-gateway.example.com/v1</code>（守卫语义复核、摘要、记忆蒸馏等旁路）。</li><li>实现短期记忆（多轮上下文 + token 预算压缩）、长期记忆（跨会话偏好召回）、会话摘要（会话关闭异步蒸馏）。</li><li>实现输入守卫：敏感词/注入规则的确定性快筛 + 小模型语义二级复核（只收紧不放松）。</li><li>实现工具调用：Function Calling 与真实 MCP 端点，工具定义以端点 <code>tools/list</code> 为唯一事实源， 启动时仅对暂时性连接故障有限重试，耗尽后启动失败。主 Agent 与已启用的领域 Agent 共用注册逻辑， 拒绝跨端点或与本地工具重名。受保护工具对模型隐藏 callerToken，业务身份从当前租户的认证上下文取得。 本次不做运行期重连、热刷新或业务调用重放。</li><li>实现企业微信智能机器人渠道（<strong>长连接模式</strong>：主动 WebSocket 订阅、分布式选主保单连接、 增量转全量节流推送、终态强制收口、用户反馈事件落库）。</li><li>建立 R1 可观测基线：<code>traceId</code>、结构化日志、Micrometer 指标、轮次诊断落库（脱敏）。 本发布<strong>不引入 Langfuse</strong>（R4 范围），但埋好 OTel 语义约定与 traceId。</li><li>提供 Docker Compose 编排（只编排本应用，外部引用既有 MySQL/Redis/Kafka/ES）。</li><li>建立 E2E 自测与测试报告流程，含<strong>多实例 E2E、容量压测与故障注入</strong>。</li></ul>
 <p><strong>本发布的取舍原则</strong>：重心是<strong>智能体开发技术</strong>（轮次闭环、模型网关、上下文记忆、输入守卫、 工具调用、流式推送、可观测、多实例高可用）。身份传递用最简方式实现即可； 接入治理（应用凭证、签名、轮换、版本、webhook、审计、计费）与运营功能（转人工、坐席工作台、 质检、报表）不属 Agent 技术，R1 一律不做，后期按需增强。</p>
 <h2 id="p1-a4">Capabilities</h2>
 <h3 id="p1-a5">New Capabilities</h3>
@@ -398,7 +403,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <h3 id="p1-a6">Modified Capabilities</h3>
 <p>（无。本工程为新建，<code>openspec/specs/</code> 当前为空。）</p>
 <h2 id="p1-a7">Impact</h2>
-<ul><li><strong>新增系统</strong>：<code>ai-cs-platform</code>（7070）、独立 schema、独立 Redis key 前缀 <code>aics:</code>、独立 Kafka topic 前缀 <code>aics.</code>。</li><li><strong>外部依赖（真实，非替身）</strong>：</li><ul><li>OpenAI 兼容主模型端点（<code>api.openai.com/v1</code>，<code>gpt-6-luna</code>）</li><li>小模型端点 <code>https://your-ai-gateway.example.com/v1</code>（<code>agnes-2.5-flash</code>，已 curl 实测可用）</li><li>工具端点 <code>http://127.0.0.1:8081/mcp</code>（<code>/Users/yingweihua/Documents/ChatGPT/AI/mcp-test-server</code>， 用时启动）。它是独立测试服务，不是 8080 工程的替身；端点地址来自配置，代码不硬编码</li><li>MySQL 8.4（本机 3306）、Redis 7.2（本机 6379）、Kafka 3.9.0（Docker <code>gw-kafka</code>:9092）</li><li>Prometheus <code>cs-prometheus</code>:9090（<strong>只作为指标抓取方，本工程不占用 9090</strong>）</li><li>知识库服务 8083（R2 才调用，R1 不依赖）</li></ul><li><strong>不影响</strong>：现有 8080 客服平台、8083 知识库服务、其数据库与 Redis 键空间、所有已运行容器。</li><li><strong>待补真实契约（阻塞对应能力，不造替身）</strong>：无。企微智能机器人 BotID / Secret 已提供， 长连接模式<strong>不需要公网域名、不需要 AES 加解密、不需要 access_token</strong>，本地即可闭环验证。 真实约束是官方「同一机器人同时只能有一条有效长连接」，已用分布式选主解决（见 <code>design.md</code> §4.7）。</li><li><strong>非目标（本发布不做）</strong>：</li><ul><li><strong>接入治理</strong>：应用凭证与请求签名、密钥轮换、API 版本化、webhook 事件回调、 App 直连与 user-token 换发、配额限流、开放接口审计、计费与计量</li><li><strong>运营功能</strong>：转人工与坐席接管（会话状态机、排队、技能组路由、坐席工作台）、 独立 <code>message</code> 消息模型、渠道抽象层、质检、报表、满意度</li><li><strong>合规增强</strong>：PII vault、数据留存期与用户删除权（R1 只做脱敏）</li><li><strong>多租户独立工具端点</strong>（<code>tenant_tool</code> 表）：R1 全局一个工具端点配置， 但工具调用的身份注入从第一天就做对——它决定数据范围，错了是安全漏洞不是功能缺失</li><li>RAG 检索（R2）、多智能体编排（R3）、Langfuse（R4）、金标集评测（R5）、 质检/报表/计费（R6）、Apollo 配置中心（后期接入，但配置形态已按可迁移设计）。</li><li>前端<strong>不追求</strong>现代前端工程化（不引入 React/Vue/构建工具/包管理）， 采用 HTML + CSS + jQuery 静态页面随应用部署——本项目目标是掌握工业级智能体后端开发， 前端只需满足「能提问、能看流式回复、能确认当前身份」的验证需求，不作为技术练习对象。</li></ul></ul>
+<ul><li><strong>新增系统</strong>：<code>ai-cs-platform</code>（7070）、独立 schema、独立 Redis key 前缀 <code>aics:</code>、独立 Kafka topic 前缀 <code>aics.</code>。</li><li><strong>外部依赖（真实，非替身）</strong>：</li><ul><li>OpenAI 兼容主模型端点（<code>api.openai.com/v1</code>，<code>gpt-6-luna</code>）</li><li>小模型端点 <code>https://your-ai-gateway.example.com/v1</code>（<code>agnes-2.5-flash</code>，已 curl 实测可用）</li><li>工具端点 <code>http://127.0.0.1:8081/mcp</code>（<code>/Users/yingweihua/Documents/ChatGPT/AI/mcp-test-server</code>， 用时启动）。它是独立测试服务，不是 8080 工程的替身；端点地址来自配置，代码不硬编码</li><li>MySQL 8.4（本机 3306）、Redis 7.2（本机 6379）、Kafka 3.9.0（Docker <code>gw-kafka</code>:9092）</li><li>Prometheus <code>cs-prometheus</code>:9090（<strong>只作为指标抓取方，本工程不占用 9090</strong>）</li><li>知识库服务 8083（R2 才调用，R1 不依赖）</li></ul><li><strong>不影响</strong>：现有 8080 客服平台、8083 知识库服务、其数据库与 Redis 键空间、所有已运行容器。</li><li><strong>待补真实契约（阻塞对应能力，不造替身）</strong>：无。企微智能机器人 BotID / Secret 已提供， 长连接模式<strong>不需要公网域名、不需要 AES 加解密、不需要 access_token</strong>，本地即可闭环验证。 真实约束是官方「同一机器人同时只能有一条有效长连接」，已用分布式选主解决（见 <code>design.md</code> §4.7）。</li><li><strong>非目标（本发布不做）</strong>：</li><ul><li><strong>接入治理</strong>：应用凭证与请求签名、密钥轮换、API 版本化、webhook 事件回调、 App 直连与 user-token 换发、配额限流、开放接口审计、计费与计量</li><li><strong>运营功能</strong>：转人工与坐席接管（会话状态机、排队、技能组路由、坐席工作台）、 独立 <code>message</code> 消息模型、渠道抽象层、质检、报表、满意度</li><li><strong>合规增强</strong>：PII vault、数据留存期与用户删除权（R1 只做脱敏）</li><li><strong>多租户独立工具端点</strong>（<code>tenant_tool</code> 表）：全平台共享端点配置（兼容 R1 单端点与 R3 多端点）， 但工具调用的身份注入从第一天就做对——它决定数据范围，错了是安全漏洞不是功能缺失</li><li>RAG 检索（R2）、多智能体编排（R3）、Langfuse（R4）、金标集评测（R5）、 质检/报表/计费（R6）、Apollo 配置中心（后期接入，但配置形态已按可迁移设计）。</li><li>前端<strong>不追求</strong>现代前端工程化（不引入 React/Vue/构建工具/包管理）， 采用 HTML + CSS + jQuery 静态页面随应用部署——本项目目标是掌握工业级智能体后端开发， 前端只需满足「能提问、能看流式回复、能确认当前身份」的验证需求，不作为技术练习对象。</li></ul></ul>
 <h2 id="p1-a8">非功能需求（商用线上标准）</h2>
 <table>
 <thead>
@@ -644,40 +649,50 @@ li.gwt-a .kw { color: #6b21a8; }
 <p>工具端点地址 MUST 来自配置，MUST NOT 硬编码在代码中——端点变更不应要求改代码。</p>
 <h4 id="p8-a3" class="scn">Scenario: 工具发现</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">配置的工具端点已启动且提供若干工具</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">应用启动并连接该端点</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">注册的工具清单与 <code>tools/list</code> 返回完全一致，无需改代码即可感知端点工具变化</span></li></ul>
-<h4 id="p8-a4" class="scn">Scenario: 端点不可达即启动失败</h4>
-<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">配置的工具端点不可达</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">应用启动</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">启动失败并明确指出端点地址，不静默降级为「无工具」继续运行</span></li></ul>
+<h4 id="p8-a4" class="scn">Scenario: 端点持续不可达时启动失败</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">配置的工具端点不可达</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">应用启动</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">暂时性连接故障达到配置的总尝试次数后启动失败，指出客户端和端点，不静默降级为「无工具」继续运行</span></li></ul>
 <h4 id="p8-a5" class="scn">Scenario: 端点工具变更后重启即生效</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">工具端点新增或移除了工具</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">应用重启</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">注册的工具清单反映端点当前状态，代码未发生变更</span></li></ul>
 <h4 id="p8-a6" class="scn">Scenario: 代码中无工具名常量</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">业务代码需要引用工具</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">静态检查该代码</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">代码中不存在工具名字符串常量或工具名到业务方法的映射表</span></li></ul>
-<h3 id="p8-a7" class="req">Requirement: 模型自主发起工具调用与结果回喂</h3>
+<h3 id="p8-a7" class="req">Requirement: 启动时有限重试并校验工具来源</h3>
+<p>平台 SHALL 仅在启动握手或工具发现出现暂时性网络故障时重试，MUST NOT 重放业务调用。每个客户端的工具来自同一次成功的 SDK 注册。主 Agent 和领域 Agent SHALL 在写入各自 Toolkit 前检查本地及各客户端之间的名称冲突。</p>
+<h4 id="p8-a8" class="scn">Scenario: AT-MCP-01 启动期间恢复</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">端点首次拒绝连接，在尝试次数耗尽前恢复</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">关闭失败连接，退避后用新连接成功注册，应用无需重启，各 Agent 复用同一来源的工具</span></li></ul>
+<h4 id="p8-a9" class="scn">Scenario: AT-MCP-02 有限失败</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">配置总尝试次数为 2 且连接持续失败</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">只发起两次尝试，释放已建立的连接并拒绝启动；配置非法时不发起连接</span></li></ul>
+<h4 id="p8-a10" class="scn">Scenario: AT-MCP-03 工具重名</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两个客户端在同一 Toolkit 中提供同名工具，或远端工具与本地工具重名</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">失败信息标明工具名及冲突来源，保留原工具，整批远端工具不写入，不触发连接重试</span></li></ul>
+<h4 id="p8-a11" class="scn">Scenario: AT-MCP-04 模型参数与身份隔离</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主 Agent 或领域 Agent 加载声明 callerToken 的工具</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">模型可见的 properties 和 required 均不含 callerToken，原始定义不变；调用时只用来源客户端的密钥为当前认证用户签名，身份缺失则拒绝</span></li></ul>
+<h3 id="p8-a12" class="req">Requirement: 模型自主发起工具调用与结果回喂</h3>
 <p>系统 SHALL 支持 Function Calling 闭环：模型发起工具调用 → 执行真实工具 → 结果回喂模型 → 继续生成；单工具调用 MUST 有独立超时预算，失败以明确结果回喂而非中断整轮。</p>
-<h4 id="p8-a8" class="scn">Scenario: 模型查询订单</h4>
+<h4 id="p8-a13" class="scn">Scenario: 模型查询订单</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户询问订单状态且给出订单号</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型决定调用订单查询工具</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">对真实端点发起调用，工具结果回喂模型，最终答复包含该订单的真实状态</span></li></ul>
-<h4 id="p8-a9" class="scn">Scenario: 工具超时</h4>
+<h4 id="p8-a14" class="scn">Scenario: 工具超时</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某工具调用超过单工具预算</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">超时发生</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">向模型回喂明确的工具失败结果，轮次继续推进到终态而非整体崩溃</span></li></ul>
-<h4 id="p8-a10" class="scn">Scenario: 工具返回错误</h4>
+<h4 id="p8-a15" class="scn">Scenario: 工具返回错误</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">工具端点返回业务错误</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">结果回喂模型</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">模型收到可理解的失败描述并据此作答或追问，轮次正常落终态</span></li></ul>
-<h4 id="p8-a11" class="scn">Scenario: 无工具调用时直接作答</h4>
+<h4 id="p8-a16" class="scn">Scenario: 无工具调用时直接作答</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户提问无需业务数据</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型未发起工具调用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">直接生成答复，链路中不出现工具执行节点</span></li></ul>
-<h4 id="p8-a12" class="scn">Scenario: 单轮多次工具调用</h4>
+<h4 id="p8-a17" class="scn">Scenario: 单轮多次工具调用</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户提问需要多次工具调用才能回答</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型连续发起多次调用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">每次调用独立执行并回喂，模型基于全部结果给出最终答复，轮次正常落终态</span></li></ul>
-<h3 id="p8-a13" class="req">Requirement: 工具调用携带身份上下文</h3>
+<h3 id="p8-a18" class="req">Requirement: 工具调用携带身份上下文</h3>
 <p>系统 SHALL 在每次工具调用中注入当前租户与用户身份，工具侧据此确定数据范围；身份上下文 MUST 由平台注入，MUST NOT 由模型从用户提问中提取或由模型自行填写。</p>
 <p>这是「用户只能查自己的数据」的技术保证：即使提问中包含他人的标识，工具查询条件仍取自平台注入的身份。</p>
-<h4 id="p8-a14" class="scn">Scenario: 工具查询条件取自注入身份</h4>
+<h4 id="p8-a19" class="scn">Scenario: 工具查询条件取自注入身份</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户提问「我的订单」</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型发起订单查询工具调用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">工具收到的查询条件中的用户身份来自平台注入的上下文，与当前提问者一致</span></li></ul>
-<h4 id="p8-a15" class="scn">Scenario: 提问中携带他人标识不改变查询范围</h4>
+<h4 id="p8-a20" class="scn">Scenario: 提问中携带他人标识不改变查询范围</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户提问中包含他人的用户标识或订单号</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型发起工具调用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">平台注入的身份上下文不变，工具按当前提问者的数据范围执行，模型无法通过构造提问越权</span></li></ul>
-<h4 id="p8-a16" class="scn">Scenario: 模型无法覆盖身份参数</h4>
+<h4 id="p8-a21" class="scn">Scenario: 模型无法覆盖身份参数</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">模型在工具调用参数中填入了与注入身份不同的用户标识</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">系统执行该工具调用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">平台注入的身份覆盖模型填入的值，工具按注入身份执行</span></li></ul>
-<h3 id="p8-a17" class="req">Requirement: 工具调用可观测</h3>
+<h3 id="p8-a22" class="req">Requirement: 工具调用可观测</h3>
 <p>系统 SHALL 把每次真实工具调用记为独立的诊断节点，含工具名、耗时、状态与脱敏后的入参/返回摘要；出向调用作用域 MUST 在轮次结束时恢复，防止线程池复用导致节点串轮。</p>
-<h4 id="p8-a18" class="scn">Scenario: 线程池复用的作用域隔离</h4>
+<h4 id="p8-a23" class="scn">Scenario: 线程池复用的作用域隔离</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">同一工作线程先后执行轮次 T1 与 T2 的出向调用</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两轮各产生工具/上游节点</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">节点分别归属 T1 与 T2，无串轮、无残留作用域</span></li></ul>
-<h4 id="p8-a19" class="scn">Scenario: 工具失败有独立节点</h4>
+<h4 id="p8-a24" class="scn">Scenario: 工具失败有独立节点</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某次工具调用超时或返回错误</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">轮次收口</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">诊断中存在该工具的独立节点，状态为失败并记录失败原因，不因失败而丢失该节点</span></li></ul>
-<h4 id="p8-a20" class="scn">Scenario: 工具入参返回已脱敏</h4>
+<h4 id="p8-a25" class="scn">Scenario: 工具入参返回已脱敏</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">某次工具调用的入参或返回中含手机号等敏感信息</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">诊断节点落库</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">敏感字段已打码，节点仍可看出调用了什么工具、耗时与结果状态</span></li></ul>
 </section>
 <section class="part" id="part9">
@@ -854,7 +869,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-12 15:56:44 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-16 22:03:55 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

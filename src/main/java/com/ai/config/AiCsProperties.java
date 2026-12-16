@@ -544,10 +544,16 @@ public class AiCsProperties {
      *
      * <p>兼容读取：R1 的单数形态（ai.cs.mcp.base-url/timeout-ms/caller-secret/endpoint）
      * 继续有效——clients 列表为空时由 {@link #effectiveClients()} 归一化为单元素列表，
-     * 既有部署零配置迁移。fail-fast 语义不变：任一 client 不可达即启动失败。
+     * 既有部署零配置迁移。任一 client 在有限重试后仍不可达则启动失败。
      */
     @Data
     public static class Mcp {
+
+        /** 包含首次握手，设为 1 可关闭启动重试。 */
+        private int startupMaxAttempts = 4;
+
+        /** 启动失败后的第一次等待时长，随后逐次翻倍，不影响业务工具调用。 */
+        private int startupBackoffMs = 1_000;
 
         /**
          * 多 server 列表（R3，D-R3-1）：每个元素是一个独立 MCP server 连接。
@@ -571,6 +577,7 @@ public class AiCsProperties {
          * MCP server 端校验签名并把数据归属过滤放进 SQL，形成双端防御。
          * 兼容字段；clients 形态下用各 client 自己的 caller-secret。
          */
+        @ToString.Exclude
         private String callerSecret;
 
         /**
