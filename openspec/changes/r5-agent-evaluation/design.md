@@ -1,5 +1,7 @@
 ## 技术决策
 
+[第二轮整改实施计划](../../../docs/superpowers/plans/2026-12-31-r5-evaluation-remediation.md) 对应两仓 23 个审查问题，实施状态以 tasks.md 和真实记录为准。
+
 采用[跨仓方案 v0.2](../../designs/r5-1-agent-evaluation-integration.md)。第 3～5 节定义报文、信任和超时，第 6～8 节定义存储、授权、分层与评分，第 9～12 节定义容量与发布标准。
 
 | 故障 | 多实例行为 |
