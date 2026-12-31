@@ -23,4 +23,12 @@ public interface TurnService {
      * @return 轮次 ID、所属会话与当前状态
      */
     TurnSubmitResponse submit(TurnSubmitRequest request);
+
+    /**
+     * 仅供受理事务使用，提交后由调用方触发实际派发。
+     * @param request 原始问题
+     * @param admission 受理快照与派发回调，普通问答为空
+     * @return 初始轮次引用
+     */
+    TurnSubmitResponse submitEvaluation(TurnSubmitRequest request, EvaluationService.Admission admission);
 }

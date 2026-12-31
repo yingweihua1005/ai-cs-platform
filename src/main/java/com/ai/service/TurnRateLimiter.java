@@ -24,9 +24,41 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class TurnRateLimiter {
+    private static final String RELEASE = "release";
+    private static final String RENEW = "renew";
+
 
     private final StringRedisTemplate redisTemplate;
     private final AiCsProperties properties;
+
+    /** 评测部署强制新会话，数据库生成的 sessionId 即独占槽位成员。Redis 服务端时间消除时钟偏差。 */
+    private static final DefaultRedisScript<Long> SLOT = new DefaultRedisScript<>("""
+            local time=redis.call('TIME')
+            local now=tonumber(time[1])*1000+math.floor(tonumber(time[2])/1000)
+            redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now)
+            if ARGV[1]=='release' then return redis.call('ZREM',KEYS[1],ARGV[2]) end
+            local seen=redis.call('ZSCORE',KEYS[1],ARGV[2])
+            if not seen and (ARGV[1]=='renew' or redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[3])) then
+              return 0
+            end
+            redis.call('ZADD',KEYS[1],now+60000,ARGV[2])
+            redis.call('PEXPIRE',KEYS[1],61000)
+            return 1
+            """, Long.class);
+
+    /** 按会话申请、续期或释放。普通部署保留原配额键，专用部署禁止合并式问答。 */
+    public boolean slot(long tenant, long session, String operation) {
+        if (!properties.getEvaluation().isEnabled()) {
+            if (RELEASE.equals(operation)) {
+                releaseTenantSlot(tenant);
+                return true;
+            }
+            return RENEW.equals(operation) || acquireTenantSlot(tenant);
+        }
+        return Long.valueOf(1).equals(redisTemplate.execute(SLOT,
+                List.of(RedisKeys.tenantConcurrent(tenant) + ":eval"), operation,
+                Long.toString(session), Integer.toString(properties.getCapacity().getTenantMaxConcurrentTurns())));
+    }
 
     /** 原子自增并在首次（计数为 1）时设置 TTL。 */
     private static final DefaultRedisScript<Long> INCR_WITH_TTL = new DefaultRedisScript<>(

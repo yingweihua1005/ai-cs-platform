@@ -36,6 +36,28 @@ public class AiCsProperties {
 
     /** 模型网关配置：主模型走对话主链路，小模型走旁路（守卫复核 / 摘要 / 蒸馏）。 */
     private Model model = new Model();
+    /** 离线模式仅用于独立部署，默认关闭。 */
+    private Evaluation evaluation = new Evaluation();
+
+    /** 目标、授权及凭证。通道和签名密钥须独立。 */
+    @Data
+    public static class Evaluation {
+        private boolean enabled;
+        private long tenantId;
+        private long accountId;
+        private long grantVersion;
+        private String projectKey;
+        private String targetKey;
+        private String principalRef;
+        private String environment;
+        private String revision;
+        private String build;
+        private String keyId;
+        @ToString.Exclude
+        private String channel;
+        @ToString.Exclude
+        private String signingKey;
+    }
 
     /** MCP 工具服务配置：工具名与 schema 以其 tools/list 为唯一事实源。 */
     private Mcp mcp = new Mcp();

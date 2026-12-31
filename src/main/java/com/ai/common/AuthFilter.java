@@ -34,6 +34,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
+    private static final String EVAL_HEADER = "X-AQP-Protocol";
+
     private static final String DIAGNOSTIC_PATH = "/api/diagnostics/";
 
     /** 凭证请求头。 */
@@ -53,6 +55,7 @@ public class AuthFilter extends OncePerRequestFilter {
     private static final String METRICS = "/actuator/prometheus";
     private final com.ai.config.DiagnosticSettings diagnostics;
     private final AuthService authService;
+    private final com.ai.service.EvaluationService evaluation;
 
     private final ObjectMapper objectMapper;
 
@@ -106,6 +109,24 @@ public class AuthFilter extends OncePerRequestFilter {
         // 注入请求级身份；业务代码从这里读，不读请求头
         TenantContext.set(identity.tenantId(), identity.userId());
         try {
+            try {
+                // 保留头不能部分混入普通请求，HTTP 头名称匹配不区分大小写。
+                if (request.getHeader(EVAL_HEADER) == null && java.util.Collections.list(request.getHeaderNames())
+                        .stream().anyMatch(name -> name.regionMatches(true, 0, "X-AQP-", 0, "X-AQP-".length()))) {
+                    throw new BizException(ErrorCode.FORBIDDEN);
+                }
+                evaluation.checkAccess(request.getMethod(), request.getRequestURI(),
+                        request.getHeader(EVAL_HEADER), request.getHeader("X-AQP-Channel"));
+                if (request.getHeader(EVAL_HEADER) != null) {
+                    response.setHeader("Cache-Control", "no-store");
+                }
+            } catch (BizException denied) {
+                writeError(response, denied.getErrorCode());
+                return;
+            } catch (org.springframework.dao.DataAccessException unavailable) {
+                writeError(response, ErrorCode.DEPENDENCY_UNAVAILABLE);
+                return;
+            }
             filterChain.doFilter(request, response);
         } finally {
             // 安全红线：线程池复用必须清理，否则身份泄漏给下一个请求

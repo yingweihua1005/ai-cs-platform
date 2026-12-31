@@ -104,7 +104,7 @@ public final class DomainScope implements MiddlewareBase {
             }).doOnComplete(() -> span.finish("OK", "领域子 Agent 推理完成"))
                     .doOnError(error -> span.finish("FAILED", "领域子 Agent 推理失败"))
                     .doOnCancel(() -> span.finish("INTERRUPTED", "领域子 Agent 推理取消"))
-                    .contextWrite(c -> c.put(TurnTrace.Span.class, span));
+                    .contextWrite(c -> c.put(TurnTrace.Span.class, span).put("aics.stage", "DOMAIN"));
         });
     }
 

@@ -79,6 +79,14 @@ public final class TurnTrace {
 
     private final Map<Selection, Integer> choices = new HashMap<>(8);
     private final Map<String, List<ObjectNode>> returned = new HashMap<>(8);
+    /** 仅本次评测轮的冻结词库，随轮次上下文释放。 */
+    @lombok.Getter
+    @lombok.Setter
+    private com.ai.guard.GuardWordMatcher evaluationMatcher;
+    /** 本轮实际传输计数。普通轮次不分配。 */
+    @lombok.Getter
+    @lombok.Setter
+    private EvaluationUsage evaluationUsage;
     private boolean sealed;
     private int dropped;
     private int attributeBytes;
@@ -422,6 +430,12 @@ public final class TurnTrace {
             return trace == null || trace.modelMessages == null ? null : trace.modelMessages.start(sequence, body);
         }
 
+        /** 模型传输前核验授权并登记请求序号。 */
+        public EvaluationUsage.Call evaluationCall(String stage) {
+            return trace == null || trace.evaluationUsage == null ? null : trace.evaluationUsage.start(stage);
+        }
+
+        /** 当前节点在本轮的连续序号。 */
         public int seq() {
             return sequence;
         }

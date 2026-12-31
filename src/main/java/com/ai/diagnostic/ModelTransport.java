@@ -34,7 +34,11 @@ public final class ModelTransport implements HttpTransport {
         return Flux.deferContextual(context -> {
             TurnTrace.Span span = context.getOrDefault(TurnTrace.Span.class, null);
             var attempt = span == null ? null : span.modelRequest(request.getBody());
+            var usage = span == null ? null : span.evaluationCall(context.getOrDefault("aics.stage", "MAIN"));
             Flux<String> stream = delegate.stream(request);
+            if (usage != null) {
+                stream = stream.doOnNext(usage::accept);
+            }
             return attempt == null ? stream : stream.doOnNext(attempt::accept);
         });
     }

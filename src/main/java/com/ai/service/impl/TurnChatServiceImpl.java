@@ -71,6 +71,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Service
 @RequiredArgsConstructor
 public class TurnChatServiceImpl implements TurnChatService {
+    private static final String RESERVED_PREFIX = "aqp1-";
+
     private static final String REPLAY = "replay";
 
     private final com.ai.service.TurnCompletion completion;
@@ -118,6 +120,9 @@ public class TurnChatServiceImpl implements TurnChatService {
     @Override
     @SuppressWarnings("PMD.MethodTooLongRule")
     public SseEmitter chat(TurnSubmitRequest request) {
+        if (properties.getEvaluation().isEnabled() || request.getIdempotencyKey().startsWith(RESERVED_PREFIX)) {
+            throw new BizException(ErrorCode.FORBIDDEN);
+        }
         long acceptedNanos = System.nanoTime();
         TenantContext.Identity identity = TenantContext.current();
         if (identity == null) {

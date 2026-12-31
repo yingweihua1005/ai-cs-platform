@@ -68,6 +68,10 @@ public enum ErrorCode {
     MODEL_UNAVAILABLE("AICS-3001", 503, "智能服务暂时不可用"),
 
     /** 内部错误（500）：兜底，不暴露内部细节。 */
+    /** 评测版本不符、试次冲突与证据过期。 */
+    EVAL_DRIFT("AICS-2101", 409, "评测版本已改变"),
+    EVAL_CONFLICT("AICS-2102", 409, "试次绑定冲突"),
+    EVAL_EXPIRED("AICS-2103", 410, "评测证据已过期"),
     INTERNAL_ERROR("AICS-9001", 500, "系统内部错误");
 
     private final String code;

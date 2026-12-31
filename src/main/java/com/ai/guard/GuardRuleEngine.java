@@ -37,6 +37,13 @@ import org.springframework.stereotype.Component;
 @Component
 public class GuardRuleEngine {
 
+    /** 输入、输出复核共用同轮快照。非评测请求沿用热更新词库。 */
+    private GuardWordMatcher currentMatcher() {
+        var trace = com.ai.diagnostic.TurnTrace.current().trace();
+        return trace != null && trace.getEvaluationMatcher() != null
+                ? trace.getEvaluationMatcher() : wordLibrary.current();
+    }
+
     /** 编译后的单条规则：id + 预编译 Pattern。 */
     private record CompiledRule(String id, Pattern pattern) {
     }
@@ -170,7 +177,7 @@ public class GuardRuleEngine {
         }
         // 4) 词库词条检测（AC 自动机）：BLOCK 词条命中与正则 BLOCK 同权——立即拦截
         //    （D-GM-1：涉政/暴恐硬红线不进复核）；SUSPICIOUS 词条进复核，与正则命中合并
-        List<WordMatch> wordMatches = wordLibrary.current().match(text);
+        List<WordMatch> wordMatches = currentMatcher().match(text);
         for (WordMatch wm : wordMatches) {
             hits.add(new GuardHit(wm.entry(), wm.entry().action()));
             if (wm.entry().action() == RuleAction.BLOCK) {
@@ -212,7 +219,7 @@ public class GuardRuleEngine {
             }
         }
         // 词库词条检测：涉政/暴恐词条 BLOCK，色情/辱骂 SUSPICIOUS（与输入侧同库同权）
-        List<WordMatch> wordMatches = wordLibrary.current().match(text);
+        List<WordMatch> wordMatches = currentMatcher().match(text);
         for (WordMatch wm : wordMatches) {
             hits.add(new GuardHit(wm.entry(), wm.entry().action()));
             if (wm.entry().action() == RuleAction.BLOCK) {
