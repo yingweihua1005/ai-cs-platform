@@ -24,6 +24,8 @@ import java.util.Map;
  */
 public final class TracedTool implements AgentTool {
 
+    private static final String TRACE_FIELD = "traceId";
+    private static final String PROPERTIES = "properties";
     private final AgentTool delegate;
 
     /**
@@ -84,7 +86,12 @@ public final class TracedTool implements AgentTool {
         Map<String, Object> merged = new LinkedHashMap<>(
                 param.getInput() == null ? Map.of() : param.getInput());
         // 覆盖注入：模型看到的 traceId 只是提示，真实轮次归属以平台注入为准
-        merged.put("traceId", String.valueOf(turnId));
+        // 不向未声明跟踪字段的外部只读工具追加额外参数。
+        boolean acceptsTrace = delegate.getParameters().get(PROPERTIES) instanceof Map<?, ?> fields
+                && fields.containsKey(TRACE_FIELD);
+        if (merged.containsKey(TRACE_FIELD) || acceptsTrace) {
+            merged.put(TRACE_FIELD, String.valueOf(turnId));
+        }
         var remote = com.ai.diagnostic.TurnTrace.from(ctx).child("MCP", getName());
         if (param.getToolUseBlock() != null) {
             remote.linkCall(param.getToolUseBlock().getId());

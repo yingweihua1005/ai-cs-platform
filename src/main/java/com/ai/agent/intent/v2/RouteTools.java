@@ -15,7 +15,7 @@ import java.util.Set;
 
 /**
  * 启动时从真实 SDK 注册结果确定可校验的只读能力。不可变注册信息不含用户数据。
- * 同一来源中两个列表 schema 不可区分，禁止根据名称或描述推断其权限。
+ * 同形参数的集合由端点元数据标注，普通只读工具按发现结果发布，不从名称或描述猜测领域。
  * @author ai-cs-platform
  */
 public final class RouteTools {
@@ -29,6 +29,7 @@ public final class RouteTools {
     static final String TASK = "task";
     private final Map<String, String> domains;
     private final Map<String, Map<String, DomainCatalog.Read>> permissions;
+    private final Map<String, DiscoveredRead> discovered;
     private final boolean knowledgeEnabled;
     private final DomainCatalog catalog;
 
@@ -46,6 +47,7 @@ public final class RouteTools {
                     throw new IllegalStateException("V2 未注册可信 MCP 来源 " + entry.code());
                 }
                 var matches = source.toolkit().getToolNames().stream()
+                        .filter(name -> DiscoveredRead.readOnly(source.definitions().get(name)))
                         .filter(name -> matches(source.toolkit().getTool(name), read.field())).toList();
                 if (matches.size() != 1 || delegates.containsKey(matches.getFirst()) || !names.add(matches.getFirst())) {
                     throw new IllegalStateException("领域只读契约缺失或不唯一 " + entry.code());
@@ -58,6 +60,8 @@ public final class RouteTools {
                 throw new IllegalStateException("委派名称冲突 " + entry.code());
             }
         }
+        discovered = DiscoveredRead.discover(sources, catalog, delegates.keySet());
+        discovered.forEach((name, read) -> delegates.put(name, read.domain()));
         domains = java.util.Collections.unmodifiableMap(delegates);
         permissions = Map.copyOf(resolved);
         knowledgeEnabled = knowledge;
@@ -66,6 +70,11 @@ public final class RouteTools {
     /** @return 经来源、身份和只读契约确认的本域工具，不提供跨域默认权限。 */
     Map<String, DomainCatalog.Read> permissions(String domain) {
         return permissions.getOrDefault(domain, Map.of());
+    }
+
+    /** @return 主 Agent 独占的通用读取，委派只能取得详情集合。 */
+    Map<String, DiscoveredRead> discovered() {
+        return discovered;
     }
 
     /** @return 主 Agent 的委派参数，与直接工具调用的参数分开。 */
@@ -98,7 +107,7 @@ public final class RouteTools {
         return text.toString();
     }
 
-    /** @return 根据真实发现结果识别详情域，未知工具没有权限。 */
+    /** @return 真实发现的授权领域，普通只读工具归通用域，未知工具没有权限。 */
     String domain(String name) {
         return domains.get(name);
     }
@@ -108,9 +117,10 @@ public final class RouteTools {
         return knowledgeEnabled && KNOWLEDGE.equals(name);
     }
 
-    /** @return 仅暴露本轮有候选对象的详情能力，绝不修改共享注册表。 */
+    /** @return 普通读取无需编号，详情必须有候选对象，绝不修改共享注册表。 */
     List<ToolSchema> visible(List<ToolSchema> tools, boolean suspend, RouteRun run) {
         return tools.stream().filter(t -> CONTROL.equals(t.getName()) || knowledge(t.getName())
+                        || (!suspend && discovered.containsKey(t.getName()))
                         || (!suspend && domains.containsKey(t.getName())
                         && (run.delegationEnabled() || permissions(domain(t.getName())).containsKey(t.getName()))
                         && !run.targets(domain(t.getName())).isEmpty()))
@@ -119,30 +129,52 @@ public final class RouteTools {
 
     /** @return 克隆最外层对象，子属性保留 SDK 原定义，绝不修改共享注册表。 */
     private ToolSchema extend(ToolSchema tool, RouteRun run) {
-        Map<String, Object> schema = new LinkedHashMap<>(tool.getParameters());
+        var read = discovered.get(tool.getName());
+        Map<String, Object> schema = new LinkedHashMap<>(read == null ? tool.getParameters() : read.schema());
         Map<String, Object> fields = new LinkedHashMap<>();
         if (schema.get(PROPERTIES) instanceof Map<?, ?> props) {
             props.forEach((key, value) -> fields.put(key.toString(), value));
         }
         fields.remove("traceId");
         String domain = domain(tool.getName());
-        if (domain != null) {
+        if (domain != null && read == null) {
             // 仅缩小模型可见的对象集合，实际 MCP 声明和注册表保持不变。
             var direct = permissions(domain).get(tool.getName());
             fields.put(direct == null ? TARGET : direct.field(), Map.of("type", "string", "enum", run.targets(domain)));
         }
-        if (fields.putIfAbsent(INTENT, intentSchema(domain, run, knowledge(tool.getName()))) != null) {
+        if (fields.putIfAbsent(INTENT, intentSchema(domain, run, knowledge(tool.getName()), read)) != null) {
             throw new IllegalStateException("工具定义占用 V2 保留字段");
         }
         schema.put("properties", fields);
-        schema.put("required", List.copyOf(fields.keySet()));
+        if (read == null) {
+            schema.put("required", List.copyOf(fields.keySet()));
+        } else {
+            var required = (List<?>) schema.get("required");
+            schema.put("required", java.util.stream.Stream.concat(required.stream(),
+                    java.util.stream.Stream.of(INTENT)).toList());
+        }
         schema.put("additionalProperties", false);
-        return ToolSchema.builder().name(tool.getName()).description(tool.getDescription())
+        // 直接在动作旁列出合法引用对，避免长提示中同域多对象的引用与分句错配。
+        String description = tool.getDescription();
+        if (domain != null && read == null) {
+            description += " 本轮参数对应关系：" + run.detailReferences(domain);
+        }
+        return ToolSchema.builder().name(tool.getName()).description(description)
                 .parameters(schema).outputSchema(tool.getOutputSchema()).strict(tool.getStrict()).build();
     }
 
     /** @return 紧凑语义字段，引用由本轮 Java 提供。保持本地校验独立于模型供应商。 */
-    private Map<String, Object> intentSchema(String domain, RouteRun run, boolean knowledge) {
+    private Map<String, Object> intentSchema(String domain, RouteRun run, boolean knowledge, DiscoveredRead read) {
+        if (read != null) {
+            var fields = Map.of("domain", choice(domain), "action", choice(read.action().name()),
+                    "relation", choice("NEW", "SWITCH", "CORRECT"),
+                    "evidence", Map.of("type", "array", "minItems", 1,
+                            "items", Map.of("type", "string", "pattern", "^" + RouteEvidence.CLAUSE + "$"),
+                            "description", "必须填写本轮请求所在分句的编号数组。"),
+                    "binding", choice(""), "exclude", REFS);
+            return Map.of("type", "object", PROPERTIES, fields, "required", List.copyOf(fields.keySet()),
+                    "additionalProperties", false);
+        }
         List<String> refs = domain == null ? List.of() : run.bindings(domain);
         Map<String, Object> actions = domain == null
                 ? choice("DETAIL", "EXPLAIN", "STOP", "REQUEST_CHANGE", "LIST") : choice("DETAIL");
@@ -150,7 +182,9 @@ public final class RouteTools {
                         ? Map.of("type", "string", "enum", catalog.choices()) : choice(domain),
                 "action", knowledge ? choice("EXPLAIN") : actions,
                 "relation", relations(domain, refs),
-                "evidence", REFS, "binding", domain == null ? choice("")
+                "evidence", domain == null ? REFS : Map.of("type", "array", "minItems", 1,
+                        "items", TEXT, "description", run.detailReferences(domain)),
+                "binding", domain == null ? choice("")
                         : Map.of("type", "string", "enum", refs), "exclude", REFS);
         return Map.of("type", "object", "properties", props,
                 "required", List.copyOf(props.keySet()), "additionalProperties", false);

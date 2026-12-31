@@ -19,7 +19,11 @@ record RouteDecision(String domain, Action action, Relation relation, List<Strin
         /** 申请变更。 */
         REQUEST_CHANGE,
         /** 列表。 */
-        LIST
+        LIST,
+        /** 认证用户范围内的精确计数。 */
+        COUNT,
+        /** 按发现契约执行的普通只读操作。 */
+        READ
     }
     enum Relation {
         /** 新任务。 */

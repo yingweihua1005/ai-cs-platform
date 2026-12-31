@@ -54,7 +54,8 @@ public final class RouteEvidence {
             refs.add("binding=" + e.ref() + " 编号原值=" + e.value() + " evidence=[\"" + e.clause() + "\"]"
                     + " 编号类型=" + (e.domain() == null ? "不唯一" : e.domain()));
         }
-        return "分句数=" + clauseCount + "，编号=" + refs;
+        String single = clauseCount == 1 ? "，所有调用的 evidence 必须为 [\"C1\"]" : "";
+        return "分句数=" + clauseCount + single + "，编号=" + refs;
     }
 
     /** @return 结构化引用均须落在本轮输入中，引用语法由 RouteDecision 先行验证。 */
@@ -62,6 +63,14 @@ public final class RouteEvidence {
         return decision.evidence().stream().allMatch(ref -> Integer.parseInt(ref.substring(1)) <= clauseCount)
                 && decision.exclude().stream().filter(ref -> ref.matches(ENTITY))
                 .allMatch(ref -> Integer.parseInt(ref.substring(1)) <= entities.size());
+    }
+
+    /** @return 仅给当前工具列出本域编号与分句的对应关系，防止并行调用时复用另一项的凭据。 */
+    String references(String domain) {
+        return entities.stream().filter(entity -> domain.equals(entity.domain()))
+                .map(entity -> entity.value() + " 对应 \"binding\":\"" + entity.ref()
+                        + "\",\"evidence\":[\"" + entity.clause() + "\"]")
+                .collect(java.util.stream.Collectors.joining("；"));
     }
 
     /** @return 本轮按类型去重的候选值，不表示用户要求查询。 */
@@ -109,6 +118,12 @@ public final class RouteEvidence {
     /** @return 同一值被多次提及、或通过 P1 绑定时也不能绕过已声明的排除。 */
     boolean excluded(String id, Set<String> exclusions) {
         return entities.stream().anyMatch(e -> e.value().equals(id) && exclusions.contains(e.ref()));
+    }
+
+    /** @return 同域或领域不明确的排除项都可能落在集合中，不能据此批准全量查询。 */
+    boolean excludesObject(String domain, Set<String> exclusions) {
+        return entities.stream().anyMatch(e -> exclusions.contains(e.ref())
+                && (e.domain() == null || domain.equals(e.domain())));
     }
 
     /** @return 检索只能引用用户原文片段，禁止向知识库发送业务编号。 */

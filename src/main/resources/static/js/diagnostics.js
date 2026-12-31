@@ -380,7 +380,7 @@
     const attempts=rows.filter(r=>r.type==='MODEL');
     if(attempts.length){
       const known=attempts.filter(r=>r.attributes?.input!=null && r.attributes?.output!=null).length;
-      facts.push('主链与专员用量覆盖 '+known+'/'+attempts.length+' 次');
+      facts.push('主 Agent 与子 Agent 用量覆盖 '+known+'/'+attempts.length+' 次');
     }
     if(facts.length)top.append(node('small','dim',facts.join('　·　')));
     const response=node('details','response');

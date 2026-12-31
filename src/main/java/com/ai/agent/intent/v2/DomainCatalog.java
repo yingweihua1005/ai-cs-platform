@@ -32,6 +32,12 @@ public final class DomainCatalog {
     private static final int MAX_FIELD_LENGTH = 64;
     private static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,63}");
     private final Map<String, Entry> entries;
+    private final Set<String> objectFields;
+
+    /** @return 包含已停用域的对象字段，防止详情因域停用降级成普通读取。 */
+    Set<String> objectFields() {
+        return objectFields;
+    }
 
     /** 授权字段与展示信息一并冻结，防止多个执行阶段读到不同配置。 */
     record Entry(String code, DomainAgentRegistry.Role role, String description, String client,
@@ -52,8 +58,14 @@ public final class DomainCatalog {
         Map<String, Entry> enabled = new LinkedHashMap<>();
         Set<String> names = new HashSet<>(Set.of("main", "orchestrator", "ai-cs-agent"));
         Set<String> bindings = new HashSet<>();
+        Set<String> fields = new HashSet<>();
         for (var pair : properties.getAgent().getDomains().entrySet()) {
             Domain spec = pair.getValue();
+            if (spec.getField() != null) {
+                fields.add(spec.getField());
+            }
+            spec.getAdditionalReads().stream().map(AiCsProperties.Agent.ReadContract::getField)
+                    .filter(java.util.Objects::nonNull).forEach(fields::add);
             if (!spec.isEnabled()) {
                 continue;
             }
@@ -84,6 +96,7 @@ public final class DomainCatalog {
             throw new IllegalStateException("启用领域数量须为 1 到 32");
         }
         entries = Collections.unmodifiableMap(enabled);
+        objectFields = Set.copyOf(fields);
     }
 
     /** 同一读取契约不能重复发布或跨域共享，一个对象必须有可独立核验的状态字段。 */

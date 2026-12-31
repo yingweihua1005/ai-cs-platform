@@ -17,9 +17,110 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * AT-IR-05/11/13/17/21。显式执行的真实测试端点集成测试，沿用 McpRegistrationIT 的用户 6。
- * 名下订单仅用于准备输入，不记录编号、工具原文和签名。生产路由不开放列表。
+ * 名下订单仅用于准备输入，不记录编号、工具原文和签名。列表、统计和通用读取另验。
  */
 class RouteMcpIT {
+
+    /** AT-READ-01/02/03。未带编号时可调用列表、统计和普通只读工具，不能捎带身份或抬升为详情。 */
+    @Test
+    void discoveredReadsWithoutObjectEvidence() {
+        var properties = DomainTestConfig.load();
+        var catalog = new DomainCatalog(properties);
+        var client = new AiCsProperties.Mcp.Client();
+        client.setId(catalog.require("ORDER").client());
+        client.setBaseUrl(System.getenv("AICS_MCP_BASE_URL"));
+        client.setCallerSecret(System.getenv("AICS_MCP_CALLER_SECRET"));
+        assertTrue(client.getBaseUrl().startsWith("http://127.0.0.1:"));
+        properties.getMcp().setClients(List.of(client));
+        try (var registry = new McpToolkitConfig().mcpClientRegistry(properties)) {
+            var registrar = new McpToolRegistrar(registry);
+            var tools = registrar.routeTools(catalog, false);
+            var kit = new Toolkit();
+            registrar.registerAll(kit);
+            var ctx = RuntimeContext.builder().userId("1:6").sessionId("reads").build();
+            ctx.put("turnId", "reads");
+            var prefix = client.toolPrefix();
+            var agent = properties.getAgent();
+            java.util.function.Supplier<RouteRun> fresh = () -> new RouteRun(1, "我的订单列表和总数", null,
+                    null, false, agent, catalog, () -> assertNotNull(ctx.getUserId()));
+            var visible = tools.visible(kit.getToolSchemas(), false, fresh.get());
+            var names = visible.stream().map(t -> t.getName()).toList();
+            assertTrue(names.contains(prefix + "list_orders"));
+            assertTrue(names.contains(prefix + "list_tickets"));
+            assertTrue(names.contains(prefix + "count_orders"));
+            assertTrue(names.contains(prefix + "get_weather_forecast"));
+            assertFalse(names.contains(prefix + "get_order"));
+            assertTrue(tools.visible(kit.getToolSchemas(), true, fresh.get()).isEmpty());
+            for (var t : visible) {
+                var fields = (Map<?, ?>) t.getParameters().get("properties");
+                assertFalse(fields.containsKey("callerToken") || fields.containsKey("traceId"));
+            }
+            var excluded = new RouteRun(2, "不要查 A100，列出其他记录", null, null, false, agent,
+                    catalog, () -> assertNotNull(ctx.getUserId()));
+            var listIntent = Map.of("domain", "ORDER", "action", "LIST", "relation", "NEW",
+                    "binding", "", "evidence", List.of("C2"), "exclude", List.of("E1"));
+            var unfiltered = new ToolUseBlock("list", prefix + "list_orders", Map.of("_intent", listIntent));
+            assertThrows(RouteDecision.RejectedException.class, () -> excluded.approve(List.of(unfiltered), tools));
+            for (String action : List.of("LIST", "COUNT", "READ")) {
+                boolean general = "READ".equals(action);
+                String domain = general ? "GENERAL" : "ORDER";
+                String name = prefix + (general ? "sum_amounts" : "LIST".equals(action) ? "list_orders" : "count_orders");
+                var intent = Map.of("domain", domain, "action", action, "relation", "NEW",
+                        "binding", "", "evidence", List.of("C1"), "exclude", List.of());
+                Map<String, Object> args = general ? Map.of("_intent", intent, "a", 7, "b", 8) : Map.of("_intent", intent);
+                var call = new ToolUseBlock("read", name, args);
+                verifyRejections(fresh, tools, agent, call, action, domain);
+                var run = fresh.get();
+                var clean = run.approve(List.of(call), tools).getFirst();
+                assertFalse(clean.getInput().containsKey("_intent"));
+                var scope = run.openBranch("read", domain, name, tools, () -> assertTrue(run.finalPass()));
+                var param = approvedParam(run, scope, ctx, clean);
+                var tampered = ToolCallParam.builder(param).input(Map.of("userId", "99")).build();
+                assertThrows(RouteDecision.RejectedException.class, () -> scope.beforeRemote(name, tampered));
+                var result = kit.getTool(name).callAsync(param).block();
+                assertNotNull(result);
+                assertNotEquals(ToolResultState.ERROR, result.getState());
+                String body = ((TextBlock) result.getOutput().getFirst()).getText();
+                assertTrue(body.contains(general ? "15.0" : "LIST".equals(action) ? "orderNo" : "total"));
+                assertFalse(body.contains("recipient") || body.contains("destination"));
+                assertThrows(RouteDecision.RejectedException.class, () -> scope.beforeRemote(name, param));
+                scope.finish();
+                run.report("read", null);
+                run.result(new io.agentscope.core.event.ToolResultEndEvent("run", "read", name, ToolResultState.SUCCESS));
+                assertEquals("ACCEPTED", run.reason());
+                assertNull(run.snapshot("", 1L));
+            }
+        }
+    }
+
+    /** AT-READ-02：错误动作、排除、伪造身份、同参重放和停派都应在 SDK 调度前拒绝。 */
+    private void verifyRejections(java.util.function.Supplier<RouteRun> fresh, RouteTools tools,
+                                  AiCsProperties.Agent agent, ToolUseBlock call, String action, String domain) {
+        String name = call.getName();
+        var intent = (Map<?, ?>) call.getInput().get("_intent");
+        if (!"READ".equals(action)) {
+            var mismatch = new java.util.HashMap<String, Object>();
+            intent.forEach((key, value) -> mismatch.put(key.toString(), value));
+            mismatch.put("action", "DETAIL");
+            var wrong = new ToolUseBlock("wrong", name, Map.of("_intent", mismatch));
+            assertThrows(RouteDecision.RejectedException.class, () -> fresh.get().approve(List.of(wrong), tools));
+            mismatch.put("action", action);
+            mismatch.put("exclude", List.of(domain));
+            var denied = new ToolUseBlock("denied", name, Map.of("_intent", mismatch));
+            assertThrows(RouteDecision.RejectedException.class, () -> fresh.get().approve(List.of(denied), tools));
+        }
+        var forged = new ToolUseBlock("x", name, Map.of("_intent", intent, "callerToken", "invalid"));
+        assertThrows(RouteDecision.RejectedException.class, () -> fresh.get().approve(List.of(forged), tools));
+        // 即使多参数顺序不同，业务调用也只能发出一次。
+        var reversed = new java.util.LinkedHashMap<String, Object>();
+        var keys = new java.util.ArrayList<>(call.getInput().keySet());
+        keys.reversed().forEach(key -> reversed.put(key, call.getInput().get(key)));
+        var other = new ToolUseBlock("other", name, reversed);
+        assertThrows(RouteDecision.RejectedException.class, () -> fresh.get().approve(List.of(call, other), tools));
+        agent.getRouting().setSuspendReads(true);
+        assertThrows(RouteDecision.RejectedException.class, () -> fresh.get().approve(List.of(call), tools));
+        agent.getRouting().setSuspendReads(false);
+    }
 
     /** 验证真实发现、校验前拒绝、剥离后参数、签名及服务端业务回执。 */
     @Test
@@ -57,9 +158,10 @@ class RouteMcpIT {
             var run = new RouteRun(1, "查订单 " + id, null, null, false, agent, catalog, () -> assertNotNull(ctx.getUserId()));
             var denied = new RouteRun(2, "不要查订单 " + id, null, null, false, agent, catalog,
                     () -> assertNotNull(ctx.getUserId()));
-            // 默认策略只给有依据的订单开放详情，缺凭据或停派时只允许对话控制。
+            // 默认策略只给有依据的订单开放详情，停派时只允许对话控制。
             var visible = tools.visible(kit.getToolSchemas(), false, run);
-            assertEquals(2, visible.size());
+            assertEquals(1, visible.stream().filter(t -> ((Map<?, ?>) t.getParameters()
+                .get("properties")).containsKey("orderId")).count());
             assertEquals(1, tools.visible(kit.getToolSchemas(), true, run).size());
             assertEquals(visible.stream().map(s -> s.getName()).toList(),
                     tools.visible(kit.getToolSchemas(), false, denied).stream().map(s -> s.getName()).toList());
@@ -69,7 +171,7 @@ class RouteMcpIT {
                 assertFalse(props.containsKey("traceId"));
                 assertFalse(props.containsKey("callerToken"));
             }
-            String name = visible.stream().filter(s -> "ORDER".equals(tools.domain(s.getName())))
+            String name = visible.stream().filter(s -> tools.permissions("ORDER").containsKey(s.getName()))
                     .findFirst().orElseThrow().getName();
             var call = new ToolUseBlock("r1", name, Map.of("orderId", id, "_intent", intent));
             // 同一编号是否被排除只看主 Agent 的声明，授权边界拒绝自相矛盾的提案。
@@ -117,7 +219,7 @@ class RouteMcpIT {
             var run = new RouteRun(1, "查 A100 和 C846", null, null, false, agent, catalog,
                     () -> assertFalse(kit.getToolNames().isEmpty()));
             String name = tools.visible(kit.getToolSchemas(), false, run).stream()
-                    .filter(s -> "ORDER".equals(tools.domain(s.getName()))).findFirst().orElseThrow().getName();
+                    .filter(s -> tools.permissions("ORDER").containsKey(s.getName())).findFirst().orElseThrow().getName();
             var first = detail(name, "first", "A100", "E1");
             var second = detail(name, "second", "C846", "E2");
             assertEquals(2, run.approve(List.of(first, second), tools).size());
@@ -286,9 +388,10 @@ class RouteMcpIT {
         var run = new RouteRun(1, "查配送单 " + id, null, null, false, properties.getAgent(), catalog,
                 () -> assertTrue(catalog.choices().contains("DELIVERY")));
         var visible = tools.visible(kit.getToolSchemas(), false, run);
-        assertEquals(2, visible.size());
+        assertEquals(1, visible.stream().filter(t -> ((Map<?, ?>) t.getParameters()
+                .get("properties")).containsKey("orderId")).count());
         assertTrue(tools.instructions().contains(catalog.require("DELIVERY").description()));
-        String name = visible.stream().filter(s -> "DELIVERY".equals(tools.domain(s.getName())))
+        String name = visible.stream().filter(s -> tools.permissions("DELIVERY").containsKey(s.getName()))
                 .findFirst().orElseThrow().getName();
         assertTrue(name.startsWith("shipments__"));
         var decision = Map.of("domain", "DELIVERY", "action", "DETAIL", "relation", "NEW",

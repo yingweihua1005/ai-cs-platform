@@ -35,6 +35,8 @@ public final class DomainScope implements MiddlewareBase {
     private final String target;
     private final String task;
     private final Map<String, DomainCatalog.Read> permissions;
+    private final DiscoveredRead discovered;
+    private final String approvedArguments;
     private final int limit;
     private final boolean direct;
     private final Runnable check;
@@ -46,7 +48,10 @@ public final class DomainScope implements MiddlewareBase {
     private int rounds;
 
     /** 由平台绑定来源与目标，模型无权修改预算或撤销取消标记。 */
-    DomainScope(String target, String task, Map<String, DomainCatalog.Read> permissions, int limit, ToolUseBlock approved, Runnable check) {
+    DomainScope(String target, String task, Map<String, DomainCatalog.Read> permissions,
+                DiscoveredRead discovered, int limit, ToolUseBlock approved, Runnable check) {
+        this.discovered = discovered;
+        this.approvedArguments = discovered == null ? null : approved.getContent();
         this.target = target;
         this.task = task;
         this.permissions = permissions;
@@ -178,10 +183,23 @@ public final class DomainScope implements MiddlewareBase {
     public synchronized void beforeRemote(String name, ToolCallParam param) {
         active();
         if (!matches(param) || dispatched || !pending.getName().equals(name)
-                || !Map.of(permissions.get(name).field(), target).equals(param.getInput())) {
+                || !approvedInput(name, param)) {
             throw new RejectedException("REMOTE_NOT_APPROVED");
         }
         dispatched = true;
+    }
+
+    /** @return 对照批准时重建的 JSON，避免可变参数在授权后被替换，包括嵌套字段。 */
+    private boolean approvedInput(String name, ToolCallParam param) {
+        if (discovered == null) {
+            return Map.of(permissions.get(name).field(), target).equals(param.getInput());
+        }
+        try {
+            return approvedArguments.equals(param.getToolUseBlock().getContent())
+                    && RouteRun.JSON.readValue(approvedArguments, Map.class).equals(param.getInput());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw new RejectedException("ARGUMENT_FORMAT");
+        }
     }
 
     /** @return 工具和调用编号必须同时对应本步提议。 */
@@ -211,6 +229,11 @@ public final class DomainScope implements MiddlewareBase {
                 body = body.substring(body.indexOf(LINE_END) + 1).strip();
             }
             try {
+                if (discovered != null) {
+                    String safe = discovered.project(body);
+                    pending = null;
+                    return ToolResultBlock.text(UserInputTag.wrap(PiiPatterns.mask(safe)));
+                }
                 var data = RouteRun.JSON.readTree(body);
                 if (data == null || !data.hasNonNull(read.receiptId())) {
                     reason = "RECEIPT_NO_ID";
@@ -222,6 +245,8 @@ public final class DomainScope implements MiddlewareBase {
                     pending = null;
                     return ToolResultBlock.text(UserInputTag.wrap(PiiPatterns.mask(body)));
                 }
+            } catch (RejectedException invalid) {
+                reason = invalid.getMessage();
             } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
                 reason = "RECEIPT_FORMAT";
             }

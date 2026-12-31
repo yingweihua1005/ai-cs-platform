@@ -11,7 +11,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * 校验 SDK 即将注册的真实 tools/list 响应。SDK 将同名工具放入 Map 后无法再识别重复项，
- * 所以在写入前检查同一响应，不另发请求。仅校验名称，握手、调用和资源释放均由原客户端负责。
+ * 所以在写入前检查同一响应，不另发请求。同时保留发现定义，握手、调用和资源释放均由原客户端负责。
  *
  * @author ai-cs-platform
  */
@@ -21,6 +21,13 @@ final class ValidatingMcpClient extends McpClientWrapper {
     private static final Pattern FUNCTION_NAME = Pattern.compile("[a-zA-Z0-9_-]{1,64}");
     private final McpClientWrapper delegate;
     private final String prefix;
+    /** 仅用于启动期交接，包含 SDK AgentTool 未保留的注解和元数据。 */
+    private volatile Map<String, McpSchema.Tool> definitions = Map.of();
+
+    /** @return 与 SDK 同次发现的不可变定义，键为最终注册名。 */
+    Map<String, McpSchema.Tool> definitions() {
+        return definitions;
+    }
 
     /**
      * @param delegate 本次尝试新建的 SDK 客户端
@@ -35,7 +42,11 @@ final class ValidatingMcpClient extends McpClientWrapper {
     /** @return 通过校验的原始工具列表，校验异常由 SDK 注册流程关闭连接 */
     @Override
     public Mono<List<McpSchema.Tool>> listTools() {
-        return delegate.listTools().doOnNext(tools -> validateNames(prefix, tools));
+        return delegate.listTools().doOnNext(tools -> {
+            validateNames(prefix, tools);
+            definitions = tools.stream().collect(java.util.stream.Collectors.toUnmodifiableMap(
+                    tool -> prefix + tool.name(), tool -> tool));
+        });
     }
 
     /**

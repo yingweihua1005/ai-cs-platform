@@ -14,7 +14,8 @@ import java.util.Map;
 public class McpClientRegistry implements AutoCloseable {
 
     /** 一次成功注册的配置与工具必须成对使用，防止工具和签名密钥来自不同客户端。 */
-    public record Source(AiCsProperties.Mcp.Client client, Toolkit toolkit) {
+    public record Source(AiCsProperties.Mcp.Client client, Toolkit toolkit,
+                         Map<String, io.modelcontextprotocol.spec.McpSchema.Tool> definitions) {
     }
 
     private final Map<String, Source> sources;

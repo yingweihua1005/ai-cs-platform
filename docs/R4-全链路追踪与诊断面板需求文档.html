@@ -405,7 +405,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <h4 id="p6-a5" class="scn">Scenario: AT-UI-01 从对话列表切换</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">打开面板后选择另一个多轮会话并点击其中一轮</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">左侧每个会话一行，含时间、脱敏问题与答复摘要、轮数和文字状态。整行可点，先呈现最近一轮，点历史轮时更换右侧树，左侧保留位置</span></li></ul>
 <h4 id="p6-a6" class="scn">Scenario: AT-UI-02 回答直达与筛选</h4>
-<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">从聊天中某条旧回答点查看链路，或搜索只匹配历史轮的词</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">一次操作选中对应会话和目标轮，展示该轮问题、状态、可核实时长、检索和 Token 信息；回退恢复先前选择及滚动位置</span></li></ul>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">从聊天中某条旧回答点查看链路，或搜索只匹配历史轮的词</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">一次操作选中对应会话和目标轮，展示该轮问题、状态、可核实时长、检索和 Token 信息；回退恢复先前选择及滚动位置</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">有模型调用时，摘要显示“主 Agent 与子 Agent 用量覆盖”，后接已报告用量的调用次数和总调用次数</span></li></ul>
 <h4 id="p6-a7" class="scn">Scenario: AT-UI-03 快速切换与访问过期</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">旧请求迟于新选中轮返回、权限失效或检索无结果</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">旧响应不得覆盖新树，失效时清空受限详情；加载、未找到、无权限、暂无数据、数据缺失和依赖错误有可区分且不泄漏越权对象的提示</span></li></ul>
 <h3 id="p6-a8" class="req">Requirement: 逐节点阅读和证据定位</h3>
@@ -437,7 +437,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 16:29:51 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+生成时间：2026-12-31 18:02:42 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

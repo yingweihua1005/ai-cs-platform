@@ -46,8 +46,7 @@ public class McpToolkitConfig {
         Map<String, McpClientRegistry.Source> sources = new LinkedHashMap<>();
         try {
             for (AiCsProperties.Mcp.Client client : mcp.effectiveClients()) {
-                Toolkit tools = registerWithRetry(client, mcp);
-                sources.put(client.getId(), new McpClientRegistry.Source(client, tools));
+                sources.put(client.getId(), registerWithRetry(client, mcp));
             }
             return new McpClientRegistry(sources);
         } catch (RuntimeException failure) {
@@ -62,7 +61,7 @@ public class McpToolkitConfig {
      * @param mcp 共享的启动策略
      * @return 只包含当前客户端工具的 Toolkit
      */
-    private Toolkit registerWithRetry(AiCsProperties.Mcp.Client client, AiCsProperties.Mcp mcp) {
+    private McpClientRegistry.Source registerWithRetry(AiCsProperties.Mcp.Client client, AiCsProperties.Mcp mcp) {
         String url = joinUrl(client.getBaseUrl(), client.getEndpoint());
         RetryConfig policy = RetryConfig.custom()
                 .maxAttempts(mcp.getStartupMaxAttempts())
@@ -89,18 +88,19 @@ public class McpToolkitConfig {
      * @param url 已拼接的 MCP 地址
      * @return SDK 完成握手和工具发现后的工具集
      */
-    private Toolkit registerOnce(AiCsProperties.Mcp.Client client, String url) {
+    private McpClientRegistry.Source registerOnce(AiCsProperties.Mcp.Client client, String url) {
         Duration timeout = Duration.ofMillis(client.getTimeoutMs());
         Toolkit toolkit = new Toolkit();
         McpClientWrapper wrapper = McpClientBuilder.create(client.getId())
                 .streamableHttpTransport(url).timeout(timeout).initializationTimeout(timeout).buildSync();
         // 前缀只作用于模型名称，SDK 另存远端原名，tools/call 无需拆串或维护映射。
         String prefix = client.toolPrefix();
+        var validated = new ValidatingMcpClient(wrapper, prefix);
         toolkit.registration()
-                .mcpClient(new ValidatingMcpClient(wrapper, prefix))
+                .mcpClient(validated)
                 .mcpToolNamePrefix(prefix)
                 .apply();
-        return toolkit;
+        return new McpClientRegistry.Source(client, toolkit, validated.definitions());
     }
 
     /**

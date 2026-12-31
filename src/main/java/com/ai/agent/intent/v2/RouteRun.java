@@ -61,7 +61,7 @@ public final class RouteRun {
     /** 轮内只保留决策、已验证参数和控制话术，绝不打印整个对象。 */
     private record Step(RouteDecision decision, ToolUseBlock call, String reply, boolean pending,
                         String target, boolean delegated) {
-        /** 仅本地控制或知识动作使用，不具备业务对象读取权限。 */
+        /** 本地控制、知识和通用读取均不持有单对象权限。 */
         Step(RouteDecision decision, ToolUseBlock call, String reply, boolean pending) {
             this(decision, call, reply, pending, null, false);
         }
@@ -131,6 +131,15 @@ public final class RouteRun {
         return refs;
     }
 
+    /** @return 仅解释现有详情凭据，不增加可选的目标、分句或授权。 */
+    String detailReferences(String domain) {
+        var refs = bindings(domain);
+        if (refs.equals(List.of(FOCUS)) || refs.equals(List.of(PENDING))) {
+            return "本次接续引用 " + refs.getFirst() + "，evidence 取当前提问所在分句";
+        }
+        return evidence.references(domain);
+    }
+
     /** @return 首次调用结束后只允许总结，不给模型第二次扩大范围的机会。 */
     boolean finalPass() {
         return finalPass;
@@ -143,7 +152,7 @@ public final class RouteRun {
             throw new RejectedException("BATCH_LIMIT");
         }
         List<ToolUseBlock> clean = new ArrayList<>();
-        Set<String> objects = new HashSet<>();
+        Set<List<?>> objects = new HashSet<>();
         Set<String> exclusions = new HashSet<>();
         int delegations = 0;
         for (ToolUseBlock call : calls) {
@@ -160,8 +169,10 @@ public final class RouteRun {
                 throw new RejectedException("DELEGATION_LIMIT");
             }
             // 同一对象即使换工具、换 task 或改为委派，也只允许一个执行入口。
-            String key = isDetail(step) ? step.target() : call.getName() + args;
-            if (!objects.add(decision.domain() + ":" + key)) {
+            // 通用调用按结构比较实参，字段次序不应影响去重，文本拼接也可能产生歧义。
+            List<?> key = isDetail(step) ? List.of(decision.domain(), step.target())
+                    : List.of(decision.domain(), call.getName(), args);
+            if (!objects.add(key)) {
                 throw new RejectedException("DUPLICATE_ACTION");
             }
             steps.put(call.getId(), step);
@@ -169,10 +180,13 @@ public final class RouteRun {
         }
         for (Step step : steps.values()) {
             RouteDecision d = step.decision();
-            boolean read = d.action() == RouteDecision.Action.DETAIL;
+            boolean read = isRemote(step) || step.pending();
             boolean denied = exclusions.contains(d.domain());
             if (isDetail(step)) {
                 denied |= evidence.excluded(step.target(), exclusions);
+            } else if (d.action() == RouteDecision.Action.LIST || d.action() == RouteDecision.Action.COUNT) {
+                // 无筛选参数的集合无法排除特定记录，不能让整表读取越过本轮明确的对象排除。
+                denied |= evidence.excludesObject(d.domain(), exclusions);
             }
             if (read && denied) {
                 throw new RejectedException("NEGATION_CONFLICT");
@@ -232,6 +246,14 @@ public final class RouteRun {
             if (!evidence.supportsQuery(query)) {
                 throw new RejectedException("UNBOUND_KNOWLEDGE");
             }
+            return new Step(decision, call, null, false);
+        }
+        var read = tools.discovered().get(call.getName());
+        if (read != null) {
+            if (config.isSuspendReads() || evidence.bare()) {
+                throw new RejectedException("READ_NOT_ALLOWED");
+            }
+            read.authorize(decision, args);
             return new Step(decision, call, null, false);
         }
         var direct = tools.permissions(domain).get(call.getName());
@@ -344,9 +366,17 @@ public final class RouteRun {
         }
         checkActive(id);
         var permitted = tools.permissions(domain);
-        var reads = step.delegated() ? permitted : Map.of(name, permitted.get(name));
-        return new DomainScope(step.target(), (String) step.call().getInput().get(RouteTools.TASK),
-                reads, config.getBranchMaxIters(), step.delegated() ? null : step.call(), () -> {
+        var discovered = tools.discovered().get(name);
+        // 普通直调不获得同域详情权限。详情直调只取得当前工具，委派获得本域详情集合。
+        Map<String, DomainCatalog.Read> reads = Map.of();
+        if (step.delegated()) {
+            reads = permitted;
+        } else if (discovered == null) {
+            reads = Map.of(name, permitted.get(name));
+        }
+        String task = step.delegated() ? (String) step.call().getInput().get(RouteTools.TASK) : null;
+        return new DomainScope(step.target(), task,
+                reads, discovered, config.getBranchMaxIters(), step.delegated() ? null : step.call(), () -> {
                     checkActive(id);
                     checkCancellation.run();
                 });
@@ -368,7 +398,7 @@ public final class RouteRun {
             return;
         }
         boolean valid = step.reply() != null ? dispatched.contains(event.getToolCallId())
-                : step.decision().action() != RouteDecision.Action.DETAIL || verified.contains(event.getToolCallId());
+                : !isRemote(step) || verified.contains(event.getToolCallId());
         if (valid) {
             successful.add(event.getToolCallId());
         }
@@ -404,6 +434,9 @@ public final class RouteRun {
             if (steps.values().stream().allMatch(step -> RouteTools.KNOWLEDGE.equals(step.call().getName()))) {
                 return KNOWLEDGE_UNAVAILABLE;
             }
+            if (steps.values().stream().noneMatch(this::isDetail)) {
+                return "本次查询未能完成，请稍后重试。";
+            }
             return "本次请求未能完成，请确认相关编号和账号后重试。";
         }
         if (!steps.isEmpty() && steps.values().stream().allMatch(s -> s.reply() != null)) {
@@ -415,7 +448,7 @@ public final class RouteRun {
     /** 序号来自校验后的提交顺序，禁止模型指定子会话。 */
     synchronized int branch(String id, String domain) {
         Step step = steps.get(id);
-        if (!finalPass || rejected() || step == null || !isDetail(step)
+        if (!finalPass || rejected() || step == null || !isRemote(step)
                 || !domain.equals(step.decision().domain())) {
             throw new RejectedException("BRANCH_NOT_APPROVED");
         }
@@ -473,6 +506,11 @@ public final class RouteRun {
         return finalPass ? "按任务顺序汇总各项领域子 Agent 或工具结果，不混用对象。失败项不得推测。原样保留追问。" : "";
     }
 
+    /** @return 只有本地控制和知识查询无需远端分支回执。 */
+    private boolean isRemote(Step step) {
+        return step.reply() == null && !RouteTools.KNOWLEDGE.equals(step.call().getName());
+    }
+
     /** 区分详情查询与追问，同一领域的两种动作权限不同。 */
     private boolean isDetail(Step step) {
         return step.reply() == null && step.decision().action() == RouteDecision.Action.DETAIL;
@@ -521,7 +559,7 @@ public final class RouteRun {
             String id = step.call().getId();
             String domain = step.decision().domain();
             String role = step.delegated() ? catalog.require(domain).role().name() : "main";
-            String mode = step.delegated() ? "DELEGATE" : isDetail(step) ? "DIRECT_TOOL" : "LOCAL";
+            String mode = step.delegated() ? "DELEGATE" : isRemote(step) ? "DIRECT_TOOL" : "LOCAL";
             tasks.addObject().put("agent", role).put("domain", domain).put("mode", mode)
                     .put("action", step.pending() ? ASK : step.decision().action().name())
                     .put("status", successful.contains(id) ? "OK" : "FAILED");
