@@ -32,6 +32,11 @@ class RoutePolicyTest {
         var summary = List.of(system, previous, request, result, reply, current, request, result);
         assertEquals(List.of(system, previous, reply, current, request, result), RouteMiddleware.modelMessages(summary));
         assertEquals(List.of(system, request, result), RouteMiddleware.modelMessages(List.of(system, request, result)));
+        // 中间件会在工具回执后加入长期记忆，不能把合成消息当作新的用户轮次。
+        var reminder = Msg.builder().role(MsgRole.USER).textContent("长期记忆")
+                .metadata(Map.of(Msg.METADATA_SYNTHETIC, true)).build();
+        var enriched = List.of(current, request, result, reminder);
+        assertEquals(enriched, RouteMiddleware.modelMessages(enriched));
         assertSame(request, history.get(2));
         assertSame(result, history.get(3));
         var missing = assertThrows(RouteDecision.RejectedException.class,

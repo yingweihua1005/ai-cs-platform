@@ -59,7 +59,9 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
             "outcome", "decision", "attempts", "incomplete", "usage", "total", "calls", "stage", "durations", "wallMs",
             "cumulativeMs", "MODEL", "RAG", "MCP", "GUARD", "HTTP", "SMALL_MODEL", "answerType", "knowledgeEnabled",
             "intentProvided", "domain", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck", "verified",
-            "historyMessages", "priorVersion", "savedVersion");
+            "historyMessages", "priorVersion", "savedVersion", "startedAt",
+            "memoryId", "summaryId", "dimensions", "sourceSession", "retryCount", "rank", "replacedId", "sourceTurn",
+            "minScore", "topScore", "score");
     private static final DefaultRedisScript<Long> LIMIT = new DefaultRedisScript<>("""
             local v=redis.call('incr',KEYS[1])
             if v==1 then redis.call('pexpire',KEYS[1],ARGV[1]) end
@@ -73,10 +75,14 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
     private final Semaphore permits;
     private final com.ai.service.ModelMessageStore messages;
     private final com.ai.config.AiCsProperties config;
+    private final com.ai.service.DistillationDiagnostics background;
+    private static final String CLOSED = "CLOSED";
 
     public DiagnosticQueryServiceImpl(DiagnosticQueryRepository repository, DiagnosticSettings settings,
             ObjectMapper json, MeterRegistry metrics, StringRedisTemplate redis,
-            com.ai.service.ModelMessageStore messages, com.ai.config.AiCsProperties config) {
+            com.ai.service.ModelMessageStore messages, com.ai.config.AiCsProperties config,
+            com.ai.service.DistillationDiagnostics background) {
+        this.background = background;
         this.messages = messages;
         this.config = config;
         this.repository = repository;
@@ -167,6 +173,18 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
     }
 
     @Override
+    public JsonNode distillationMessages(long turnId, int seq) {
+        return read("distill-model", turnId, caller -> {
+            var view = repository.detail(caller, turnId);
+            if (view == null || !CLOSED.equals(view.getSessionState())) {
+                throw new BizException(ErrorCode.NOT_FOUND);
+            }
+            String session = view.getSessionId();
+            return messages.load(caller, "session:" + session, seq, background.read(caller, session));
+        });
+    }
+
+    @Override
     public DiagnosticView detail(long turnId) {
         return read("detail", turnId, caller -> {
             DiagnosticView view = repository.detail(caller, turnId);
@@ -176,8 +194,27 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
             view.setDistillationEnabled(Boolean.TRUE.equals(config.getDistillation().getEnabled()));
             view.setModelDebug(settings.modelAllowed(caller.getTenantId(), caller.getUserId()));
             view.setMemoryEnabled(Boolean.TRUE.equals(config.getMemory().getEnabled()));
+            view.setDistillationIncluded(config.getDistillation().includes(Long.parseLong(view.getSessionId()),
+                    caller.getTenantId(), caller.getUserId()));
+            if (CLOSED.equals(view.getSessionState())) {
+                loadBackground(view, caller);
+            }
             return project(view);
         });
+    }
+
+    /** 后台执行和轮次各自有独立的时钟及保留期。 */
+    private void loadBackground(DiagnosticView view, TenantContext.Identity caller) {
+        try {
+            String snapshot = background.read(caller, view.getSessionId());
+            if (snapshot != null) {
+                var data = safe(json.readTree(snapshot), 0);
+                com.ai.diagnostic.DiagnosticNodes.describe(view, data);
+                view.setDistillation(data);
+            }
+        } catch (Exception failure) {
+            log.warn("会话级诊断不可用 cause={}", failure.getClass().getSimpleName());
+        }
     }
 
     /** 旧版只读可证字段，不从业务原文反填。 */

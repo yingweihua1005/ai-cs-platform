@@ -16,6 +16,9 @@ public final class RedisKeys {
     /** 全局键前缀：与同实例其他系统隔离。 */
     public static final String PREFIX = "aics:";
 
+    /** 仅保留本人会话最近一次蒸馏的受控节点，按配置到期。 */
+    public static final String DISTILL_TRACE = PREFIX + "diagnostic:distill:";
+
     /** 本机授权调试的临时报文，使用独立密钥加密。 */
     public static final String MODEL_MESSAGES = PREFIX + "diagnostic:model:";
 

@@ -222,6 +222,7 @@ ai:
       es-index: ${AICS_ES_INDEX:aics-ltm-v1}
       # embedding 走主网关同源（实测 text-embedding-3-small/1536 维可用，境内走同一代理）
       embedding-base-url: ${AICS_EMBEDDING_BASE_URL:${AICS_PRIMARY_BASE_URL}}
+      embedding-local: ${AICS_EMBEDDING_LOCAL:false}
       embedding-model: ${AICS_EMBEDDING_MODEL:text-embedding-3-small}
       embedding-api-key: ${AICS_EMBEDDING_API_KEY:${AICS_PRIMARY_API_KEY}}
       embedding-dims: ${AICS_EMBEDDING_DIMS:1536}
@@ -283,6 +284,9 @@ ai:
       # 会话蒸馏（M3）：空闲超时 → 关闭会话 → 异步小模型蒸馏成摘要 + 0~3 条长期记忆。
       # 全部有默认值、非 fail-fast；复用 M2 的 ES/embedding 与小模型端点，不新增外部依赖。
       enabled: ${AICS_DISTILLATION_ENABLED:true}
+      # 可选灰度边界。在扫描 SQL 的 LIMIT 前应用；空账号表示不额外限制。
+      min-session-id: ${AICS_DISTILLATION_MIN_SESSION_ID:0}
+      account: ${AICS_DISTILLATION_ACCOUNT:}
       # 空闲阈值：用该会话最新 turn.created_at 判断，不用 session.updated_at（D-M3-10）
       idle-timeout-ms: ${AICS_DISTILLATION_IDLE_TIMEOUT_MS:600000}
       scan-interval-ms: ${AICS_DISTILLATION_SCAN_INTERVAL_MS:60000}

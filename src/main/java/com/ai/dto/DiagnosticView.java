@@ -34,6 +34,11 @@ public class DiagnosticView {
     private Boolean modelDebug;
     private String sessionState;
     private String distillationState;
+    private Boolean distillationIncluded;
+    private LocalDateTime closedAt;
+    private Long summaryId;
+    private Integer retryCount;
+    private JsonNode distillation;
     private Integer writtenMemories;
     private Integer version;
     @JsonIgnore

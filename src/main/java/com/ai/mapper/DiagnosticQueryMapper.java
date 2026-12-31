@@ -100,7 +100,8 @@ public interface DiagnosticQueryMapper {
      */
     @Options(timeout = 1)
     @Select("SELECT " + FIELDS + """
-            ,s.status AS sessionState,ss.status AS distillationState,
+            ,s.status AS sessionState,s.closed_at AS closedAt,ss.status AS distillationState,
+            ss.id AS summaryId,ss.retry_count AS retryCount,
             CASE WHEN ss.status='DISTILL_DONE' AND JSON_VALID(ss.summary_json)
               THEN JSON_LENGTH(ss.summary_json,'$.memories') END AS writtenMemories,
             IF(d.expires_at<=NOW(),NULL,d.detail_json) AS `stored`,

@@ -63,7 +63,7 @@ def verify(browser):
     assert nodes('MODEL').count() == 2
     first = nodes('MODEL').first
     request, selection = open_call(first)
-    assert '积分' in request[-1]['content']
+    assert any(m['role'] == 'user' and '<user_input>' in m['content'] and '积分' in m['content'] for m in request)
     assert selection['finish_reason'] == 'tool_calls'
     call, = selection['message']['tool_calls']
     assert call['function']['name'] == 'search_knowledge'
@@ -76,8 +76,9 @@ def verify(browser):
     first.locator('.line').click()
     assert not first.locator('.wire pre').count()
     context, result = open_call(nodes('MODEL').last)
-    assert context[-1]['role'] == 'tool' and context[-1]['content']
-    assert context[-1]['tool_call_id'] == call['id']
+    # 模型请求末尾可以追加系统合成的记忆段。按工具调用 ID 核对回执。
+    receipt, = [m for m in context if m['role'] == 'tool' and m['tool_call_id'] == call['id']]
+    assert receipt['content']
     assert result['finish_reason'] == 'stop' and '积分' in result['message']['content']
     assert '未找到版本化会话状态' in nodes('STATE_LOAD').inner_text()
     assert nodes('HISTORY').count() == 1 and nodes('STATE_SAVE').count() >= 1

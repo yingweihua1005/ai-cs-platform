@@ -42,7 +42,7 @@ public class ModelMessageStore {
     private final DiagnosticQueryRepository repository;
 
     /** 同一执行代次共享一条带 TTL 的记录，规避并行分支产生多次独立写。 */
-    private String key(TenantContext.Identity id, long turn, String execution) {
+    private String key(TenantContext.Identity id, String turn, String execution) {
         return RedisKeys.MODEL_MESSAGES + id.getTenantId() + SEP + id.getUserId() + SEP + turn + SEP + execution;
     }
 
@@ -56,6 +56,11 @@ public class ModelMessageStore {
 
     /** 原快照已保存。额外写失败不得改变诊断或业务终态。 */
     public void save(long turn, TurnTrace trace) {
+        save(Long.toString(turn), trace);
+    }
+
+    /** 会话任务使用 session 前缀和独立执行代次，不能与同号轮次混用。 */
+    public void save(String turn, TurnTrace trace) {
         if (trace.modelMessages() == null || Thread.currentThread().isInterrupted()) {
             return;
         }
@@ -83,11 +88,16 @@ public class ModelMessageStore {
 
     /** 仅接受经过诊断授权及归属查询的快照；旧记录、换钥与过期不回填。 */
     public JsonNode load(TenantContext.Identity id, long turn, int seq, DiagnosticView view) {
-        if (!settings.modelAllowed(id.getTenantId(), id.getUserId()) || view.getStored() == null) {
+        return load(id, Long.toString(turn), seq, view.getStored());
+    }
+
+    /** 仅允许从服务端刚读取的当前快照中定位模型。 */
+    public JsonNode load(TenantContext.Identity id, String turn, int seq, String snapshot) {
+        if (!settings.modelAllowed(id.getTenantId(), id.getUserId()) || snapshot == null) {
             return json.createArrayNode();
         }
         try {
-            JsonNode detail = json.readTree(view.getStored());
+            JsonNode detail = json.readTree(snapshot);
             JsonNode nodes = detail.path("nodes");
             for (JsonNode node : nodes) {
                 if (node.path("seq").asInt() == seq && MODELS.contains(node.path("type").asText())) {

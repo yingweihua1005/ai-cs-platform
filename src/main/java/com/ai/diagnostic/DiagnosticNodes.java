@@ -52,8 +52,13 @@ public final class DiagnosticNodes {
 
     /** @param view 仅限已经通过授权、过期判断、字段过滤与二次脱敏的 V2 详情 */
     public static void describe(DiagnosticView view) {
+        describe(view, view.getDetail());
+    }
+
+    /** 每棵树有自己的节点编号空间；不得跨执行代次合并。 */
+    public static void describe(DiagnosticView view, JsonNode tree) {
         var projection = new DiagnosticNodes(view);
-        projection.index(view.getDetail().path("nodes"));
+        projection.index(tree.path("nodes"));
         projection.nodes.values().forEach(projection::describeNode);
     }
 
@@ -129,6 +134,11 @@ public final class DiagnosticNodes {
             case "TURN", "LEASE", "QUEUE", "CONTEXT", "GUARD", "ROUTE", "AGENT", "OUTPUT":
                 lifecycle(row, in, out);
                 break;
+            case "DISTILL", "DISTILL_READ", "MEMORY_CHECK", "MEMORY_WRITE", "MEMORY_DB", "EMBED",
+                    "MEMORY_INDEX", "MEMORY_CONFIRM", "SUMMARY_SAVE", "MEMORY_KNN", "MEMORY_VERIFY",
+                    "MEMORY_INJECT", "SUMMARY_INJECT", "MEMORY_REPLACE":
+                memoryStep(type, a, in, out);
+                break;
             case "STATE_LOAD", "SHORT_TERM", "STATE_SAVE", "COMPACT", "COMMIT":
                 stateStep(type, a, in, out);
                 break;
@@ -182,6 +192,29 @@ public final class DiagnosticNodes {
             text(out, "结论", note);
         }
         value(out, "状态", row.path(STATUS));
+    }
+
+    /** 仅以记录的结构化编号关联记忆和来源，常规快照不存原文与向量。 */
+    private void memoryStep(String type, JsonNode a, ObjectNode in, ObjectNode out) {
+        value(in, "向量模型", a.path("model"));
+        value(in, "成功对话轮数", a.path("historyTurns"));
+        value(in, "历史失败次数", a.path("retryCount"));
+        value(in, "召回上限", a.path("topK"));
+        value(in, "最低相关分", a.path("minScore"));
+        value(out, "候选最高分", a.path("topScore"));
+        value(out, "检索相关分", a.path("score"));
+        value(in, "来源会话", a.path("sourceSession"));
+        value(in, "来源轮次", a.path("sourceTurn"));
+        value(in, "被替代记忆", a.path("replacedId"));
+        value(out, "向量维度", a.path("dimensions"));
+        value("MEMORY_DB".equals(type) ? out : in, "记忆编号", a.path("memoryId"));
+        value("DISTILL_READ".equals(type) ? out : in, "摘要编号", a.path("summaryId"));
+        value(out, "注入顺序", a.path("rank"));
+        value(out, "候选数", a.path("candidates"));
+        value(out, "通过条数", a.path("count"));
+        value(out, "已排除", a.path("removed"));
+        value(out, "实际写入条数", a.path("memoryCount"));
+        value(out, "处理结果", a.path("decision"));
     }
 
     /** 区分 SDK 上下文计数、Redis 状态版本与 MySQL 业务提交。 */

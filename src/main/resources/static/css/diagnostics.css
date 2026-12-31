@@ -238,3 +238,10 @@ header a{color:inherit;text-decoration:none;font-size:13px}
 .follow-up b{display:block;font-size:13px;margin-top:3px;overflow-wrap:anywhere}
 .follow-up>small{grid-column:1/-1;line-height:1.6}
 @media(max-width:850px){.follow-up{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.phase-tabs{display:flex;gap:4px;padding:4px;background:#edf2fa;border-radius:9px;margin:14px 0}
+.phase-tab{flex:1;min-width:0;border-radius:6px;padding:8px 4px;color:#475e7a;font-size:14px}
+.phase-tab[aria-pressed=true]{background:white;color:#1956c8;font-weight:650;box-shadow:0 1px 3px #142f5420}
+.phase-tab.err{color:#a22b38}
+.job-info{font-size:13px;color:var(--mute);line-height:1.7;overflow-wrap:anywhere}
+.type.DISTILL,.type.EMBED,.type.SMALL_MODEL{background:#f0ebfc;color:#6742aa}
+.type[class*="MEMORY"],.type[class*="SUMMARY"]{color:#056959;background:#e4f5f1}

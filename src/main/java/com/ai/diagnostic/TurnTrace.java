@@ -34,7 +34,9 @@ public final class TurnTrace {
             "hits", "input", "intent", "limit", "memoryCount", "messages", "model", "output", "query",
             "removed", "restored", "selectedBy", "state", "truncated", "stage", "attempts", "total",
             "intentProvided", "domain", "action", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck",
-            "verified", "decision", "historyMessages", "priorVersion", "savedVersion", "hasSnapshot");
+            "verified", "decision", "historyMessages", "priorVersion", "savedVersion", "hasSnapshot",
+            "memoryId", "summaryId", "dimensions", "sourceSession", "retryCount", "rank", "replacedId", "sourceTurn",
+            "minScore", "topScore", "score");
     private static final String TRACE_PATTERN = "[a-fA-F0-9]{32}";
     private static final String NORMAL = "NORMAL";
     private static final String ROUTE = "routeV2";
@@ -60,6 +62,7 @@ public final class TurnTrace {
     private final DiagnosticSettings settings;
     private final MeterRegistry metrics;
     private final Turn turn;
+    private final String executionId;
     private final ModelMessages modelMessages;
 
     /** 独立于常规诊断，封存后仅交给加密写入器。 */
@@ -83,6 +86,7 @@ public final class TurnTrace {
     /** 起点在入口受理时取得，持久化成功后才创建本轮采集器。 */
     public TurnTrace(Turn turn, long start, DiagnosticSettings settings, MeterRegistry metrics) {
         this.turn = turn;
+        executionId = turn.getExecutionId();
         modelMessages = settings.modelAllowed(turn.getTenantId(), turn.getUserId()) ? new ModelMessages() : null;
         this.start = start;
         this.settings = settings;
@@ -97,9 +101,43 @@ public final class TurnTrace {
         }
     }
 
+    /** 会话任务没有业务轮次，使用独立的根、单调时钟和执行代次。 */
+    private TurnTrace(com.ai.entity.Session session, DiagnosticSettings settings, MeterRegistry metrics) {
+        start = System.nanoTime();
+        this.settings = settings;
+        this.metrics = metrics;
+        turn = null;
+        executionId = java.util.UUID.randomUUID().toString();
+        modelMessages = settings.modelAllowed(session.getTenantId(), session.getUserId()) ? new ModelMessages() : null;
+        root = add(null, "DISTILL", "会话关闭后蒸馏", "session", 0);
+        detail.put("schemaVersion", 2).put("executionId", executionId)
+                .put("startedAt", java.time.LocalDateTime.now().withNano(0).toString());
+    }
+
+    /** 为实际进入调度的会话创建采集器，不重开已封存的回答。 */
+    public static TurnTrace distillation(com.ai.entity.Session session, DiagnosticSettings settings, MeterRegistry metrics) {
+        return new TurnTrace(session, settings, metrics);
+    }
+
+    /** 仅封存后台任务的真实事件，异常未返回的步骤不标成功。 */
+    public synchronized String sealSession(String status, String note) {
+        if (turn != null || sealed) {
+            throw new IllegalStateException("无效的会话封存");
+        }
+        root.finish(status, note);
+        sealed = true;
+        for (JsonNode n : nodes) {
+            if (!n.has(ELAPSED)) {
+                ((ObjectNode) n).put("status", FAILED).put("note", "该步骤未正常返回");
+            }
+        }
+        detail.put("totalMs", root.node.path(ELAPSED).asLong());
+        return encode();
+    }
+
     /** 仅用于当前请求的上下文传播，不作为授权来源。 */
     public String generation() {
-        return turn.getExecutionId();
+        return executionId;
     }
 
     public Span root() {
@@ -185,7 +223,7 @@ public final class TurnTrace {
 
     /** 只合并受信任的结构化诊断投影，轮次不匹配时拒绝。 */
     public synchronized boolean merge(long id, Consumer<ObjectNode> operation) {
-        if (sealed || turn.getId() != id || !settings.isCapture()) {
+        if (sealed || turn == null || turn.getId() != id || !settings.isCapture()) {
             return false;
         }
         operation.accept(detail);
@@ -424,7 +462,14 @@ public final class TurnTrace {
                 return this;
             }
             JsonNode safe;
-            if (value instanceof Number number) {
+            if (value instanceof Float || value instanceof Double) {
+                // 向量相关性是小数。条目及会话号继续保留整数，避免精度损失。
+                double score = ((Number) value).doubleValue();
+                if (!Double.isFinite(score)) {
+                    return this;
+                }
+                safe = JsonNodeFactory.instance.numberNode(score);
+            } else if (value instanceof Number number) {
                 safe = JsonNodeFactory.instance.numberNode(number.longValue());
             } else if (value instanceof Boolean flag) {
                 safe = JsonNodeFactory.instance.booleanNode(flag);

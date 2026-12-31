@@ -85,6 +85,11 @@ final class DiagnosticFailure {
                 return "RAG 知识服务";
             case RAG:
                 return LOCAL.contains(note) ? PLATFORM + " · 检索准入" : PLATFORM + " · 知识检索";
+            case "EMBED":
+                return "向量模型服务 · " + model;
+            case "MEMORY_INDEX", "MEMORY_KNN":
+                return "Elasticsearch · 长期记忆";
+            case "MEMORY_DB", "MEMORY_CONFIRM", "MEMORY_VERIFY", "MEMORY_REPLACE", "SUMMARY_SAVE", "DISTILL_READ":
             case "COMMIT", "HISTORY":
                 return PLATFORM + " · MySQL";
             case "SHORT_TERM", "COMPACT":
@@ -100,6 +105,24 @@ final class DiagnosticFailure {
 
     /** @return 受控原因文案。无法区分网络、服务端和客户端时不推测。 */
     static String cause(String type, String note) {
+        switch (type) {
+            case "DISTILL":
+                return "会话蒸馏未完成，请检查下方失败步骤";
+            case "MEMORY_CHECK":
+                return "小模型输出未通过结构或隐私校验";
+            case "SUMMARY_SAVE":
+                return "会话摘要未能提交";
+            case "DISTILL_READ":
+                return "无法装载会话、摘要状态或纠错候选";
+            case "MEMORY_DB":
+                return "长期记忆未能写入数据库";
+            case "MEMORY_WRITE":
+                return "记忆持久化未完成";
+            case "MEMORY_INDEX", "MEMORY_CONFIRM", "MEMORY_REPLACE", "MEMORY_VERIFY", "EMBED", "MEMORY_KNN":
+                return note;
+            default:
+                break;
+        }
         if (STATE_STEPS.contains(type) && !note.isBlank()) {
             return note;
         }

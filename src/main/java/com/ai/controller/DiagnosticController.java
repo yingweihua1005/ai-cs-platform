@@ -49,6 +49,13 @@ public class DiagnosticController {
         return ApiResponse.success(service.messages(id, seq));
     }
 
+    /** 先校验本人轮次，再定位会话任务。 */
+    @GetMapping("/turns/{id}/distillation/models/{seq}")
+    public ApiResponse<com.fasterxml.jackson.databind.JsonNode> distillationMessages(
+            @PathVariable long id, @PathVariable int seq) {
+        return ApiResponse.success(service.distillationMessages(id, seq));
+    }
+
     /** 单轮诊断只读，不触发模型、检索或补写。 */
     @GetMapping("/turns/{id}")
     public ApiResponse<DiagnosticView> detail(@PathVariable long id) {

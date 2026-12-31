@@ -315,6 +315,20 @@ public class AiCsProperties {
         /** Embedding 模型名（如 text-embedding-3-small）。 */
         private String embeddingModel;
 
+        /** 仅允许明确的回环地址使用本机免鉴权协议，禁止向该端点发送模型凭证。 */
+        private boolean embeddingLocal;
+
+        /** 允许本机 BGE 协议时禁止代理、用户信息和远程地址。 */
+        public boolean localEndpointValid() {
+            if (!embeddingLocal) {
+                return false;
+            }
+            java.net.URI uri = java.net.URI.create(embeddingBaseUrl);
+            return "http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost())
+                    && uri.getUserInfo() == null && uri.getQuery() == null && uri.getFragment() == null
+                    && uri.getPort() > 0 && (embeddingProxyHost == null || embeddingProxyHost.isBlank());
+        }
+
         /**
          * Embedding 密钥。
          *
@@ -401,6 +415,15 @@ public class AiCsProperties {
      */
     @Data
     public static class Distillation {
+        /** 开启灰度时只扫描不早于此编号的会话，避免误关历史会话。 */
+        private long minSessionId;
+        /** 可选的单一灰度主体，格式租户号:用户号。 */
+        private String account = "";
+
+        /** 与调度 SQL 保持一致，供面板解释已开启但不处理的会话。 */
+        public boolean includes(long session, Long tenant, String user) {
+            return session >= minSessionId && (account.isEmpty() || account.equals(tenant + ":" + user));
+        }
 
         /** 是否启用蒸馏旁路（默认 true）。 */
         private Boolean enabled = Boolean.TRUE;

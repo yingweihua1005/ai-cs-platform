@@ -131,6 +131,11 @@ public class StartupConfigValidator implements InitializingBean {
 
         validateRouting(mcpClients, missing);
 
+        var distill = properties.getDistillation();
+        boolean accountValid = distill.getAccount().isEmpty() || distill.getAccount().matches("[0-9]+:[^: ]+");
+        if (distill.getMinSessionId() < 0 || !accountValid) {
+            missing.add("ai.cs.distillation 会话灰度范围非法");
+        }
         // ---- 长期记忆（M2）：启用时 ES/embedding 配置必须齐全 ----
         // 关键：不允许「配了 enabled=true 但缺地址/密钥」却静默以无记忆模式启动；
         // 关掉 enabled 则是显式选择，用于压测隔离记忆子系统。
@@ -140,7 +145,11 @@ public class StartupConfigValidator implements InitializingBean {
             requireText(memory.getEsIndex(), "ai.cs.memory.es-index", missing);
             requireText(memory.getEmbeddingBaseUrl(), "ai.cs.memory.embedding-base-url", missing);
             requireText(memory.getEmbeddingModel(), "ai.cs.memory.embedding-model", missing);
-            requireText(memory.getEmbeddingApiKey(), "ai.cs.memory.embedding-api-key", missing);
+            if (!memory.isEmbeddingLocal()) {
+                requireText(memory.getEmbeddingApiKey(), "ai.cs.memory.embedding-api-key", missing);
+            } else if (!memory.localEndpointValid()) {
+                missing.add("ai.cs.memory.embedding-local 只允许无代理的回环端点");
+            }
             requirePositive(memory.getEmbeddingDims(), "ai.cs.memory.embedding-dims", missing);
             requirePositive(memory.getTopK(), "ai.cs.memory.top-k", missing);
             requirePositive(memory.getEmbeddingTimeoutMs(), "ai.cs.memory.embedding-timeout-ms", missing);

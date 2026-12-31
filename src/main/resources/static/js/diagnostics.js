@@ -74,7 +74,7 @@
   }
 
   // 选择代次与取消共同防止旧响应覆盖后来选中的会话。
-  async function load({id,session,refresh=false,round,push=false,restore}={}) {
+  async function load({id,session,refresh=false,round,push=false,restore,phase}={}) {
     const version=++generation;
     request?.abort();request=new AbortController();
     const signal=request.signal;
@@ -104,10 +104,13 @@
       const rounds=summary?.rounds===1 ? [view] : selection?.sessionId===session && roundPage===round && !refresh ? currentRounds : await get('sessions/'+session+'/turns?page='+round,signal);
       if(version!==generation)return;
       selection=view;currentRounds=rounds;roundPage=round;
+      const fromUrl=new URLSearchParams(location.search);
+      const background=phase==='distill' || (!push && fromUrl.get('turn')===String(id) && fromUrl.get('phase')==='distill');
       const state={id,round,page};
-      if(push) history.pushState(state,'', '?turn='+encodeURIComponent(id));
-      else history.replaceState(state,'', '?turn='+encodeURIComponent(id));
-      drawList();drawTree(view);
+      const url='?turn='+encodeURIComponent(id)+(background?'&phase=distill':'');
+      if(push) history.pushState(state,'',url);
+      else history.replaceState(state,'',url);
+      drawList();drawTree(view,background);
       if(restore?.side!=null)$('aside').scrollTop=restore.side;
       $('.pane').scrollTop=restore?.top||0;
       if(round===1 || push)drawer(false);
@@ -199,7 +202,7 @@
   }
 
   // 每次只向服务端索取用户展开的节点。折叠、换轮后不复用上次的原文。
-  function modelPanel(view,r,box){
+  function modelPanel(view,r,box,background){
     let revision=0;
     function render(parent,title,data,output){
       const part=node('section','io-box '+(output?'wire-out':'wire-in'));
@@ -216,11 +219,12 @@
       const current=++revision, signal=request.signal;
       box.textContent='正在读取本次模型报文…';
       try{
-        const calls=await get('turns/'+view.turnId+'/models/'+r.seq,signal);
-        if(signal.aborted || current!==revision)return;
+        const path=background?'/distillation/models/':'/models/';
+        const calls=await get('turns/'+view.turnId+path+r.seq,signal);
+        if(signal.aborted || current!==revision || !box.isConnected)return;
         box.replaceChildren();
         if(!calls.length){
-          box.textContent='该节点未采集原文或已超过 30 分钟，请重新提问后查看。';
+          box.textContent='该节点未采集原文或已超过 30 分钟。';
           return;
         }
         calls.forEach((call,index)=>{
@@ -242,7 +246,7 @@
           box.append(pair);
         });
       }catch(e){
-        if(signal.aborted || current!==revision)return;
+        if(signal.aborted || current!==revision || !box.isConnected)return;
         if(['401','403'].includes(e.message)){denied('登录失效或无诊断权限，请重新登录。');return;}
         box.replaceChildren(node('span','warn','模型报文暂时无法读取　'),button('重试',show));
       }
@@ -262,7 +266,8 @@
     const block=node('section','follow-up');
     const saved=rows.filter(r=>r.type==='STATE_SAVE');
     const state={DISTILL_DONE:'已生成摘要',DISTILL_PENDING:'处理中',DISTILL_FAILED:'处理失败'};
-    const current=state[view.distillationState]||(view.sessionState==='ACTIVE'?'会话尚未关闭':'暂无任务记录');
+    const current=state[view.distillationState]||(view.distillationIncluded===false?'不在处理范围':
+      view.sessionState==='ACTIVE'?'会话尚未关闭':view.sessionState==='CLOSED'?'等待调度':'暂无任务记录');
     const written=view.writtenMemories==null?'':'，写入 '+view.writtenMemories+' 条记忆';
     const distill=view.distillationEnabled?current+written:'未启用'+(view.distillationState?'，历史记录'+current+written:'');
     const last=saved.at(-1);
@@ -291,6 +296,7 @@
         const dl=node('dl','io-values');
         for(const [name,value] of items){
           const display=typeof value==='boolean'?(value?'是':'否'):
+            typeof value==='number' && name.endsWith('分')?value.toFixed(4):
             ['状态','结论','判定','交付'].includes(name)?describe(String(value)):String(value);
           dl.append(node('dt','',name),node('dd',name==='错误码'?'mono':'',display));
         }
@@ -346,7 +352,7 @@
     }
     if(kv.children.length)parent.append(kv);
   }
-  function drawTree(view) {
+  function drawTree(view,background=false) {
     const data=view.detail||{}, top=$('#top'), panel=$('.nodes'), notice=$('#alert');
     top.replaceChildren();$('#tree').hidden=false;
     const heading=node('div','between turnhead','会话 '+view.sessionId+'　/　轮次 #'+view.turnId);
@@ -386,6 +392,44 @@
     if(view.calls!=null && usages>view.calls){
       top.append(node('div','hint','用量记录不一致 · '+usages+' 个模型节点返回用量，轮次账本仅记录 '+view.calls+' 次。请核对计量日志。'));
     }
+    if(view.sessionState==='CLOSED'){
+      const tabs=node('div','phase-tabs');
+      const choose=next=>{
+        const url='?turn='+encodeURIComponent(view.turnId)+(next?'&phase=distill':'');
+        history.replaceState(history.state,'',url);
+        clear();
+        drawTree(view,next);
+        $('.phase-tabs [aria-pressed=true]').focus({preventScroll:true});
+      };
+      for(const [title,active] of [['对话处理',false],['关闭后蒸馏',true]]){
+        const tab=button(title,()=>choose(active),'phase-tab');
+        tab.setAttribute('aria-pressed',String(background===active));
+        tabs.append(tab);
+      }
+      if(view.distillationState==='DISTILL_FAILED')tabs.lastChild.classList.add('err');
+      top.append(tabs);
+    }else background=false;
+    $('.section-title').textContent=background?'会话蒸馏瀑布树':'调用链瀑布树';
+    $('.legend').hidden=background;
+    if(background){
+      const job=view.distillation||{};
+      const info=['会话 #'+view.sessionId];
+      if(view.closedAt)info.push('关闭于 '+String(view.closedAt).replace('T',' '));
+      if(job.startedAt)info.push('最近执行 '+job.startedAt.replace('T',' '));
+      if(view.retryCount)info.push('历史失败 '+view.retryCount+' 次');
+      if(view.summaryId)info.push('摘要 #'+view.summaryId);
+      if(job.totalMs!=null)info.push('后台用时 '+ms(job.totalMs)+'，不计入对话耗时');
+      top.append(node('p','job-info',info.join('　·　')));
+      if(!job.nodes?.length){
+        const pending=view.distillationIncluded && view.distillationEnabled &&
+          (!view.distillationState || view.distillationState==='DISTILL_PENDING');
+        notice.append(node('p','hint',pending?'会话已关闭，等待后台任务完成。点击刷新查看进度。':'未采集本次蒸馏明细或记录已过期。'));
+        $('#openAll').onclick=$('#closeAll').onclick=null;
+        return;
+      }
+      drawTimeline(view,job,job.nodes,[],answer,job.totalMs,true);
+      return;
+    }
     if(!rows.length){
       notice.append(node('div','hint',describe(view.availability)+'。无法还原调用时间轴。'));
       fields(panel,data.guard);
@@ -398,7 +442,13 @@
       [...(data.tools||[]),...(data.knowledge||[])].forEach(entry=>fields(panel,entry));
       return;
     }
-    const duration=view.totalMs;
+    drawTimeline(view,data,rows,refs,answer,view.totalMs,false);
+  }
+
+  // 两棵树分别按本次执行时钟绘制，所有定位及模型查询都在对应树内完成。
+  function drawTimeline(view,data,rows,refs,answer,duration,background){
+    const panel=$('.nodes'),notice=$('#alert'),response=answer.parentElement;
+    const {problems,derived}=diagnose(rows);
     if(duration)for(let i=0;i<=4;i++)$('.ticks').append(node('span','',Math.round(i*duration/4)+(i?'ms':'')));
     const children=new Map(),controls=new Map(),folded=new Set();
     for(const row of rows){
@@ -419,7 +469,7 @@
         const level=disabled?'neutral':tone(r.status),extra=node('div','expand');
         const line=button('',()=>toggle(!extra.hidden),'line '+level);
         const wire=['MODEL','SMALL_MODEL'].includes(r.type)?node('div','wire'):null;
-        const update=wire?modelPanel(view,r,wire):null;
+        const update=wire?modelPanel(view,r,wire,background):null;
         const toggle=(hide,bulk=false)=>{
           extra.hidden=hide;line.setAttribute('aria-expanded',String(!hide));
           update?.(hide,bulk);
@@ -437,7 +487,10 @@
           controls.get(r.seq).fold=fold;
         }
         extra.id='detail-'+r.seq;line.setAttribute('aria-controls',extra.id);toggle(true);
-        const mark=node('span','mark');mark.append(node('span','type '+r.type,r.type),node('b','',r.name));
+        const mark=node('span','mark');
+        const tag=node('span','type '+r.type,r.type.replace(/^(MEMORY|SUMMARY|DISTILL)_.+$/,'$1'));
+        tag.title=r.type;
+        mark.append(tag,node('b','',r.name));
         const bar=node('span','track');
         if(duration && r.startOffsetMs!=null && r.elapsedMs!=null){
           const range=node('i');range.style.left=100*r.startOffsetMs/duration+'%';
@@ -453,6 +506,11 @@
         meta.append(node('b','',r.service||'服务未记录'),node('span','','节点 #'+r.seq),
           node('span','','分支 '+(r.branchId||'未记录')));
         if(r.startOffsetMs!=null)meta.append(node('span','','开始于 +'+ms(r.startOffsetMs)));
+        if(r.type==='MEMORY_INJECT' && r.attributes?.sourceSession && r.attributes.sourceTurn){
+          meta.append(button('来源会话 #'+(r.attributes.sourceSession||'—')+' · 查看蒸馏 →',()=>{
+            load({id:String(r.attributes.sourceTurn),push:true,phase:'distill'});
+          }));
+        }
         if(chained)meta.append(button('定位原因 #'+chained,()=>reveal(chained)));
         extra.append(meta);
         if(wire)extra.append(wire,node('b','dim','调用摘要'));

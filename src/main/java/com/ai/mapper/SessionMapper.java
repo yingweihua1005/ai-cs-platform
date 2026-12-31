@@ -20,6 +20,9 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface SessionMapper extends BaseMapper<Session> {
 
+    /** 在排序与限量前过滤，避免历史积压导致新会话永远无法进入本批次。 */
+    String SCOPE = "s.id >= #{minId} AND (#{account}='' OR CONCAT(s.tenant_id,':',s.user_id)=#{account}) AND ";
+
     /**
      * 扫描空闲超时且仍 ACTIVE 的会话（M3 触发，平台级后台任务专用）。
      *
@@ -31,6 +34,8 @@ public interface SessionMapper extends BaseMapper<Session> {
      * 实测它只在建会话时写入，不随每轮更新。
      *
      * @param cutoff 空闲判定的时间下限（早于此时刻最后活跃的会话入选）
+     * @param minId 灰度起始会话号
+     * @param account 可选目标主体
      * @param limit  返回条数上限（扫描批大小，平台级任务有界）
      * @return 空闲且 ACTIVE 的会话列表（按 id 升序）
      */
@@ -38,9 +43,10 @@ public interface SessionMapper extends BaseMapper<Session> {
     @Select("SELECT s.* FROM session s "
             + "LEFT JOIN (SELECT session_id, MAX(created_at) AS last_active FROM turn GROUP BY session_id) t "
             + "ON t.session_id = s.id "
-            + "WHERE s.status = 'ACTIVE' AND COALESCE(t.last_active, s.created_at) < #{cutoff} "
+            + "WHERE " + SCOPE + "s.status = 'ACTIVE' AND COALESCE(t.last_active, s.created_at) < #{cutoff} "
             + "ORDER BY s.id ASC LIMIT #{limit}")
-    List<Session> selectIdleActiveSessions(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
+    List<Session> selectIdleActiveSessions(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit,
+            @Param("minId") long minId, @Param("account") String account);
 
     /**
      * 扫描待蒸馏的已关闭会话（M3，平台级后台任务专用）。
@@ -60,13 +66,15 @@ public interface SessionMapper extends BaseMapper<Session> {
      * @param delay2Ms   第 2 次失败后的退避间隔（毫秒）
      * @param delay3Ms   第 3 次及以后失败的退避间隔（毫秒）
      * @param recheckMs  重试超限后的长冷却间隔（毫秒，默认 1h）
+     * @param minId 灰度起始会话号
+     * @param account 可选目标主体
      * @param limit      返回条数上限（扫描批大小，平台级任务有界）
      * @return 待蒸馏会话列表（按 id 升序）
      */
     @InterceptorIgnore(tenantLine = "true")
     @Select("SELECT s.* FROM session s "
             + "LEFT JOIN session_summary ss ON ss.session_id = s.id "
-            + "WHERE s.status = 'CLOSED' AND ("
+            + "WHERE " + SCOPE + "s.status = 'CLOSED' AND ("
             + "  ss.id IS NULL OR ss.status = 'DISTILL_PENDING' OR "
             // MySQL TIMESTAMPDIFF 无 MILLISECOND 单位（实测 SQL 语法错），改用 MICROSECOND × 1000
             + "  (ss.status = 'DISTILL_FAILED' AND ("
@@ -83,5 +91,6 @@ public interface SessionMapper extends BaseMapper<Session> {
                                           @Param("d2") long delay2Ms,
                                           @Param("d3") long delay3Ms,
                                           @Param("recheckMs") long recheckMs,
-                                          @Param("limit") int limit);
+                                          @Param("limit") int limit,
+            @Param("minId") long minId, @Param("account") String account);
 }

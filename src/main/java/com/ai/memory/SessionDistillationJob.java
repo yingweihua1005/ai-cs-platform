@@ -35,6 +35,7 @@ import org.springframework.stereotype.Component;
 public class SessionDistillationJob {
 
     private final SessionDistillationService distillationService;
+    private final com.ai.service.DistillationDiagnostics diagnostics;
     private final StringRedisTemplate redisTemplate;
     private final AiCsProperties properties;
     private final MeterRegistry meterRegistry;
@@ -89,10 +90,10 @@ public class SessionDistillationJob {
         scannedCounter.increment(candidates.size());
         for (Session s : candidates) {
             try {
-                distillationService.distill(s);
+                diagnostics.run(s, distillationService);
             } catch (Exception e) {
                 // 可重试失败：交给服务层按退避语义落 FAILED + 计数，本轮不阻断其他会话
-                distillationService.markFailed(s, e.getMessage());
+                distillationService.markFailed(s, e.getClass().getSimpleName());
             }
         }
         if (!candidates.isEmpty()) {

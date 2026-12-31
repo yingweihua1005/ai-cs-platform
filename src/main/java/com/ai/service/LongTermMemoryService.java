@@ -188,10 +188,16 @@ public class LongTermMemoryService {
         entity.setEmbeddingStatus("PENDING");
         entity.setEmbeddingAttempts(0);
         entity.setVersion(0);
+        var parent = com.ai.diagnostic.TurnTrace.current();
+        var insert = parent.child("MEMORY_DB", "保存记忆条目").attr("sourceSession", sourceSessionId);
         try {
             // 唯一键 uk_ltm_content 兜住并发下同一内容重复写入（多实例）。
-            memoryRepository.save(entity);
+            if (!memoryRepository.save(entity)) {
+                throw new IllegalStateException("记忆条目未写入");
+            }
+            insert.attr("memoryId", entity.getId()).finish("OK", "记忆已入库，等待索引");
         } catch (DuplicateKeyException e) {
+            insert.finish("OK", "相同内容已存在，未重复写入");
             log.info("长期记忆去重：同内容已存在 tenant={} user={} hash={}",
                     tenantId, userId, contentHash.substring(0, 12));
             return WriteResult.REJECTED_DUPLICATE;
@@ -200,12 +206,18 @@ public class LongTermMemoryService {
         writtenCounter.increment();
         log.info("长期记忆入库：id={} tenant={} user={} status=PENDING source={}", id, tenantId, userId, source);
 
+        var stage = parent.child("EMBED", "记忆文本向量化").attr("memoryId", id).attr("model", cfg.getEmbeddingModel());
         try {
             float[] vector = embeddingClient.embed(entity.getContent());
+            stage.attr("dimensions", vector.length).finish("OK", "已生成记忆向量");
+            stage = parent.child("MEMORY_INDEX", "写入向量索引").attr("memoryId", id);
             esLtmStore.upsert(id, tenantId, userId, entity.getContent(), "ACTIVE", expiresAt,
                     cfg.getEmbeddingModel(), vector);
+            stage.finish("OK", "索引已写入");
+            stage = parent.child("MEMORY_CONFIRM", "确认向量状态").attr("memoryId", id);
             // CAS 推进：带 version + ACTIVE + deleted_at IS NULL 守卫（V12 核心修复）。
             if (!memoryRepository.casUpdateEmbedding(id, 0, EMBEDDED, cfg.getEmbeddingModel(), 0, null)) {
+                stage.finish("FAILED", "记忆已删除或版本冲突，清理派生文档");
                 casConflictCounter.increment();
                 // 被并发删除：清理可能刚写入的 ES 派生文档，绝不让旧实体复活。
                 try {
@@ -216,10 +228,12 @@ public class LongTermMemoryService {
                 log.warn("向量化完成时记忆已被删除/版本变化，CAS 拒绝回写：id={}", id);
                 return WriteResult.OK;
             }
+            stage.finish("OK", "向量状态已确认");
             log.info("长期记忆向量化完成：id={} model={}", id, cfg.getEmbeddingModel());
             return WriteResult.OK;
         } catch (Exception e) {
-            log.warn("长期记忆向量化失败，留 PENDING 待补偿：id={} reason={}", id, e.getMessage());
+            stage.finish("FAILED", EmbeddingClient.failureNote(e) + "，等待补偿");
+            log.warn("长期记忆向量化失败，留 PENDING 待补偿：id={} reason={}", id, e.getClass().getSimpleName());
             return WriteResult.DEGRADED;
         }
     }

@@ -155,6 +155,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p1-a6">Modified Capabilities</a></li>
 <li class="lv2"><a href="#p1-a7">Impact</a></li>
 <li class="lv2"><a href="#p1-a8">补充需求 · 模型报文核对</a></li>
+<li class="lv2"><a href="#p1-a9">关闭会话与跨会话记忆核验</a></li>
 <li><a href="#part2">用户路径与排查实例</a></li>
 <li class="lv2"><a href="#p2-a2">默认工作路径</a></li>
 <li class="lv2"><a href="#p2-a3">用三条真实记录检验界面判断</a></li>
@@ -194,6 +195,10 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p4-a11">Scenario: AT-EV-07 检索拒答与失败</a></li>
 <li class="lv4"><a href="#p4-a12">Scenario: AT-EV-08 多检索同号或越界</a></li>
 <li class="lv4"><a href="#p4-a13">Scenario: AT-EV-09 历史版本与证据权限</a></li>
+<li class="lv3"><a href="#p4-a14">Requirement: 会话蒸馏与新会话召回</a></li>
+<li class="lv4"><a href="#p4-a15">Scenario: AT-EV-10 关闭、提取及持久化</a></li>
+<li class="lv4"><a href="#p4-a16">Scenario: AT-EV-11 新会话召回验证</a></li>
+<li class="lv4"><a href="#p4-a17">Scenario: AT-EV-12 更正与无关问题</a></li>
 <li><a href="#part5">授权查询</a></li>
 <li class="lv2"><a href="#p5-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p5-a2">Requirement: 仅授权本人可读</a></li>
@@ -226,6 +231,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p6-a16">Scenario: AT-UI-11 展开真实模型报文</a></li>
 <li class="lv3"><a href="#p6-a17">Requirement: 短期记忆和后续处理</a></li>
 <li class="lv4"><a href="#p6-a18">Scenario: AT-UI-12 同会话追问与轮后状态</a></li>
+<li class="lv3"><a href="#p6-a19">Requirement: 会话级后台处理时间轴</a></li>
+<li class="lv4"><a href="#p6-a20">Scenario: AT-UI-13 在源会话和新会话之间核验</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -258,6 +265,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p1-a8">补充需求 · 模型报文核对</h2>
 <p>获准本地联调的本人需要逐次核对送往模型的 messages、模型返回文本与工具参数，判断意图缺失发生在生成还是平台校验阶段。按用户要求展示消息原文，包括业务提示、历史、工具结果，不做内容脱敏。普通诊断、日志、长期存储和其他账号维持现有边界。</p>
 <p>本人排查多轮对话时还需看到短期记忆从何而来、是否写回、回答提交与交付进度，以及会话级异步蒸馏现状，避免把长期记忆开关误读成对话没有上下文。</p>
+<h2 id="p1-a9">关闭会话与跨会话记忆核验</h2>
+<p>启用长期记忆和会话蒸馏。诊断用户从已关闭会话的任一轮查看关闭时间、异步提取、筛选、长期记忆落库、索引、摘要提交与失败进度。在同账号的新会话确认向量召回、数据库复核、提示注入及模型实际收到的内容，能凭条目号、来源会话和摘要号核对两段链路。保留左会话右瀑布树，不把等待和后台耗时计入原答复。</p>
 </section>
 <section class="part" id="part2">
 <div class="part-head"><div class="part-name">用户路径与排查实例</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/overview.md</div></div>
@@ -349,6 +358,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">不同检索都返回 [1]，最终答复有 [1] 及无对应块的编号</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">无法消歧时列出授权范围内的候选并标歧义；越界编号标缺失，不按文档去重后重排或默认取第一条</span></li></ul>
 <h4 id="p4-a13" class="scn">Scenario: AT-EV-09 历史版本与证据权限</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">来源有新版、权限收回、仅有重搜结果或未绑定历史版本</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不返回无权数据。区分元数据、当轮版本、同词回查与人工复核，不能从命中或置信度直接推断回答正确</span></li></ul>
+<h3 id="p4-a14" class="req">Requirement: 会话蒸馏与新会话召回</h3>
+<p>系统 MUST 在本人诊断中分离轮内执行与关会话后的异步尝试，关联实际写入的记忆和下一会话的注入证据。</p>
+<h4 id="p4-a15" class="scn">Scenario: AT-EV-10 关闭、提取及持久化</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一会话关闭两次，定时任务处理会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">关闭幂等，原轮次计时不变。可查看最新一次的会话读取、小模型、结构与隐私校验、实际条目写入、向量索引及摘要提交。失败不伪造后续节点，无历史报文时明确标记</span></li></ul>
+<h4 id="p4-a16" class="scn">Scenario: AT-EV-11 新会话召回验证</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">已保存稳定偏好的用户在新会话用另一种问法提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">能核对查询向量、候选、有效性复核、实际注入编号、来源及首轮摘要。检查模型入参和实际答复，再次追问不重复注入摘要。历史范围外的会话不被本次联调关闭或蒸馏</span></li></ul>
+<h4 id="p4-a17" class="scn">Scenario: AT-EV-12 更正与无关问题</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户更正已有偏好并关闭会话，再分别询问该偏好和无关业务</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">旧编号被替代，新编号可从注入节点定位到源会话，能核对召回门槛、实际分数和过滤数量。低于门槛的条目不进入模型长期记忆段。没有长期事实的会话只提交摘要</span></li></ul>
 </section>
 <section class="part" id="part5">
 <div class="part-head"><div class="part-name">授权查询</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/diagnostic-query/spec.md</div></div>
@@ -413,10 +430,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <p>系统 MUST 将短期会话、复核上下文、长期记忆、会话摘要及异步蒸馏区分展示。</p>
 <h4 id="p6-a18" class="scn">Scenario: AT-UI-12 同会话追问与轮后状态</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">新会话提问后继续追问并刷新诊断</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">可核对短期记忆条数、冷恢复或热命中、压缩判定、实际写回与终态提交，以及封存后的交付和会话蒸馏状态。未执行操作无成功耗时，不把关闭会话后才可能触发的任务归入每轮</span></li></ul>
+<h3 id="p6-a19" class="req">Requirement: 会话级后台处理时间轴</h3>
+<p>面板 MUST 在会话关闭后按独立时钟展示蒸馏，展示来源、输入输出和失败阶段。</p>
+<h4 id="p6-a20" class="scn">Scenario: AT-UI-13 在源会话和新会话之间核验</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">查看已关闭会话并切换到新会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">能展开异步任务的服务、步骤、耗时、结果与获准的小模型报文，在新一轮查看召回和注入明细，不把摘要注入当作向量命中，不串会话</span></li></ul>
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 16:06:46 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+生成时间：2026-12-31 16:29:51 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

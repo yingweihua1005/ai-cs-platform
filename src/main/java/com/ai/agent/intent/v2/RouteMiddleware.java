@@ -105,7 +105,8 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
      */
     static List<Msg> modelMessages(List<Msg> input) {
         int current = input.size() - 1;
-        while (current >= 0 && input.get(current).getRole() != MsgRole.USER) {
+        // 记忆和摘要由中间件追加为 synthetic USER，不能误判为新问题并删除本轮检索回执。
+        while (current >= 0 && !userQuestion(input.get(current))) {
             current--;
         }
         List<Msg> messages = new ArrayList<>(input.size() + 1);
@@ -125,6 +126,11 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
         }
         messages.addAll(input.subList(Math.max(0, current), input.size()));
         return messages;
+    }
+
+    private static boolean userQuestion(Msg msg) {
+        return msg.getRole() == MsgRole.USER && (msg.getMetadata() == null
+                || !Boolean.TRUE.equals(msg.getMetadata().get(Msg.METADATA_SYNTHETIC)));
     }
 
     /** 仅在模型调用完成后匹配本轮工具结果。无法核实的历史输入保持未知。 */

@@ -149,6 +149,8 @@ public class EsLtmStore {
             client.index(IndexRequest.of(b -> b
                     .index(index)
                     .id(String.valueOf(memoryId))
+                    // 蒸馏确认写入后，新会话即可检索该条目。
+                    .refresh(co.elastic.clients.elasticsearch._types.Refresh.WaitFor)
                     .document(source)));
         } catch (IOException e) {
             throw new EsLtmException("upsert 失败: " + e.getMessage(), e);

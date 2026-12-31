@@ -20,7 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * Embedding 客户端（M2）：调 OpenAI 兼容 {@code /v1/embeddings}，产出 1536 维向量。
+ * Embedding 客户端（M2）：调 OpenAI 兼容 {@code /embeddings}，按配置校验向量维度。
  *
  * <p><b>实现约定</b>：与 {@code ModelGateway} 一致用 JDK21 原生 {@link HttpClient}——
  * 按端点配代理用 {@link ProxySelector} 最直观，且工程已验证这条路径（主模型走 7890 代理）。
@@ -40,6 +40,8 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class EmbeddingClient {
+
+    private static final String HTTP_REASON = "http_[0-9]{3}";
 
     /** HTTP 成功状态下限（2xx）。 */
     private static final int HTTP_OK_MIN = 200;
@@ -74,7 +76,10 @@ public class EmbeddingClient {
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(cfg.getEmbeddingTimeoutMs()));
         String proxyHost = cfg.getEmbeddingProxyHost();
-        if (proxyHost != null && !proxyHost.isBlank()) {
+        if (cfg.isEmbeddingLocal()) {
+            // 本地 Uvicorn 不处理 h2c 升级请求体。显式直连，避免系统代理收到用户输入。
+            builder.version(HttpClient.Version.HTTP_1_1).proxy(HttpClient.Builder.NO_PROXY);
+        } else if (proxyHost != null && !proxyHost.isBlank()) {
             builder.proxy(ProxySelector.of(new InetSocketAddress(proxyHost, cfg.getEmbeddingProxyPort())));
         }
         this.httpClient = builder.build();
@@ -102,19 +107,21 @@ public class EmbeddingClient {
                     "model", cfg.getEmbeddingModel(),
                     "input", List.of(text)));
 
-            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
+            var builder = HttpRequest.newBuilder(URI.create(endpoint))
                     .timeout(Duration.ofMillis(cfg.getEmbeddingTimeoutMs()))
                     .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + cfg.getEmbeddingApiKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                    .build();
+                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+            if (!cfg.isEmbeddingLocal()) {
+                builder.header("Authorization", "Bearer " + cfg.getEmbeddingApiKey());
+            }
+            HttpRequest request = builder.build();
 
             HttpResponse<String> response = httpClient.send(
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() < HTTP_OK_MIN || response.statusCode() >= HTTP_OK_MAX) {
                 failCounter.increment();
                 throw new EmbeddingException("http_" + response.statusCode(),
-                        "embedding HTTP " + response.statusCode() + ": " + truncate(response.body()));
+                        "embedding HTTP " + response.statusCode());
             }
 
             JsonNode root = objectMapper.readTree(response.body());
@@ -183,12 +190,31 @@ public class EmbeddingClient {
         return s != null && s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 
-    /** 日志与异常里的上游响应体截断到 200 字符，防止大段响应或敏感内容写进日志。 */
-    private static String truncate(String s) {
-        if (s == null) {
-            return "";
+    /** 只投影可识别的失败类型，避免上游响应体或数据库异常中的用户输入外泄。 */
+    public static String failureNote(Exception failure) {
+        if (failure instanceof EmbeddingException embed) {
+            String reason = embed.getReason();
+            if (reason != null && reason.matches(HTTP_REASON)) {
+                return "向量服务返回 HTTP " + reason.substring("http_".length());
+            }
+            if (embed.getCause() instanceof java.net.http.HttpTimeoutException) {
+                return "向量请求超时";
+            }
+            switch (String.valueOf(reason)) {
+                case "dim_mismatch":
+                    return "返回向量维度与索引配置不符";
+                case "bad_response":
+                    return "向量响应缺少 embedding";
+                case "interrupted":
+                    return "向量请求被中断";
+                default:
+                    return "向量请求或解析失败";
+            }
         }
-        return s.length() > 200 ? s.substring(0, 200) : s;
+        if (failure instanceof org.springframework.dao.DataAccessException) {
+            return "数据库读写失败";
+        }
+        return "记忆依赖调用失败";
     }
 
     /** Embedding 领域异常：携带机器可读的 reason，便于上层分类降级与告警。 */

@@ -28,6 +28,47 @@ class TurnTraceTest {
     }
 
     @Test
+    void AT_EV_10_distillationHasIndependentRootAndExecution() throws Exception {
+        var session = new com.ai.entity.Session();
+        session.setId(42L);
+        session.setTenantId(1L);
+        session.setUserId("demo");
+        var trace = TurnTrace.distillation(session, limits, new SimpleMeterRegistry());
+        try (var scope = trace.root().enter()) {
+            TurnTrace.current().child("MEMORY_DB", "保存条目").attr("memoryId", 57).finish("OK", "已写入");
+        }
+        var data = json.readTree(trace.sealSession("OK", "已提交"));
+        assertEquals("DISTILL", data.at("/nodes/0/type").asText());
+        assertEquals(57, data.at("/nodes/1/attributes/memoryId").asInt());
+        assertEquals(1, data.at("/nodes/1/parentSeq").asInt());
+        assertNotNull(trace.generation());
+        assertNull(TurnTrace.current().trace());
+    }
+
+    @Test
+    void AT_EV_11_filterBeforeScanning() {
+        var cfg = new com.ai.config.AiCsProperties.Distillation();
+        assertTrue(cfg.includes(5, 1L, "7"));
+        cfg.setMinSessionId(10L);
+        cfg.setAccount("1:7");
+        assertFalse(cfg.includes(9, 1L, "7"));
+        assertFalse(cfg.includes(10, 2L, "7"));
+        assertFalse(cfg.includes(10, 1L, "8"));
+        assertTrue(cfg.includes(10, 1L, "7"));
+    }
+
+    @Test
+    void AT_EV_12_relevanceRetainsFractionsAndOrigin() throws Exception {
+        var t = trace(9);
+        t.root().child("MEMORY_INJECT", "记忆").attr("sourceTurn", 10L)
+                .attr("score", 0.8817).attr("minScore", 0.84).finish("OK", "已注入");
+        var attrs = json.readTree(t.seal("SUCCEEDED", "").json()).at("/nodes/1/attributes");
+        assertEquals(10, attrs.path("sourceTurn").intValue());
+        assertEquals(0.8817, attrs.path("score").doubleValue());
+        assertEquals(0.84, attrs.path("minScore").doubleValue());
+    }
+
+    @Test
     void AT_TR_03_intervalsDoNotDoubleCount() {
         assertArrayEquals(new long[]{900, 1400},
                 TurnTrace.intervals(List.of(new long[]{300, 900}, new long[]{0, 800})));

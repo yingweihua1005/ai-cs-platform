@@ -39,9 +39,9 @@ public class SessionRepository extends BaseRepository<Session> {
     /**
      * 平台级扫描：空闲超时且仍 ACTIVE 的会话（mapper 层已标注忽略租户拦截器）。
      */
-    public List<Session> listIdleActiveSessions(LocalDateTime cutoff, int limit) {
+    public List<Session> listIdleActiveSessions(LocalDateTime cutoff, int limit, long minId, String account) {
         return getBaseMapper() instanceof SessionMapper sm
-                ? sm.selectIdleActiveSessions(cutoff, limit)
+                ? sm.selectIdleActiveSessions(cutoff, limit, minId, account)
                 : List.of();
     }
 
@@ -49,9 +49,9 @@ public class SessionRepository extends BaseRepository<Session> {
      * 平台级扫描：待蒸馏的已关闭会话（mapper 层已标注忽略租户拦截器）。
      */
     public List<Session> listDistillCandidates(int maxRetries, LocalDateTime now,
-                                               long d1, long d2, long d3, long recheckMs, int limit) {
+                                               long d1, long d2, long d3, long recheckMs, int limit, long minId, String account) {
         return getBaseMapper() instanceof SessionMapper sm
-                ? sm.selectDistillCandidates(maxRetries, now, d1, d2, d3, recheckMs, limit)
+                ? sm.selectDistillCandidates(maxRetries, now, d1, d2, d3, recheckMs, limit, minId, account)
                 : List.of();
     }
 }

@@ -48,4 +48,12 @@ public interface DiagnosticQueryService {
      * @return 调试时按发送顺序排列的模型消息，无原文时为空数组
      */
     JsonNode messages(long turnId, int seq);
+
+    /**
+     * 读取本轮所属会话最近一次蒸馏调用。
+     * @param turnId 本人轮次
+     * @param seq 蒸馏节点编号
+     * @return 临时调试原文或空数组
+     */
+    JsonNode distillationMessages(long turnId, int seq);
 }

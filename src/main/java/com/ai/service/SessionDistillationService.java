@@ -1,6 +1,7 @@
 package com.ai.service;
 
 import com.ai.common.TenantContext;
+import com.ai.diagnostic.TurnTrace;
 import com.ai.config.AiCsProperties;
 import com.ai.dto.DistillationResult;
 import com.ai.dto.ModelCallResult;
@@ -128,7 +129,8 @@ public class SessionDistillationService {
      */
     public int closeIdleSessions(AiCsProperties.Distillation cfg) {
         LocalDateTime cutoff = LocalDateTime.now().minusNanos(cfg.getIdleTimeoutMs() * 1_000_000L);
-        List<Session> idle = sessionRepository.listIdleActiveSessions(cutoff, cfg.getBatchSize());
+        List<Session> idle = sessionRepository.listIdleActiveSessions(cutoff, cfg.getBatchSize(),
+                cfg.getMinSessionId(), cfg.getAccount());
         for (Session s : idle) {
             // 调度线程无请求身份：显式快照，否则 MyBatis-Plus 租户拦截器给 UPDATE 加 NULL 条件，
             // 静默影响 0 行（M2 已踩过同一陷阱）。用 session 自带的 tenant/user，不用外部传参。
@@ -158,7 +160,7 @@ public class SessionDistillationService {
         long d3 = delays.size() > 2 ? delays.get(2) : 15_000L;
         return sessionRepository.listDistillCandidates(
                 cfg.getMaxRetries(), LocalDateTime.now(), d1, d2, d3,
-                cfg.getFailedRecheckIntervalMs(), cfg.getBatchSize());
+                cfg.getFailedRecheckIntervalMs(), cfg.getBatchSize(), cfg.getMinSessionId(), cfg.getAccount());
     }
 
     /**
@@ -208,8 +210,11 @@ public class SessionDistillationService {
         // 身份快照：调度线程无 ThreadLocal 身份，显式设置供租户拦截器使用（M2 教训）
         TenantContext.set(tenantId, userId);
         try {
+            var main = TurnTrace.current();
+            var load = main.child("DISTILL_READ", "读取已关闭会话与历史记忆");
             SessionSummary summary = findOrCreatePlaceholder(session, tenantId, userId);
             if (summary != null && SUMMARY_STATUS_DISTILL_DONE.equals(summary.getStatus())) {
+                load.finish("OK", "已有摘要，跳过重复执行");
                 log.debug("会话蒸馏已 DONE，跳过：sessionId={}", sessionId);
                 return new Outcome(summary.getSummaryJson(), 0);
             }
@@ -229,8 +234,14 @@ public class SessionDistillationService {
                 }
             }
 
+            // 读取纠错候选会清理线程身份，即使没有新条目也必须恢复，确保摘要能提交。
+            TenantContext.set(tenantId, userId);
+            load.attr("historyTurns", turns.size()).attr("candidates", existing.size())
+                    .attr("summaryId", summary.getId()).attr("retryCount", summary.getRetryCount())
+                    .finish("OK", "已准备对话和纠错候选");
             // 3. 调真实小模型 + 结构化输出（禁本地模拟）
             String raw = callSmallForJson(transcript, cfg.getMaxMemories(), existing);
+            var review = main.child("MEMORY_CHECK", "校验提取结果与隐私");
             DistillationResult parsed = parseStrict(raw, cfg.getMaxMemories());
 
             // 3. PII 双保险：summary 命中判失败；单条 memory 命中丢弃并告警
@@ -244,6 +255,9 @@ public class SessionDistillationService {
             }
             List<DistillationResult.Memory> accepted = acceptedMemories(parsed, sessionId);
 
+            review.attr("candidates", parsed.getMemories().size()).attr("count", accepted.size())
+                    .attr("removed", parsed.getMemories().size() - accepted.size())
+                    .finish("OK", accepted.isEmpty() ? "无可写入的稳定记忆" : "已筛选可写入条目");
             List<DistillationResult.Memory> actuallyWritten = persistMemories(
                     tenantId, userId, sessionId, turns, accepted, validExistingIds);
             int written = actuallyWritten.size();
@@ -251,13 +265,16 @@ public class SessionDistillationService {
             // 5. 置摘要 DONE（写 summary_json）。上下文已在步骤 4 每条后重建。
             // 用 serializeSummary 强制把「真正写入」的条目覆盖原始 memories——
             // 命中 PII、墓碑拒写、去重跳过、未写库的条目一律不进摘要（codex P1-2/P1-3）。
+            var commit = main.child("SUMMARY_SAVE", "提交会话摘要").attr("summaryId", summary.getId());
             String summaryJson = serializeSummary(parsed, actuallyWritten, objectMapper);
-            if (summary != null) {
-                summary.setStatus("DISTILL_DONE");
-                summary.setSummaryJson(summaryJson);
-                summary.setLastError(null);
-                summaryRepository.updateById(summary);
+            summary.setStatus(SUMMARY_STATUS_DISTILL_DONE);
+            summary.setSummaryJson(summaryJson);
+            summary.setLastError(null);
+            summary.setUpdatedAt(LocalDateTime.now());
+            if (!summaryRepository.updateById(summary)) {
+                throw new IllegalStateException("摘要未成功更新");
             }
+            commit.attr("memoryCount", written).finish("OK", "会话摘要已提交");
             distilledCounter.increment();
             log.info("会话蒸馏完成：sessionId={} turns={} memories={}", sessionId, turns.size(), written);
             return new Outcome(summaryJson, written);
@@ -406,11 +423,13 @@ public class SessionDistillationService {
                 + "把 supersedesId 设为那条已有记忆的 id（表示更正覆盖）；否则 supersedesId 用 null。"
                 + "supersedesId 只能取清单里出现过的 id，不得编造。"
                 + "严禁写入手机号、身份证号、订单号、银行卡号、单笔金额等 PII 或一次性业务数据。"
+                + "仅从用户本次明确陈述提取，不把助手回答、用户提问或已有记忆当成新事实。"
+                + "更正时 content 只写当前有效事实，不保留旧值或变化过程。"
                 + "只提炼可跨会话复用的稳定信息；一次性问答、寒暄、临时任务不要写入。";
         String user = "<existing_memories>" + existing + "</existing_memories>\n"
                 + "<transcript>\n" + transcript + "\n</transcript>";
         ModelCallResult result = modelGateway.callSmall(List.of(
-                ModelMessage.system(system), ModelMessage.user(user)));
+                ModelMessage.system(system), ModelMessage.user(user)), "小模型 · 会话记忆提取");
         String text = result.getText() == null ? "" : result.getText().trim();
         if (text.startsWith(CODE_FENCE)) {
             int nl = text.indexOf('\n');
@@ -475,6 +494,22 @@ public class SessionDistillationService {
         return accepted;
     }
 
+    /** 入库、跳过和索引补偿分别展示，不能把跳过计入写入数量。 */
+    private String writeNote(LongTermMemoryService.WriteResult result) {
+        switch (result) {
+            case OK:
+                return "已完成写入流程";
+            case DEGRADED:
+                return "条目已保存，索引待补偿";
+            case REJECTED_DUPLICATE:
+                return "相同记忆已存在，已跳过";
+            case REJECTED_DELETED:
+                return "用户已删除这条记忆，已阻止重建";
+            default:
+                return "未通过写入条件";
+        }
+    }
+
     /** 安全校验完成后再按旧顺序写入并更正，返回确实写入的条目。 */
     private List<DistillationResult.Memory> persistMemories(long tenantId, String userId, long sessionId,
             List<Turn> turns, List<DistillationResult.Memory> accepted, java.util.Set<Long> validExistingIds) {
@@ -498,9 +533,14 @@ public class SessionDistillationService {
             }
             // save 内部 finally 会清 TenantContext；每次调用前重建身份快照。
             TenantContext.set(tenantId, userId);
-            LongTermMemoryService.WriteResult result =
-                    memoryService.save(tenantId, userId, m.getContent(), "DISTILL",
-                            sourceTurnId, sessionId, "MODEL_INFERRED", "GLOBAL", null, supersedesId);
+            var write = TurnTrace.current().child("MEMORY_WRITE", "写入长期记忆")
+                    .attr("sourceSession", sessionId).attr("replacedId", supersedesId);
+            LongTermMemoryService.WriteResult result;
+            try (var scope = write.enter()) {
+                result = memoryService.save(tenantId, userId, m.getContent(), "DISTILL",
+                        sourceTurnId, sessionId, "MODEL_INFERRED", "GLOBAL", null, supersedesId);
+            }
+            write.attr("decision", result.name()).finish("OK", writeNote(result));
             // 恢复 save() 清理掉的上下文（循环后续还要用）
             TenantContext.set(tenantId, userId);
             if (result == LongTermMemoryService.WriteResult.OK
@@ -510,7 +550,11 @@ public class SessionDistillationService {
                 // 新条已落库才停用旧条：顺序保证"先有新事实、再撤旧事实"，中断也不会丢信息。
                 // supersede 内部设/清身份，调用后重建供第 5 步 summary UPDATE 使用。
                 if (supersedesId != null) {
-                    memoryService.supersede(supersedesId, tenantId, userId);
+                    var replace = TurnTrace.current().child("MEMORY_REPLACE", "处理旧记忆")
+                            .attr("replacedId", supersedesId);
+                    boolean changed = memoryService.supersede(supersedesId, tenantId, userId);
+                    replace.finish(changed ? "OK" : "FAILED",
+                            changed ? "已停用被替代的记忆" : "原条目已变更或不可用，未停用");
                     TenantContext.set(tenantId, userId);
                 }
             } else {
