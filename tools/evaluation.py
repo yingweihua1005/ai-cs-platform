@@ -71,7 +71,7 @@ def settings(root):
         url = urlsplit(env['AICS_DB_URL'].removeprefix('jdbc:'))
         if (url.hostname, url.port, url.path) != ('localhost', 3306, '/ai_cs_platform'):
             raise SystemExit('客服原库地址不符')
-        env.update(SERVER_ADDRESS='127.0.0.1', SERVER_PORT='7071', AI_CS_EVALUATION_ENABLED='true',
+        env.update(SERVER_ADDRESS='127.0.0.1', SERVER_PORT='7070', AI_CS_EVALUATION_ENABLED='true',
                    AI_CS_EVALUATION_BUILD=digest, AI_CS_EVALUATION_REVISION=stamp['revision'],
                    AICS_WECOM_ENABLED='false', AICS_MEMORY_ENABLED='false', AICS_DISTILLATION_ENABLED='false',
                    AICS_MEMORY_SUMMARY_INJECTION_ENABLED='false', AICS_GUARD_ENABLED='true',
@@ -81,7 +81,7 @@ def settings(root):
         verified(EVAL)
         if (env['AQP_DB_NAME'], env['AQP_DB_PORT']) != ('agent_eval_platform', '3306'):
             raise SystemExit('评测原库地址不符')
-        env.update(AQP_AGENT_PROTOCOL='AICS-EVAL/1', AQP_AGENT_PORT='7071',
+        env.update(AQP_AGENT_PROTOCOL='AICS-EVAL/1', AQP_AGENT_PORT='7070',
                    AQP_AGENT_USER=env['AQP_AICS_USER'], AQP_AGENT_PASSWORD=env['AQP_AICS_PASSWORD'],
                    AQP_BUILD=digest, AQP_SIMULATION='false', AQP_COMPARE_TARGETS='')
     return env
