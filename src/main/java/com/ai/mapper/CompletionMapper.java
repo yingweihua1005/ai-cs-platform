@@ -97,6 +97,7 @@ public interface CompletionMapper extends com.baomidou.mybatisplus.core.mapper.B
 
     /**
      * 全局积压包含已耗尽自动重试的记录，防止长期无法交付时监控错误归零。
+     * @param scope 正数限定评测租户，零排除全部评测租户（含授权过期）
      * @return 未交付或尚无快照的进度数及最老等待秒数
      */
     @InterceptorIgnore(tenantLine = "true")
@@ -108,36 +109,44 @@ public interface CompletionMapper extends com.baomidou.mybatisplus.core.mapper.B
                    COALESCE(SUM(delivery_state IN ('PENDING','RETRY')),0) AS deliveries,
                    COALESCE(SUM((attempts>=6 AND retry_at IS NOT NULL)
                      OR (delivery_attempts>=6 AND delivery_retry_at IS NOT NULL)),0) AS exhausted
-            FROM turn_completion WHERE retry_at IS NOT NULL OR delivery_retry_at IS NOT NULL
+            FROM turn_completion WHERE ((#{scope}>0 AND tenant_id=#{scope})
+                OR (#{scope}=0 AND tenant_id NOT IN (SELECT tenant_id FROM eval_grant)))
+              AND (retry_at IS NOT NULL OR delivery_retry_at IS NOT NULL)
             """)
-    java.util.Map<String, Number> backlog();
+    java.util.Map<String, Number> backlog(long scope);
 
     /**
      * 一次扫描有界，仅领取已到期且未处于其他执行者租期的记录。
      * @param size 每批最大条数
+     * @param scope 正数限定评测租户，零排除全部评测租户（含授权过期）
      * @return 到期且允许接管的轮次
      */
     @InterceptorIgnore(tenantLine = "true")
     @Select("""
             SELECT t.id,t.tenant_id,t.user_id,t.session_id,t.delivery_mode,t.status,t.execution_id
             FROM turn_completion c JOIN turn t ON t.id=c.turn_id AND t.tenant_id=c.tenant_id
-            WHERE c.retry_at<=NOW() AND c.attempts<6 ORDER BY c.retry_at,c.turn_id LIMIT #{size}
+            WHERE ((#{scope}>0 AND t.tenant_id=#{scope})
+                OR (#{scope}=0 AND t.tenant_id NOT IN (SELECT tenant_id FROM eval_grant)))
+              AND (c.retry_at<=NOW()) AND c.attempts<6 ORDER BY c.retry_at,c.turn_id LIMIT #{size}
             """)
-    List<Turn> due(int size);
+    List<Turn> due(int size, long scope);
 
     /**
      * 只扫描到期交付，诊断表持续不可写时交付仍有自己的重试机会。
      * @param size 单次上限
+     * @param scope 正数限定评测租户，零排除全部评测租户（含授权过期）
      * @return 待通知的真实轮次
      */
     @InterceptorIgnore(tenantLine = "true")
     @Select("""
             SELECT t.id,t.tenant_id,t.user_id,t.session_id,t.delivery_mode,t.status,t.execution_id
             FROM turn_completion c JOIN turn t ON t.id=c.turn_id AND t.tenant_id=c.tenant_id
-            WHERE c.delivery_retry_at<=NOW() AND c.delivery_attempts<6
+            WHERE ((#{scope}>0 AND t.tenant_id=#{scope})
+                OR (#{scope}=0 AND t.tenant_id NOT IN (SELECT tenant_id FROM eval_grant)))
+              AND (c.delivery_retry_at<=NOW()) AND c.delivery_attempts<6
             ORDER BY c.delivery_retry_at,c.turn_id LIMIT #{size}
             """)
-    List<Turn> dueDeliveries(int size);
+    List<Turn> dueDeliveries(int size, long scope);
 
     /**
      * 领取交付不推进快照栅栏。先用旧次数计算时间，避免依赖赋值顺序。
@@ -177,29 +186,35 @@ public interface CompletionMapper extends com.baomidou.mybatisplus.core.mapper.B
     /**
      * 到期只清理快照和可检索文本，保留到期标识用于历史展示。
      * @param size 每批最大条数
+     * @param scope 正数限定评测租户，零排除全部评测租户（含授权过期）
      * @return 实际影响的行数，零表示未命中条件
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("""
             UPDATE turn_diagnostic SET detail_json=NULL,user_message_masked='',answer_masked=NULL
-            WHERE expires_at<=NOW() AND detail_json IS NOT NULL ORDER BY expires_at,turn_id LIMIT #{size}
+            WHERE ((#{scope}>0 AND tenant_id=#{scope})
+                OR (#{scope}=0 AND tenant_id NOT IN (SELECT tenant_id FROM eval_grant)))
+              AND (expires_at<=NOW()) AND detail_json IS NOT NULL ORDER BY expires_at,turn_id LIMIT #{size}
             """)
-    int expire(int size);
+    int expire(int size, long scope);
 
     /**
      * 超期候选仍须竞争会话租约。只扫描新版受理的轮次。
      * @param seconds 会话失效窗口
      * @param size 批量上限
+     * @param scope 正数限定评测租户，零排除全部评测租户（含授权过期）
      * @return 待检查轮次
      */
     @InterceptorIgnore(tenantLine = "true")
     @Select("""
             SELECT id,tenant_id,user_id,session_id,status,execution_id,delivery_mode FROM turn
-            WHERE execution_id IS NOT NULL AND status IN ('PENDING','RUNNING')
+            WHERE ((#{scope}>0 AND tenant_id=#{scope})
+                OR (#{scope}=0 AND tenant_id NOT IN (SELECT tenant_id FROM eval_grant)))
+              AND (execution_id IS NOT NULL) AND status IN ('PENDING','RUNNING')
             AND updated_at<TIMESTAMPADD(SECOND,-#{seconds},NOW())
             ORDER BY updated_at,id LIMIT #{size}
             """)
-    List<Turn> stale(long seconds, int size);
+    List<Turn> stale(long seconds, int size, long scope);
 
     /**
      * 持久化交付时钟，避免改写已封存的诊断。

@@ -26,11 +26,11 @@
 ### 开启前检查
 
 1. 使用独立、已批准的真实评测部署。确认客服数据库、Redis、Kafka、业务 MCP、知识库和模型账号归属。核对 Flyway 历史、在途任务、备份和回退点。禁止将普通客服库直接切换到评测模式。未准备好环境之前保持关闭。
-2. 使用 JDK 21 构建完整可执行 JAR，登记真实包摘要与 40 位提交号。仅允许回环 127.0.0.1:7070 对接，部署时设置 server.address。使用原项目启动参数和真实依赖。独立单机 Redis 必须预置 aics:eval:environment，值等于 environment。若使用认证或逻辑库，两套连接从 spring.data.redis 读取相同参数。当前专用部署不支持 Redis URL、TLS、哨兵和集群。
-3. 由授权管理员在 V17 生效后配置一条 eval_grant。tenant_id、user_id 对应专用 ACTIVE 账号，user_id 为 account.id 的十进制文本。project_key 取评测控制库 aqp_project.project_key，target_key、principal_ref 取稳定别名。设置有效的 grant_version、enabled=1 和 UTC expires_at。撤权停用记录，重新授权递增代次。禁止在脚本中预置有效授权。
-4. 配置 ai.cs.evaluation 下的 enabled、tenant-id、account-id、grant-version、project-key、target-key、principal-ref、environment、build、revision、key-id、channel、signing-key。标识为 1 至 64 位 ASCII 字母、数字、点、横线或下划线。channel 使用 32 至 256 位可见非空格 ASCII，signing-key 为至少 32 个随机字节的 Base64。密钥分别注入，禁止写入配置文件或运行记录。
+2. 使用 JDK 21 构建完整可执行 JAR，登记真实包摘要与 40 位提交号。仅允许回环 127.0.0.1:7071 对接，部署时设置 server.address。使用原项目启动参数和真实依赖。原单机 Redis 必须预置 aics:eval:environment，值等于 environment。若使用认证或逻辑库，两套连接从 spring.data.redis 读取相同参数。当前专用部署不支持 Redis URL、TLS、哨兵和集群。
+3. 由授权管理员在 V17 生效后配置一条 eval_grant。tenant_id、user_id 对应专用 EVAL_ONLY 账号，user_id 为 account.id 的十进制文本。project_key 取评测控制库 aqp_project.project_key，target_key、principal_ref 取稳定别名。设置有效的 grant_version、enabled=1 和 UTC expires_at。撤权停用记录，重新授权递增代次。禁止在脚本中预置有效授权。
+4. 配置 ai.cs.evaluation 下的 enabled、tenant-id、account-id、grant-version、project-key、target-key、principal-ref、environment、build、revision、key-id、channel、signing-key。标识为 1 至 64 位 ASCII 字母、数字、点、横线或下划线。channel 使用 32 至 256 位可见非空格 ASCII，signing-key 为至少 32 个随机字节的 Base64。密钥从原 .env 分别注入，禁止写入版本库或运行记录。
 5. 关闭 ai.cs.memory.enabled、ai.cs.distillation.enabled、ai.cs.wecom.enabled，开启 ai.cs.guard.enabled。开启 aics.diagnostics.enabled 与 capture，关闭 readable。先验签清单，再使用已批准的单轮题核对试次、终态和回执，最后按 tasks.md 做故障演练。
-6. 回退时停用评测目标，阻止新派发，核对在途试次后撤权并隔离专用部署。保留墓碑及获准统计，不要将评测库交给普通部署使用，也不要直接删表回退。
+6. 回退时停用评测目标，阻止新派发，核对在途试次后撤权并隔离专用部署。保留墓碑及获准统计，保留原库及普通入口，不直接删表回退。
 
 ### 验证记录
 
@@ -49,4 +49,8 @@
 
 ## 风险
 
-两个独立工作树不含原目录的未提交开发。评测平台 V18 已被在研调度预留。无授权环境时不得自行建库或用替身完成验收。
+两个项目只使用原工程目录。评测平台沿用已应用的调度 V18 迁移。不得另建数据库或用替身完成验收。
+
+## 本机学习环境
+
+两个原工程各从原 .env 读取原 MySQL 库和服务连接。评测复用原 Redis 逻辑库，使用专用令牌键前缀、全库唯一会话编号和 SESSION 工作区。普通客服保留 7070，评测通过 7071 的受限入口工作。专用租户与 EVAL_ONLY 账号配合限时授权。接管、补发、积压统计和过期清理在 SQL 分页前按租户分开。评测平台在原项目内按冻结的协议策略区分执行和指标归档。

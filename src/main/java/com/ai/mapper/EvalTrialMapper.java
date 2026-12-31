@@ -20,7 +20,7 @@ public interface EvalTrialMapper extends BaseMapper<EvalTrial> {
     @Select("""
             SELECT COUNT(*) FROM eval_grant g JOIN account a ON a.tenant_id=g.tenant_id
               AND CAST(a.id AS CHAR)=g.user_id
-            WHERE g.tenant_id=#{tenantId} AND a.id=#{accountId} AND a.status='ACTIVE'
+            WHERE g.tenant_id=#{tenantId} AND a.id=#{accountId} AND a.status='EVAL_ONLY'
               AND g.target_key=#{targetKey} AND g.project_key=#{projectKey} AND g.principal_ref=#{principalRef}
               AND g.grant_version=#{grantVersion} AND g.enabled=1 AND g.expires_at>UTC_TIMESTAMP(3)
             """)

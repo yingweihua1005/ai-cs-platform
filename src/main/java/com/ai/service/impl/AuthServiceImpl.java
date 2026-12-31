@@ -90,7 +90,7 @@ public class AuthServiceImpl implements AuthService {
         // 用户不存在与口令错误统一失败，防止账号枚举
         if (accountOpt.isEmpty()
                 || !passwordEncoder.matches(password, accountOpt.get().getPasswordHash())
-                || !"ACTIVE".equals(accountOpt.get().getStatus())) {
+                || !(properties.getEvaluation().isEnabled() ? "EVAL_ONLY" : "ACTIVE").equals(accountOpt.get().getStatus())) {
             log.warn("登录失败：tenantId={} username={}（不区分用户不存在与口令错误）", tenantId, username);
             throw new BizException(ErrorCode.UNAUTHORIZED);
         }
@@ -171,6 +171,7 @@ public class AuthServiceImpl implements AuthService {
 
     /** 凭证 Redis key：统一前缀，便于键空间隔离与批量清理。 */
     private String tokenKey(String token) {
-        return TOKEN_KEY_PREFIX + token;
+        // 原 Redis 中的普通入口即使是旧版本也不能解析评测令牌。
+        return (properties.getEvaluation().isEnabled() ? "aics:eval:token:" : TOKEN_KEY_PREFIX) + token;
     }
 }

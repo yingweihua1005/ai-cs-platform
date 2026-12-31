@@ -50,7 +50,7 @@ class DiagnosticRecoveryIT {
             var pool = new DiagnosticWritePool(database, new DiagnosticSettings(), ctx.getBean(SqlSessionFactory.class));
             try {
                 var progress = new CompletionRepository(ctx.getBean(CompletionMapper.class), pool,
-                        ctx.getBean(TurnEventRepository.class), turns);
+                        ctx.getBean(TurnEventRepository.class), turns, new com.ai.config.AiCsProperties());
                 assertTrue(turns.save(copy));
                 long id = copy.getId();
                 try {

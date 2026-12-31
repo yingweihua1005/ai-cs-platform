@@ -177,7 +177,7 @@ public class HarnessAgentRuntime {
         if (properties.getEvaluation().isEnabled()) {
             if (redisProperties.getUrl() != null || redisProperties.getSentinel() != null
                     || redisProperties.getCluster() != null || redisProperties.getSsl().isEnabled()) {
-                throw new IllegalStateException("当前评测仅开放独立单机 Redis，需显式配置主机、端口与逻辑库");
+                throw new IllegalStateException("当前评测仅支持单机 Redis，需显式配置主机、端口与逻辑库");
             }
             var sdk = redis.clients.jedis.DefaultJedisClientConfig.builder()
                     .database(redisProperties.getDatabase()).user(redisProperties.getUsername())
@@ -191,7 +191,7 @@ public class HarnessAgentRuntime {
         // Spring 探针与 SDK 使用不同的连接池。借出前剔除重启前的失效连接，不重放业务命令。
         jedis.getPool().setTestOnBorrow(true);
         if (properties.getEvaluation().isEnabled()) {
-            // 需要运维在独立 Redis 预置环境标志。先核对标志再发随机探针，错连时禁止写入。
+            // 在原 Redis 逻辑库预置评测环境标志。先核对标志再发随机探针，错连时禁止写入。
             String expected = properties.getEvaluation().getEnvironment();
             String marker = "aics:eval:environment";
             if (expected == null || !expected.equals(jedis.get(marker))
