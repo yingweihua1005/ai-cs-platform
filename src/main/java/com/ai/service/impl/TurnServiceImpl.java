@@ -63,9 +63,14 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class TurnServiceImpl implements TurnService {
+    private static final String RESERVED_PREFIX = "aqp1-";
+    private static final String SLOT_ACQUIRE = "acquire";
+    private static final String SLOT_RENEW = "renew";
+
 
     private final com.ai.service.TurnCompletion completion;
     private final TurnRepository turnRepository;
+    private final com.ai.service.EvaluationService evaluation;
     private final RouteCoordinator routeCoordinator;
     private final SessionRepository sessionRepository;
     private final TurnEventPublisher eventPublisher;
@@ -105,6 +110,16 @@ public class TurnServiceImpl implements TurnService {
      */
     @Override
     public TurnSubmitResponse submit(TurnSubmitRequest request) {
+        if (properties.getEvaluation().isEnabled() || request.getIdempotencyKey().startsWith(RESERVED_PREFIX)) {
+            throw new BizException(ErrorCode.FORBIDDEN);
+        }
+        return submitEvaluation(request, null);
+    }
+
+    /** 普通提交即时派发，评测提交延迟至试次事务提交成功。 */
+    @Override
+    public TurnSubmitResponse submitEvaluation(TurnSubmitRequest request,
+            com.ai.service.EvaluationService.Admission admission) {
         long acceptedNanos = System.nanoTime();
         TenantContext.Identity identity = TenantContext.current();
         if (identity == null) {
@@ -140,7 +155,7 @@ public class TurnServiceImpl implements TurnService {
         //    （真正的原子获取在执行线程，防止"检查后"被其他实例抢先）
 
         // 5) 租户并发配额
-        if (!rateLimiter.acquireTenantSlot(tenantId)) {
+        if (!rateLimiter.slot(tenantId, sessionId, SLOT_ACQUIRE)) {
             throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
         }
 
@@ -181,11 +196,31 @@ public class TurnServiceImpl implements TurnService {
         // 7) 提交异步执行（身份快照显式传入，不依赖 ThreadLocal）
         String traceId = TraceContext.currentTraceId();
         TenantContext.Identity snapshot = new TenantContext.Identity(tenantId, userId);
+        Runnable dispatch = () -> dispatch(turn, acceptedNanos, leaseBegin, leaseEnd, snapshot,
+                request, traceId, tenantId, sessionId, acceptedToken, admission);
+        if (admission == null) {
+            dispatch.run();
+        } else {
+            admission.defer(dispatch, () -> releaseAdmission(sessionId, acceptedToken, tenantId));
+        }
+        return new TurnSubmitResponse(turn.getId(), sessionId, ST_PENDING);
+    }
+
+    /** 仅在绑定已提交后启动执行池任务。拒绝时原轮次进入失败终态。 */
+    private void dispatch(Turn turn, long acceptedNanos, long leaseBegin, long leaseEnd,
+            TenantContext.Identity snapshot, TurnSubmitRequest request, String traceId, Long tenantId,
+            Long sessionId, String acceptedToken, com.ai.service.EvaluationService.Admission admission) {
         try {
+            if (admission != null) {
+                admission.watch(() -> watchSlot(tenantId, sessionId, turn.getId(), snapshot));
+            }
             turnExecutor.execute(completion.task(turn, acceptedNanos, leaseBegin, leaseEnd,
                     () -> executeTurn(turn.getId(), snapshot, request.getMessage(), traceId,
-                    tenantId, sessionId, acceptedToken, request.getReplyToTurnId())));
+                    tenantId, sessionId, acceptedToken, request.getReplyToTurnId(), admission)));
         } catch (java.util.concurrent.RejectedExecutionException e) {
+            if (admission != null) {
+                admission.stop();
+            }
             try {
                 failTurn(turn.getId(), tenantId, ErrorCode.CAPACITY_EXHAUSTED.getCode());
             } finally {
@@ -193,7 +228,28 @@ public class TurnServiceImpl implements TurnService {
             }
             throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
         }
-        return new TurnSubmitResponse(turn.getId(), sessionId, ST_PENDING);
+    }
+
+    /** 排队和执行期间均续评测配额。失权时中断本轮，过期槽位不可复活。 */
+    private void watchSlot(long tenant, long session, long turn, TenantContext.Identity identity) {
+        TenantContext.set(tenant, identity.getUserId());
+        try {
+            while (!Thread.currentThread().isInterrupted()) {
+                Thread.sleep(15000);
+                evaluation.authorize();
+                if (!rateLimiter.slot(tenant, session, SLOT_RENEW)) {
+                    throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
+                }
+            }
+        } catch (InterruptedException done) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException lost) {
+            log.warn("评测授权或配额失效 turnId={} type={}", turn, lost.getClass().getSimpleName());
+            agentRuntime.interruptTurn(turn);
+            failTurn(turn, tenant, ErrorCode.DEPENDENCY_UNAVAILABLE.getCode());
+        } finally {
+            TenantContext.clear();
+        }
     }
 
     /** 落库前获取租约，失败释放配额。 */
@@ -206,7 +262,7 @@ public class TurnServiceImpl implements TurnService {
             }
             return token;
         } catch (RuntimeException failure) {
-            rateLimiter.releaseTenantSlot(tenantId);
+            rateLimiter.slot(tenantId, sessionId, "release");
             throw failure;
         }
     }
@@ -219,7 +275,8 @@ public class TurnServiceImpl implements TurnService {
      */
     @SuppressWarnings("PMD.MethodTooLongRule")
     private void executeTurn(long turnId, TenantContext.Identity identity, String message,
-                             String traceId, Long tenantId, long sessionId, String leaseToken, Long replyTo) {
+                             String traceId, Long tenantId, long sessionId, String leaseToken, Long replyTo,
+                             com.ai.service.EvaluationService.Admission admission) {
         // R2 知识检索诊断收口用的会话 ID 快照：finally 里不再读 DB（那时轮次可能已被并发方收口），
         // 读到 null 说明本轮在取会话 ID 之前就异常了——那种情况下不可能发生过检索，finally 直接跳过 flush。
         Long knowledgeDiagSessionId = null;
@@ -236,6 +293,21 @@ public class TurnServiceImpl implements TurnService {
             TenantContext.set(identity.getTenantId(), identity.getUserId());
 
             // 工作线程复核受理时的租约，排队期间失租不得重新获取。
+            if (admission != null) {
+                evaluation.authorize();
+                if (!rateLimiter.slot(tenantId, sessionId, SLOT_RENEW)) {
+                    throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
+                }
+                TurnTrace.current().trace().setEvaluationMatcher(admission.getMatcher());
+                TurnTrace.current().trace().setPermission(() -> {
+                    evaluation.recheck(turnId);
+                    sessionLease.requireOwner(sessionId, leaseToken);
+                    if (!rateLimiter.slot(tenantId, sessionId, SLOT_RENEW)) {
+                        throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
+                    }
+                });
+                TurnTrace.current().trace().setEvaluationUsage(new com.ai.diagnostic.EvaluationUsage());
+            }
             knowledgeDiagSessionId = sessionId;
             Duration ttl = Duration.ofMillis(properties.getCapacity().getSessionLeaseTtlMs());
             sessionLease.requireOwner(sessionId, leaseToken);
@@ -291,9 +363,10 @@ public class TurnServiceImpl implements TurnService {
                 // 记 FAILED 会把攻击流量混进系统故障告警，且联动 fallbackText 兜底逻辑造成语义污染。
                 // 全程不调主模型：诊断树里只有 guard 节点，无模型 span（spec 5.2 判据）。
                 // CAS 收口：前置 RUNNING，守卫拦截一次写完
-                if (!completion.finishWithResult(turnId, ST_RUNNING, ST_SUCCEEDED,
+                if (!evaluation.finish(admission, turnId, () -> completion.finishWithResult(turnId, ST_RUNNING, ST_SUCCEEDED,
                         properties.getGuard().getBlockText(), null,
-                        null, null, null, null, null, null, null, null)) {
+                        null, null, null, null, null, null, null, null),
+                        properties.getGuard().getBlockText(), "BLOCK", "NOT_RUN", null)) {
                     return;
                 }
                 // 向用户推安全话术 + 带守卫标记的终态（前端/渠道可据 finishReason 区分拦截）
@@ -313,6 +386,9 @@ public class TurnServiceImpl implements TurnService {
                     replyTo, modelInput, leaseToken);
             routing.finish("OK", "意图识别 V2");
             recordApprovedInput(turnId, sessionId, leaseToken, modelInput);
+            if (admission != null) {
+                evaluation.authorize();
+            }
             ModelCallResult result = agentRuntime.routed(tenantId, identity.getUserId(), sessionId, turnId,
                     leaseToken, List.of(ModelMessage.user(modelInput)), route);
 
@@ -384,7 +460,8 @@ public class TurnServiceImpl implements TurnService {
                     usage.inputTokens(), usage.outputTokens(), usage.totalTokens(), usage.modelCalls(),
                     recalledIdsCodec.encode(result.getRecalledMemoryIds()), routeJson);
             boolean finished = routeCoordinator.finish(tenantId, identity.getUserId(), sessionId,
-                    turnId, leaseToken, commit);
+                    turnId, leaseToken, () -> evaluation.finish(admission, turnId, commit, finalAnswer,
+                            guard.getAction().name(), outputDecision.getAction().name(), route));
             if (!finished) {
                 log.warn("分离式终态 CAS 未命中（状态已被并发方迁移）：turnId={}", turnId);
                 return;
@@ -423,6 +500,9 @@ public class TurnServiceImpl implements TurnService {
                 } finally {
                     // 诊断、租约或配额存储异常也必须清理工作线程的身份。
                     try {
+                        if (admission != null) {
+                            admission.stop();
+                        }
                         releaseAdmission(sessionId, leaseToken, tenantId);
                     } finally {
                         TraceContext.clear();
@@ -438,7 +518,7 @@ public class TurnServiceImpl implements TurnService {
         try {
             sessionLease.release(sessionId, token);
         } finally {
-            rateLimiter.releaseTenantSlot(tenantId);
+            rateLimiter.slot(tenantId, sessionId, "release");
         }
     }
 

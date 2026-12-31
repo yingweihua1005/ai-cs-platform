@@ -40,6 +40,9 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
+    private static final String TOKEN_PREFIX = "eval.";
+    private static final String SEPARATOR = ".";
+
 
     /** 凭证 Redis key 前缀，与平台其它键统一在 aics: 命名空间下。 */
     private static final String TOKEN_KEY_PREFIX = "aics:auth:token:";
@@ -55,6 +58,9 @@ public class AuthServiceImpl implements AuthService {
     private final StringRedisTemplate redisTemplate;
 
     private final AiCsProperties properties;
+    private final com.ai.repository.EvalTrialRepository grants;
+    /** 专用通道按次登录，缩短闲置令牌保留时间。 */
+    private static final Duration EVAL_TOKEN_TTL = Duration.ofMinutes(10);
 
     /** BCrypt 编码器：只依赖 spring-security-crypto，不引入整套 Spring Security。 */
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
@@ -84,14 +90,30 @@ public class AuthServiceImpl implements AuthService {
         // 用户不存在与口令错误统一失败，防止账号枚举
         if (accountOpt.isEmpty()
                 || !passwordEncoder.matches(password, accountOpt.get().getPasswordHash())
-                || !"ACTIVE".equals(accountOpt.get().getStatus())) {
+                || !(properties.getEvaluation().isEnabled() ? "EVAL_ONLY" : "ACTIVE").equals(accountOpt.get().getStatus())) {
             log.warn("登录失败：tenantId={} username={}（不区分用户不存在与口令错误）", tenantId, username);
             throw new BizException(ErrorCode.UNAUTHORIZED);
         }
 
-        String token = generateToken();
+        var evaluation = properties.getEvaluation();
+        boolean dedicatedAccount = tenantId == evaluation.getTenantId()
+                && accountOpt.get().getId() == evaluation.getAccountId();
+        if (evaluation.isEnabled() != dedicatedAccount) {
+            throw new BizException(ErrorCode.FORBIDDEN);
+        }
+        if (dedicatedAccount) {
+            TenantContext.set(tenantId, Long.toString(evaluation.getAccountId()));
+            try {
+                if (!grants.active(evaluation)) {
+                    throw new BizException(ErrorCode.FORBIDDEN);
+                }
+            } finally {
+                TenantContext.clear();
+            }
+        }
+        String token = (evaluation.isEnabled() ? TOKEN_PREFIX + evaluation.getGrantVersion() + SEPARATOR : "") + generateToken();
         String value = tenantId + "|" + accountOpt.get().getId();
-        redisTemplate.opsForValue().set(tokenKey(token), value, TOKEN_TTL);
+        redisTemplate.opsForValue().set(tokenKey(token), value, dedicatedAccount ? EVAL_TOKEN_TTL : TOKEN_TTL);
         log.info("登录成功：tenantId={} accountId={}", tenantId, accountOpt.get().getId());
         return token;
     }
@@ -102,6 +124,11 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public Identity resolve(String token) {
         if (token == null || token.isBlank()) {
+            return null;
+        }
+        var eval = properties.getEvaluation();
+        // 授权切换后旧令牌不可继续使用，关闭评测也不得转为普通登录。
+        if (eval.isEnabled() ? !token.startsWith(TOKEN_PREFIX + eval.getGrantVersion() + SEPARATOR) : token.startsWith(TOKEN_PREFIX)) {
             return null;
         }
         String value = redisTemplate.opsForValue().get(tokenKey(token));
@@ -144,6 +171,7 @@ public class AuthServiceImpl implements AuthService {
 
     /** 凭证 Redis key：统一前缀，便于键空间隔离与批量清理。 */
     private String tokenKey(String token) {
-        return TOKEN_KEY_PREFIX + token;
+        // 原 Redis 中的普通入口即使是旧版本也不能解析评测令牌。
+        return (properties.getEvaluation().isEnabled() ? "aics:eval:token:" : TOKEN_KEY_PREFIX) + token;
     }
 }

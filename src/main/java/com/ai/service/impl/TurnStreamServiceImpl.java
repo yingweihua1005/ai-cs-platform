@@ -50,6 +50,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
     private final ObjectMapper objectMapper;
     /** SSE 心跳（tasks 2.6）：连接级保活帧，防中间代理掐断静默期连接。 */
     private final SseHeartbeat sseHeartbeat;
+    private final com.ai.service.EvaluationService evaluation;
 
     /** SSE 超时：给足时间等长回答；前端终态后会主动 close。 */
     private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
@@ -116,6 +117,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
                         return;
                     }
                     TurnEvent event = pending.pollFirstEntry().getValue();
+                    evaluation.recheck(turnId);
                     push(emitter, event);
                     cursor = event.getSeq();
                     if (TurnEvent.TYPE_TERMINAL.equals(event.getType())) {
@@ -127,7 +129,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
         }
         Subscription subscription = new Subscription();
         listenerContainer.addMessageListener(subscription, topic);
-        ScheduledFuture<?> heartbeat = sseHeartbeat.start(emitter, turnId);
+        ScheduledFuture<?> heartbeat = sseHeartbeat.start(emitter, turnId, () -> evaluation.recheck(turnId));
         Runnable close = () -> {
             sseHeartbeat.cancel(heartbeat);
             unsubscribe(topic, subscription);

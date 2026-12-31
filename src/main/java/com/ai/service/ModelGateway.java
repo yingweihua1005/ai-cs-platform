@@ -165,6 +165,9 @@ public class ModelGateway {
                         .build();
                 com.ai.diagnostic.TurnTrace.current().attr("attempts", attempt);
                 var capture = com.ai.diagnostic.TurnTrace.current().modelRequest(body);
+                com.ai.diagnostic.TurnTrace.current().authorize(properties.getEvaluation().isEnabled());
+                var usage = com.ai.diagnostic.TurnTrace.current().evaluationCall("GUARD",
+                        com.ai.diagnostic.EvaluationUsage.modelDigest(endpoint));
                 HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
                 int status = response.statusCode();
                 if (status >= 400) {
@@ -183,7 +186,12 @@ public class ModelGateway {
                     throw failure;
                 }
                 // 状态正常：解析响应（流式逐行 / 非流式单行）
-                return parseResponse(response.body(), stream, deltaSink, capture);
+                var result = parseResponse(response.body(), stream, deltaSink, capture);
+                if (usage != null && result.getUsage() != null) {
+                    usage.record(result.getUsage().getPromptTokens(), result.getUsage().getCompletionTokens(),
+                            result.getUsage().getCachedTokens());
+                }
+                return result;
             } catch (IOException e) {
                 lastFailure = new ModelCallException("网络异常 model=" + endpoint.getModelId() + " : " + e.getClass().getSimpleName(), true);
                 if (attempt < maxAttempts) {

@@ -27,12 +27,19 @@ public final class TracedTool implements AgentTool {
     private static final String TRACE_FIELD = "traceId";
     private static final String PROPERTIES = "properties";
     private final AgentTool delegate;
+    private final boolean evaluation;
 
     /**
      * @param delegate 被包装的原始（或已含身份包装的）工具
      */
     public TracedTool(AgentTool delegate) {
+        this(delegate, false);
+    }
+
+    /** 专用部署即使上下文丢失也须拒绝未授权的工具调用。 */
+    public TracedTool(AgentTool delegate, boolean evaluation) {
         this.delegate = delegate;
+        this.evaluation = evaluation;
     }
 
     @Override
@@ -71,6 +78,7 @@ public final class TracedTool implements AgentTool {
     @Override
     public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
         RuntimeContext ctx = param.getRuntimeContext();
+        com.ai.diagnostic.TurnTrace.from(ctx).authorize(evaluation);
         // V2 在身份及 trace 注入之前复核模型实参，防止对同一授权换号或二次派发。
         com.ai.agent.intent.v2.RouteRun route = com.ai.agent.intent.v2.RouteRun.current(ctx);
         DomainScope scope = route == null ? null : DomainScope.require(ctx);

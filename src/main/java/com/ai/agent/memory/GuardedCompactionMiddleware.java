@@ -211,6 +211,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
 
         return Flux.defer(() -> compactor
                 .compactIfNeeded(rc, conversation, config, agent.getName(), sessionId)
+                .contextWrite(c -> c.put(com.ai.diagnostic.TurnTrace.Span.class, check).put("aics.stage", "COMPACTION"))
                 .onErrorResume(error -> {
                     // 压缩调用异常：不提交 + 告警 + 失败计数 +1（不熔断主链）。
                     check.finish("FAILED", "压缩异常，保留原上下文");

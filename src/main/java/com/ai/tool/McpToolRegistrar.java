@@ -9,7 +9,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -21,10 +20,23 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class McpToolRegistrar {
 
     private final McpClientRegistry registry;
+    private final boolean evaluation;
+
+    /** 独立工具装配不启用评测协议。 */
+    public McpToolRegistrar(McpClientRegistry registry) {
+        this.registry = registry;
+        this.evaluation = false;
+    }
+
+    /** 受管部署始终使用全局评测开关，包括无需身份参数的 MCP 工具。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public McpToolRegistrar(McpClientRegistry registry, com.ai.config.AiCsProperties properties) {
+        this.registry = registry;
+        this.evaluation = properties.getEvaluation().isEnabled();
+    }
 
     /** @return V2 按来源核对的只读能力，不重新请求发现端点。 */
     public com.ai.agent.intent.v2.RouteTools routeTools(com.ai.agent.intent.v2.DomainCatalog catalog, boolean knowledge) {
@@ -97,7 +109,7 @@ public class McpToolRegistrar {
                 tool = new IdentityGuardedTool(tool, source.client().getCallerSecret());
                 guarded++;
             }
-            target.registerAgentTool(new TracedTool(tool));
+            target.registerAgentTool(new TracedTool(tool, evaluation));
         }
         log.info("MCP 工具装配完成：clients={} tools={} identityGuarded={}", clientIds, owners.size(), guarded);
     }

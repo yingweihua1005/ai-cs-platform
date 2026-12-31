@@ -547,6 +547,36 @@ public final class RouteRun {
         return String.join("\n", sections);
     }
 
+    /** @return 按执行步骤保留重复动作。直接回答无步骤，未验证或失败的步骤不能用空数组代替。 */
+    public synchronized List<String> completedActions() {
+        if (steps.isEmpty() && rejection == null) {
+            return List.of();
+        }
+        if (!finalPass || !successful.containsAll(steps.keySet())) {
+            return null;
+        }
+        return steps.values().stream().map(this::evaluationAction).toList();
+    }
+
+    /** @return 实际已派发或已确认成功的步骤，区分执行失败与没有执行。 */
+    public synchronized List<String> attemptedActions() {
+        return steps.entrySet().stream().filter(e -> dispatched.contains(e.getKey()) || successful.contains(e.getKey()))
+                .map(e -> evaluationAction(e.getValue())).toList();
+    }
+
+    /** @param step 已核对的真实步骤
+     * @return 控制动作保留原始控制语义，普通工具使用获准动作
+     */
+    private String evaluationAction(Step step) {
+        if (step.pending()) {
+            return ASK;
+        }
+        if (step.reply() != null && step.call().getInput().get(CONTROL_FIELD) instanceof String control) {
+            return control;
+        }
+        return step.decision().action().name();
+    }
+
     /** 单次写入无原文的路由和分支诊断，未开启详细链路诊断时也能定位失败项。 */
     public synchronized void diagnostics(com.fasterxml.jackson.databind.node.ObjectNode root, boolean snapshot) {
         var node = root.putObject("routeV2").put("intent", tags()).put("reason", reason())

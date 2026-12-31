@@ -90,6 +90,10 @@ public class AgentStateTtlJob {
     @Scheduled(initialDelay = 30, timeUnit = TimeUnit.SECONDS,
             fixedDelayString = "${ai.cs.context.ttl-scan-interval-seconds:300}")
     public void run() {
+        // 原 Redis 由普通实例负责全局回收，评测实例不参与跨租户清理。
+        if (properties.getEvaluation().isEnabled()) {
+            return;
+        }
         JedisPooled pool = jedis();
         String token = UUID.randomUUID().toString();
         long lockTtlMs = Math.max(properties.getContext().getTtlScanIntervalSeconds() * 2000L, 60_000L);

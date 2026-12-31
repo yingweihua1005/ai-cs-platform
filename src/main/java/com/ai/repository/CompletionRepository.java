@@ -24,13 +24,18 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
     private final TurnEventRepository events;
     private final TurnRepository turns;
     private final CompletionMapper mapper;
+    /** 零表示普通入口，排除已登记的评测租户。正数仅处理该评测租户。 */
+    private final long scope;
     private final com.ai.config.DiagnosticWritePool writes;
 
     /** 构造器注入，基础 CRUD 与定制查询均在仓储中封装。 */
     public CompletionRepository(CompletionMapper mapper, com.ai.config.DiagnosticWritePool writes,
-                                TurnEventRepository events, TurnRepository turns) {
+                                TurnEventRepository events, TurnRepository turns,
+                                com.ai.config.AiCsProperties properties) {
         super(mapper);
         this.mapper = mapper;
+        var evaluation = properties.getEvaluation();
+        this.scope = evaluation.isEnabled() ? evaluation.getTenantId() : 0;
         this.writes = writes;
         this.events = events;
         this.turns = turns;
@@ -130,12 +135,12 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 监控只读共享进度，跨实例面板聚合时按最大值计算。 */
     public java.util.Map<String, Number> backlog() {
-        return mapper.backlog();
+        return mapper.backlog(scope);
     }
 
     /** 领取候选，不在扫描时占用行锁。 */
     public List<Turn> due(int size) {
-        return mapper.due(size);
+        return mapper.due(size, scope);
     }
 
     /** 不持有跨网络事务，认领失败交给胜出副本。 */
@@ -146,7 +151,7 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 交付与快照分别按索引领取，任何一边耗尽不影响另一边。 */
     public List<Turn> dueDeliveries(int size) {
-        return mapper.dueDeliveries(size);
+        return mapper.dueDeliveries(size, scope);
     }
 
     /** 相同轮次只允许一个副本进入当前重投周期。 */
@@ -156,7 +161,7 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 读取超期候选，调用方按租约复核。 */
     public List<Turn> stale(long seconds, int size) {
-        return mapper.stale(seconds, size);
+        return mapper.stale(seconds, size, scope);
     }
 
     /** 只写首次外发时间。 */
@@ -166,6 +171,6 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 清理过期诊断摘要。 */
     public int expire(int size) {
-        return mapper.expire(size);
+        return mapper.expire(size, scope);
     }
 }

@@ -177,7 +177,11 @@ public class GuardWordLibraryService implements WordLibrary {
         // 3) 构建新自动机（构建期异常向上抛：startup 期启动失败；运行期由调用方降级处理）
         GuardWordMatcher next = new GuardWordMatcher(entries, dbVersion);
         // 4) 原子替换：读路径无锁拿到完整旧快照或完整新快照，无中间态
-        matcherRef.set(next);
+        // 读词条期间若版本变化，不能用旧版本号标记新词库。保留旧快照等待下一次刷新。
+        if (currentDbVersion() != dbVersion) {
+            throw new IllegalStateException("构建时词库版本变化，拒绝发布不一致快照");
+        }
+        matcherRef.updateAndGet(current -> current.version() > dbVersion ? current : next);
         log.info("词库快照重建完成：reason={} version={} entries={} skipped={}",
                 reason, dbVersion, next.entryCount(), next.skippedEntryCount());
         return dbVersion;
