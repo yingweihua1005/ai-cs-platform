@@ -177,14 +177,17 @@ class ChannelConnectionLeaseTest {
         // TTL 1.2s、续期周期 400ms：健康主实例持续续期，存活时间远超 TTL
         String tokenA = leaseA.tryAcquire(BOT_ID, SHORT_TTL);
         assertNotNull(tokenA);
-        leaseA.startWatchdog(BOT_ID, tokenA, SHORT_TTL, 400, () -> fail("健康主不应失去租约"));
-
-        // 存活 2.5s（约 2 倍 TTL + 续期周期余量）：若无看门狗租约早已过期
-        Thread.sleep(2500);
-
-        // 判据：持续续期下租约仍然有效——另一实例此刻抢不到（主还活着）
-        assertNull(leaseB.tryAcquire(BOT_ID, SHORT_TTL),
-                "健康主实例持续续期期间备实例必须抢不到租约");
+        // 回调运行在独立线程，断言必须回到测试线程；删除测试键前先关闭续期。
+        AtomicBoolean lost = new AtomicBoolean();
+        var watchdog = leaseA.startWatchdog(BOT_ID, tokenA, SHORT_TTL, 400, () -> lost.set(true));
+        try {
+            Thread.sleep(2500);
+            assertNull(leaseB.tryAcquire(BOT_ID, SHORT_TTL),
+                    "健康主实例持续续期期间备实例必须抢不到租约");
+            assertFalse(lost.get(), "健康主不应失去租约");
+        } finally {
+            watchdog.stop();
+        }
     }
 
     @Test

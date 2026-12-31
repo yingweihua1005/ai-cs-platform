@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.ai.channel.RedisTestSupport;
+import com.ai.common.RedisKeys;
 import com.ai.config.AiCsProperties;
 import com.ai.entity.Tenant;
 import com.ai.metrics.TokenMetrics;
@@ -26,15 +27,15 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  * + 首次设 TTL 的原子性），Mockito mock 掉 RedisTemplate 无法验证脚本语义。复用
  * {@link RedisTestSupport} 直连本地 Redis，不拉 Spring 上下文（避免 MySQL/ES/Kafka 依赖）。
  *
- * <p>测试键统一用 {@code aics:token:*} 前缀，{@link #tearDown()} 按前缀批量清理，不污染其他测试。
+ * <p>用负轮次号和测试专属主体、调用号隔离，仅精确清理本用例的键。
  *
  * @author ai-cs-platform
  */
 class TokenUsageServiceTest {
 
-    private static final long TURN_ID = 9_910_001L;
+    private static final long TURN_ID = java.util.concurrent.ThreadLocalRandom.current().nextLong(Long.MIN_VALUE, -2L);
     private static final Long TENANT_ID = 1L;
-    private static final String USER_ID = "token-test-user";
+    private static final String USER_ID = "token-test-user-" + TURN_ID;
 
     private LettuceConnectionFactory factory;
     private StringRedisTemplate redisTemplate;
@@ -65,20 +66,33 @@ class TokenUsageServiceTest {
         factory.destroy();
     }
 
-    /** 清理本测试的所有 token 键（用高层 scan API 按前缀删，不碰其他系统的键）。 */
+    /** 禁止扫描并删除公共前缀，同一 Redis 上可能有并发的真实对话。 */
     private void cleanKeys() {
-        var scan = redisTemplate.scan(org.springframework.data.redis.core.ScanOptions.scanOptions()
-                .match("aics:token:*").count(100).build());
+        String day = java.time.LocalDate.now(com.ai.utils.ClockHolder.BUSINESS_ZONE)
+                .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
         java.util.List<String> keys = new java.util.ArrayList<>();
-        try {
-            while (scan.hasNext()) {
-                keys.add(scan.next());
-            }
-        } finally {
-            scan.close();
+        for (long turn : new long[]{TURN_ID, TURN_ID + 1}) {
+            keys.add(RedisKeys.turnToken(turn));
+            keys.add(RedisKeys.turnTokenCalls(turn));
         }
-        if (!keys.isEmpty()) {
-            redisTemplate.delete(keys);
+        keys.add(RedisKeys.userTokenDay(TENANT_ID, USER_ID, day));
+        for (String id : java.util.List.of("reply-idempotent-1", "branch-order", "branch-weather",
+                "reply-ttl", "reply-quota-1", "reply-quota-2")) {
+            keys.add(RedisKeys.tokenReplySeen(USER_ID + id));
+        }
+        redisTemplate.delete(keys);
+    }
+
+    /** 在相同前缀写入另一个测试轮次，防止清理逻辑误删并发用户的账本。 */
+    @Test
+    void cleanupPreservesOtherTurn() {
+        String other = RedisKeys.turnToken(TURN_ID + 2);
+        assertTrue(Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(other, USER_ID, Duration.ofMinutes(1))));
+        try {
+            cleanKeys();
+            assertEquals(USER_ID, redisTemplate.opsForValue().get(other));
+        } finally {
+            redisTemplate.delete(other);
         }
     }
 
@@ -87,7 +101,7 @@ class TokenUsageServiceTest {
      */
     @Test
     void sameReplyIdCountedOnce() {
-        String replyId = "reply-idempotent-1";
+        String replyId = USER_ID + "reply-idempotent-1";
         boolean first = service.record(TURN_ID, TENANT_ID, USER_ID, replyId, 100, 200, 300, "{}");
         boolean second = service.record(TURN_ID, TENANT_ID, USER_ID, replyId, 100, 200, 300, "{}");
 
@@ -106,8 +120,8 @@ class TokenUsageServiceTest {
      */
     @Test
     void parallelBranchesAccumulateToSameTurn() {
-        service.record(TURN_ID, TENANT_ID, USER_ID, "branch-order", 50, 60, 110, "{\"replyId\":\"branch-order\"}");
-        service.record(TURN_ID, TENANT_ID, USER_ID, "branch-weather", 40, 50, 90, "{\"replyId\":\"branch-weather\"}");
+        service.record(TURN_ID, TENANT_ID, USER_ID, USER_ID + "branch-order", 50, 60, 110, "{\"replyId\":\"branch-order\"}");
+        service.record(TURN_ID, TENANT_ID, USER_ID, USER_ID + "branch-weather", 40, 50, 90, "{\"replyId\":\"branch-weather\"}");
 
         TokenUsageService.UsageSnapshot snap = service.snapshot(TURN_ID);
         assertEquals(90, snap.inputTokens(), "两个分支输入累加");
@@ -122,7 +136,7 @@ class TokenUsageServiceTest {
      */
     @Test
     void ledgersHaveTtl() {
-        service.record(TURN_ID, TENANT_ID, USER_ID, "reply-ttl", 10, 20, 30, "{}");
+        service.record(TURN_ID, TENANT_ID, USER_ID, USER_ID + "reply-ttl", 10, 20, 30, "{}");
         String day = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
         String turnKey = com.ai.common.RedisKeys.turnToken(TURN_ID);
@@ -137,7 +151,7 @@ class TokenUsageServiceTest {
     @Test
     void quotaDecisionAtThreshold() {
         // 租金额度设为 100（setUp），先记 90 token
-        service.record(TURN_ID, TENANT_ID, USER_ID, "reply-quota-1", 40, 50, 90, "{}");
+        service.record(TURN_ID, TENANT_ID, USER_ID, USER_ID + "reply-quota-1", 40, 50, 90, "{}");
         Tenant tenant = new Tenant();
         tenant.setDailyTokenQuota(100);
         when(tenantRepository.getById(any())).thenReturn(tenant);
@@ -148,7 +162,7 @@ class TokenUsageServiceTest {
         assertEquals(100, below.quota());
 
         // 再记 20，累计 110 ≥ 100 → 拒绝
-        service.record(TURN_ID + 1, TENANT_ID, USER_ID, "reply-quota-2", 10, 10, 20, "{}");
+        service.record(TURN_ID + 1, TENANT_ID, USER_ID, USER_ID + "reply-quota-2", 10, 10, 20, "{}");
         TokenUsageService.QuotaDecision over = service.checkUserQuota(TENANT_ID, USER_ID);
         assertFalse(over.allowed(), "已用 110 >= 100 应拒绝");
         assertEquals(110, over.usedToday());

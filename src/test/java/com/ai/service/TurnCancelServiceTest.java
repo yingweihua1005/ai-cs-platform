@@ -36,7 +36,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
  */
 class TurnCancelServiceTest {
 
-    private static final long TURN_ID = 9_920_001L;
+    private static final long TURN_ID = java.util.concurrent.ThreadLocalRandom.current().nextLong(Long.MIN_VALUE, 0L);
     private static final Long TENANT_ID = 1L;
     private static final String USER_ID = "cancel-test-user";
     private static final long SESSION_ID = 9_920_001L;
@@ -69,18 +69,19 @@ class TurnCancelServiceTest {
 
     /** 清理本测试的取消键。 */
     private void cleanKeys() {
-        var scan = redisTemplate.scan(org.springframework.data.redis.core.ScanOptions.scanOptions()
-                .match("aics:turn:cancel:*").count(100).build());
-        java.util.List<String> keys = new java.util.ArrayList<>();
+        redisTemplate.delete(com.ai.common.RedisKeys.turnCancel(TURN_ID));
+    }
+
+    /** 原工程在线联调时，同一 Redis 上其他轮次的取消标志必须保留。 */
+    @Test
+    void cleanupPreservesOtherCancelFlag() {
+        String other = com.ai.common.RedisKeys.turnCancel(TURN_ID - 1);
+        assertTrue(Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(other, USER_ID, Duration.ofMinutes(1))));
         try {
-            while (scan.hasNext()) {
-                keys.add(scan.next());
-            }
+            cleanKeys();
+            assertEquals(USER_ID, redisTemplate.opsForValue().get(other));
         } finally {
-            scan.close();
-        }
-        if (!keys.isEmpty()) {
-            redisTemplate.delete(keys);
+            redisTemplate.delete(other);
         }
     }
 
