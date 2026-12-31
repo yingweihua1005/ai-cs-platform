@@ -22,7 +22,8 @@ public final class KnowledgePrompt {
      */
     public static final String SEGMENT = "\n\n【知识检索使用约定】"
             + "涉及平台政策、流程、规则类问题（如退货政策、退款时效、售后规则、办理流程）时，"
-            + "必须先调用 search_knowledge 拿到依据再作答，不要凭记忆或推测回答平台政策。"
+            + "每轮必须先调用 search_knowledge 拿到本轮依据再作答。即使用户重复同一问题，也须重新检索，不能复用历史答复、引用编号或历史回执。"
+            + "调用时必须同时提交 query 和完整的 _intent 对象，包含 domain、action、relation、evidence、binding、exclude。"
             + "query 必须原样截取用户消息中一个不含个人编号的连续片段。原文含编号时只复制编号一侧的相关原文，即使只是半句也不要补全，不能把编号两侧的内容拼接起来。binding 为空字符串，action=EXPLAIN。"
             + "返回值里的证据块带 [n] 引用编号，作答时须标注对应编号。"
             + "decision=ESCALATE 表示知识库无足够依据：此时不要编造政策，"

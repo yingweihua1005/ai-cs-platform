@@ -6,10 +6,12 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.middleware.ReasoningInput;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Function;
 import reactor.core.publisher.Flux;
 
@@ -65,7 +67,7 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
         if (run == null) {
             return Flux.error(new RouteDecision.RejectedException("MISSING_CONTEXT"));
         }
-        var messages = new ArrayList<>(input.messages());
+        var messages = modelMessages(input.messages());
         messages.add(0, Msg.builder().role(MsgRole.SYSTEM).textContent(run.context() + "\n" + run.finalInstruction()).build());
         var schemas = run.finalPass() ? java.util.List.<io.agentscope.core.model.ToolSchema>of()
                 : tools.visible(input.tools(), config.isSuspendReads(), run);
@@ -92,6 +94,35 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
                     .doOnError(error -> model.finish("FAILED", failureReason(error)))
                     .contextWrite(c -> c.put(com.ai.diagnostic.TurnTrace.Span.class, model));
         });
+    }
+
+    /**
+     * @param input SDK 恢复的系统消息、会话历史和本轮输入
+     * @return 当前推理使用的消息副本。旧协议、过往检索与紧随的工具回执整批隔离，
+     * 保留历史问答、V2 控制追问以及本轮核验引用需要的完整工具序列。无边界时不猜测。
+     */
+    static List<Msg> modelMessages(List<Msg> input) {
+        int current = input.size() - 1;
+        while (current >= 0 && input.get(current).getRole() != MsgRole.USER) {
+            current--;
+        }
+        List<Msg> messages = new ArrayList<>(input.size() + 1);
+        boolean omitBatch = false;
+        for (int i = 0; i < current; i++) {
+            Msg msg = input.get(i);
+            if (msg.getRole() != MsgRole.TOOL) {
+                // 同一消息可以提议多个动作。不能只移除部分调用而留下不配对的工具结果。
+                omitBatch = msg.getRole() == MsgRole.ASSISTANT
+                        && msg.getContentBlocks(ToolUseBlock.class).stream()
+                        .anyMatch(call -> RouteTools.KNOWLEDGE.equals(call.getName())
+                                || call.getInput().get(RouteTools.INTENT) == null);
+            }
+            if (!omitBatch) {
+                messages.add(msg);
+            }
+        }
+        messages.addAll(input.subList(Math.max(0, current), input.size()));
+        return messages;
     }
 
     /** 仅在模型调用完成后匹配本轮工具结果。无法核实的历史输入保持未知。 */
@@ -156,7 +187,9 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
                 throw rejected;
             }
         } catch (RouteDecision.RejectedException rejected) {
-            run.reject(rejected.getMessage());
+            boolean knowledgeOnly = !input.toolCalls().isEmpty()
+                    && input.toolCalls().stream().allMatch(call -> tools.knowledge(call.getName()));
+            run.rejectBatch(rejected.getMessage(), knowledgeOnly);
             // SDK 在 acting 前已写入 assistant 工具请求。拒绝时仅撤销本批，
             // 避免无结果调用被保存为待恢复任务，导致下一轮失败或意外重试。
             var state = RuntimeContext.resolveAgentState(context, agent);
@@ -168,7 +201,7 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
                         && pending.stream().map(call -> call.getId()).toList().equals(
                         input.toolCalls().stream().map(call -> call.getId()).toList())) {
                     messages.set(messages.size() - 1,
-                            Msg.builder().role(MsgRole.ASSISTANT).textContent(RouteRun.CLARIFY).build());
+                            Msg.builder().role(MsgRole.ASSISTANT).textContent(run.rejectionReply()).build());
                 }
             }
             return Flux.error(rejected);

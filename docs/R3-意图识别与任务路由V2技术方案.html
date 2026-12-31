@@ -159,14 +159,15 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p1-a10">编排回归测试</a></li>
 <li class="lv2"><a href="#p1-a11">语义边界</a></li>
 <li><a href="#part2">验证记录与待验收项</a></li>
-<li class="lv2"><a href="#p2-a2">双入口与领域子 Agent 验收</a></li>
-<li class="lv2"><a href="#p2-a3">主 Agent 独立语义决策验收（升级领域子 Agent 前）</a></li>
-<li class="lv2"><a href="#p2-a4">配置式领域接入验证（历史）</a></li>
-<li class="lv2"><a href="#p2-a5">多智能体编排验证</a></li>
-<li class="lv2"><a href="#p2-a6">删除旧实现后的默认启动验收（历史）</a></li>
-<li class="lv2"><a href="#p2-a7">历史样本与早期验证</a></li>
-<li class="lv2"><a href="#p2-a8">横切检查</a></li>
-<li class="lv2"><a href="#p2-a9">早期版本复查</a></li>
+<li class="lv2"><a href="#p2-a2">旧会话咨询回归（2026-12-31）</a></li>
+<li class="lv2"><a href="#p2-a3">双入口与领域子 Agent 验收</a></li>
+<li class="lv2"><a href="#p2-a4">主 Agent 独立语义决策验收（升级领域子 Agent 前）</a></li>
+<li class="lv2"><a href="#p2-a5">配置式领域接入验证（历史）</a></li>
+<li class="lv2"><a href="#p2-a6">多智能体编排验证</a></li>
+<li class="lv2"><a href="#p2-a7">删除旧实现后的默认启动验收（历史）</a></li>
+<li class="lv2"><a href="#p2-a8">历史样本与早期验证</a></li>
+<li class="lv2"><a href="#p2-a9">横切检查</a></li>
+<li class="lv2"><a href="#p2-a10">早期版本复查</a></li>
 <li><a href="#part3">目标架构与评审依据</a></li>
 <li class="lv2"><a href="#p3-a2">1. 先看一笔应该怎样处理的请求</a></li>
 <li class="lv3"><a href="#p3-a3">1.1 为什么要改</a></li>
@@ -235,15 +236,16 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p4-a32">Scenario: AT-SEM-03 结构化排除与对象引用</a></li>
 <li class="lv4"><a href="#p4-a33">Scenario: AT-SEM-04 编排和配置扩展</a></li>
 <li class="lv4"><a href="#p4-a34">Scenario: AT-SEM-05 知识咨询和个人详情隔离</a></li>
-<li class="lv2"><a href="#p4-a35">REMOVED Requirements</a></li>
-<li class="lv3"><a href="#p4-a36">Requirement: 多标签意图识别</a></li>
-<li class="lv3"><a href="#p4-a37">Requirement: 规则优先与小模型补判的两层结构</a></li>
-<li class="lv3"><a href="#p4-a38">Requirement: 订单号槽位解析与回写</a></li>
-<li class="lv3"><a href="#p4-a39">Requirement: 槽位状态参与意图决策</a></li>
-<li class="lv3"><a href="#p4-a40">Requirement: 寒暄短路安全线</a></li>
-<li class="lv3"><a href="#p4-a41">Requirement: 双路槽位抽取</a></li>
-<li class="lv3"><a href="#p4-a42">Requirement: 意图与槽位落库</a></li>
-<li class="lv3"><a href="#p4-a43">Requirement: 配置化与开关</a></li>
+<li class="lv4"><a href="#p4-a35">Scenario: AT-SEM-07 旧会话切换到规则咨询</a></li>
+<li class="lv2"><a href="#p4-a36">REMOVED Requirements</a></li>
+<li class="lv3"><a href="#p4-a37">Requirement: 多标签意图识别</a></li>
+<li class="lv3"><a href="#p4-a38">Requirement: 规则优先与小模型补判的两层结构</a></li>
+<li class="lv3"><a href="#p4-a39">Requirement: 订单号槽位解析与回写</a></li>
+<li class="lv3"><a href="#p4-a40">Requirement: 槽位状态参与意图决策</a></li>
+<li class="lv3"><a href="#p4-a41">Requirement: 寒暄短路安全线</a></li>
+<li class="lv3"><a href="#p4-a42">Requirement: 双路槽位抽取</a></li>
+<li class="lv3"><a href="#p4-a43">Requirement: 意图与槽位落库</a></li>
+<li class="lv3"><a href="#p4-a44">Requirement: 配置化与开关</a></li>
 <li><a href="#part5">主 Agent 批次契约</a></li>
 <li class="lv2"><a href="#p5-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p5-a2">Requirement: V2 主 Agent 与领域子 Agent 协作</a></li>
@@ -303,6 +305,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p1-a3">主 Agent 独立理解语义</h2>
 <p>主 Agent 在原有首次推理中选择直接作答、控制、知识或详情动作，声明排除范围、换号与接续关系。业务词语不会改变工具视图。Java 仅按编号格式与来源、引用位置、动作协议、调用权限、批内一致性及快照校验。ASK 的追问文本由主 Agent 提交，控制工具直接返回，仍经过输出审核。单对象焦点额外保存已核验对象在来源轮的 E 引用，用于多编号更正后精确恢复。语义漏判需要靠真实模型评测发现，不能把通过契约校验当作用户意图正确的证明。</p>
 <h2 id="p1-a4">模型输出与执行许可</h2>
+<p>AT-SEM-07 沿用 AT-SEM-05 的咨询隔离契约。Redis 热会话可能保留旧版工具入参，直接回放会给模型提供与本轮契约冲突的示例。RouteMiddleware 在输入预算检查前构造仅供本次推理的消息视图。以最后一条用户消息为本轮边界，将之前缺少 _intent 的旧协议批次、包含知识检索的历史批次及各自紧随的工具回执成对移出。整批处理避免留下孤立的并行调用或回执。保留系统消息、历史问答和其余 V2 调用，包括控制工具直接返回的追问。知识提示明确新一轮重复咨询仍须重新取证，历史答复和编号不能作为当前依据。本轮请求和回执原样供汇总与引用核验。无用户边界时不猜测历史范围。不删除或改写共享会话。</p>
+<p>批次依旧按原协议校验。仅对全部选择已启用知识工具的拒绝批次复用知识无法核实话术，SDK 上下文与对外回复一致。保留失败原因和禁止执行语义，不能从检索词推定授权。</p>
 <p>一次模型选择产生原工具名、原参数及 <code>_intent</code>。实际版本使用 SDK 调用 ID 关联单个动作，采用以下紧凑格式。R3 目标架构中的任务图、多焦点数组和跨批次依赖留作后续扩展。</p>
 <pre><code class="lang-json">{
   "control": "ASK",
@@ -356,7 +360,11 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="task done"><span class="box"></span><span class="txt">16. AT-HYBRID-01、02。判据为单笔与双笔直调无领域子 Agent，混合并行仅委派项增加子推理，跨路径重复和超预算拒绝。</span></li></ul>
 <ul><li class="task done"><span class="box"></span><span class="txt">17. AT-SEM-06。判据为真实 13 位工单可查询，14 位不截断。</span></li></ul>
 <ul><li class="task done"><span class="box"></span><span class="txt">18. AT-HYBRID-03。判据为两入口跨实例取消后保留已上报用量且无快照，异步提交重放不增加调用。</span></li></ul>
-<h2 id="p2-a2">双入口与领域子 Agent 验收</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">19. AT-SEM-07。验证旧协议不进入本轮模型输入，原始会话与本轮回执保持完整，缺失意图仍拒绝。对照旧会话和新会话的真实工具选择、检索、引用、个人对象访问及模型次数。</span></li></ul>
+<h2 id="p2-a2">旧会话咨询回归（2026-12-31）</h2>
+<p>基于 bcb17d1 的修复，JDK 21，7070 原开发库与原 Redis，真实 DeepSeek、8083。未清空历史。问题为“积分规则是什么”。</p>
+<ul><li>修复前旧会话第 579、581 轮均选择 search_knowledge，因 MISSING_INTENT 被整批拦截，只有一次推理。历史工具调用缺少 V2 声明。新会话对照第 580 轮有三处匹配引用。首次隔离旧协议后第 589 轮通过，紧接着第 591 轮直接复述，三处引用均缺本轮证据。仅检查外层 SUCCEEDED 无法发现这两种问题。</li><li>隔离历史检索批次并明确重复咨询须重新取证后，旧会话第 599、600 轮，新会话第 601、602 轮，分别使用合并式和分离式接口。每轮均为两次主模型推理、一次知识选择、一次成功的 HTTP 检索，无个人查询。引用分别为 3、4、4、4 处，全部 MATCHED 且候选块 modelVisible 为 CONFIRMED。第 600、602 轮同键重放均返回原轮次。证据对应仅说明来源可追溯，不能推断所有问法的成功率或回答逐句正确。</li><li>RoutePolicyTest 两项消息隔离用例先失败再通过。缺字段拒绝及纯知识拒绝话术按局部测试验证。修复后未主动诱导真实模型再次漏交字段。离线 Maven 全量 315 项通过，PMD 问题及执行错误均为 0。本变更严格校验通过。全库校验另有独立变更 r4-tool-side-effect-governance 缺少规格增量。</li></ul>
+<h2 id="p2-a3">双入口与领域子 Agent 验收</h2>
 <p>JDK 21，隔离 MySQL 和 Redis，三个本机实例共用轮次状态。启用真实主模型和两个独立签名的 MCP 测试端点。第二端点运行同一测试服务，验证跨来源与身份隔离，不代表两个生产业务系统的数据质量。轮次号仅指本次临时库。</p>
 <table>
 <thead>
@@ -373,7 +381,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <p>执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,DomainOrchestrationIT,McpRegistrationIT' test</code>。最终构建 324 项通过，零失败、零错误、零跳过，含 7 项 DomainOrchestrationIT、4 项 RouteMcpIT、1 项 McpRegistrationIT 和 5 项架构测试。PMD 检查问题与执行错误均为零。当前变更严格校验和 HTML 同步通过，全仓严格校验仅 r4-tool-side-effect-governance 缺少规格增量。真实 HTTP 测试同时覆盖自然提问和明确要求委派的场景。此前运行中模型曾过度委派、选错证据分句或省略第二来源；调整用途说明和引用提示后复测。仍须以更多自然流量评测选路质量、成本与延迟。未做生产企微、压测、故障切换与超时注入，不能据此认定达到生产 SLO。</p>
-<h2 id="p2-a3">主 Agent 独立语义决策验收（升级领域子 Agent 前）</h2>
+<h2 id="p2-a4">主 Agent 独立语义决策验收（升级领域子 Agent 前）</h2>
 <p>同一份编译产物启动默认实例和两个外部配置的三领域实例。真实主模型、两个签名 MCP 测试端点、8083、隔离 MySQL 和 Redis。下表只列本次临时库的轮次，不保留用户编号。下方更早的验收记录使用当时版本的配置和快照，不能作为当前配置说明。</p>
 <table>
 <thead>
@@ -388,7 +396,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <ul><li>开发中观察到裸号引用选错、追问直接复述历史、检索词跨编号拼接。收紧裸号与焦点的合法引用并调整主 Agent 及工具提示。另有知识检索节点未正常结束的早期样本，独立构建复测成功，未确认早期故障原因。检索失败返回独立提示。少量真实样本不证明语义准确率，仍需冻结集与多轮持续评测。</li><li>使用 JDK 21 独立构建运行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>，308 项通过，含 5 项架构检查。另跑 <code>DomainOrchestrationIT</code> 5 项通过，两次均无跳过。PMD 最终报告无违规，XPath 规则引擎仍有弃用与兼容性提示。全库严格规格校验受另一变更 <code>r4-tool-side-effect-governance</code> 缺少规格增量影响，V2 严格校验及文档同步通过。</li><li>复查业务路由不再包含语义词表、领域正则或直接回复的关键词判断。保留独立内容安全、身份签名、字段和编号契约、租约、终态 CAS 与快照过期核验。只记编号位置，不新增凭证或跨轮内存状态。未做生产企微、多实例压力和完整故障矩阵验收。</li></ul>
-<h2 id="p2-a4">配置式领域接入验证（历史）</h2>
+<h2 id="p2-a5">配置式领域接入验证（历史）</h2>
 <p>同一份 JDK 21 编译产物启动三个本机实例。一个加载默认配置，另两个通过外部 YAML 加载 <code>src/test/resources/domain-delivery.yml</code>。使用隔离 MySQL 和 Redis、真实主模型、两个真实签名 MCP 测试端点。物流使用第二个端点的订单详情能力，未接入独立物流后台。以下轮次来自本次隔离库。</p>
 <table>
 <thead>
@@ -402,7 +410,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <ul><li>在独立源码副本执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>，310 项通过，含 5 项架构测试。另跑 <code>DomainOrchestrationIT</code>，2 项通过。无跳过。核查签名身份、调用前授权、诊断无业务参数、原终态 CAS、快照不存明文编号和目录仅保留静态元数据。没有新增平台数据库表。</li><li>V2 严格规格与 HTML 同步检查通过。全库严格校验 6 项通过，<code>r4-tool-side-effect-governance</code> 缺少规格增量。此次 PMD 报告的 4 条魔法常量均位于并行开发的 <code>TurnCompletion.java</code>，规则引擎另报 XPath 弃用和迭代上限错误，未视为全库静态检查通过。未做生产压测、企微或知识检索端到端验收。</li></ul>
-<h2 id="p2-a5">多智能体编排验证</h2>
+<h2 id="p2-a6">多智能体编排验证</h2>
 <p>本次使用独立 MySQL 库和 Redis，两个默认配置的本机实例、真实主模型和签名 MCP。另起一个实例将分支时限调为 1 秒以验证超时。下列轮次仅属于本次临时库，分别核对异步提交、合并式 SSE、轮次终态和分支诊断。</p>
 <table>
 <thead>
@@ -416,9 +424,9 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <ul><li>JDK 21 隔离构建执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>，305 项通过，含 5 项架构测试。另执行 <code>DomainOrchestrationIT</code> 两项通过，均无跳过。PMD 报告未列出违规，但部分 XPath 规则出现弃用属性异常，不能据此判定全库静态检查通过。</li><li>本轮只验证上述场景，未覆盖企微、8083 知识检索和压力测试。历史样本与本轮使用不同的隔离库。</li></ul>
-<h2 id="p2-a6">删除旧实现后的默认启动验收（历史）</h2>
+<h2 id="p2-a7">删除旧实现后的默认启动验收（历史）</h2>
 <ul><li>对项目源码和全新编译产物检查，只有 V2 路由。旧关键词类、关键词规则表、独立补判、旧标签分派、影子评测及路由模式开关均已移除。保留对象格式和冲突否决校验。</li><li>未设置任何路由环境变量。两个实例启动日志均显示 <code>routing=V2</code>。隔离库第 59、64 轮在两入口复测“我不想查订单，我想查投诉工单。”，均为 TICKET，只问工单号。第 60 轮反向否定只问订单号。第 61 轮跨实例补号，第 62 轮追问，均命中同一对象，过期时间不续期。第 63 轮从订单切换到工单，仅追问工单号。第 65 轮同时要求订单与工单，分别追问。核对实际 MCP 日志，59 至 65 轮中仅 61、62 各有一次读取。澄清轮均为 1 次模型调用，详情为 2 次。</li><li>另测停止后裸号无派发。第 36 轮重复提交返回同一轮，并发提交返回 409。独立 Redis 验证租约被提前置为过期，旧轮失败且没有快照，第 37 轮另一实例恢复，只追问工单号。</li><li>AT-IR-24 的未注册来源和空来源都在配置校验阶段记录启动失败，应用未就绪。错误配置下 JVM 未在 10 秒观察期内自行退出，测试进程由验证程序结束。</li><li>工作区并行构建会覆盖 target，使用独立源码副本、JDK 21 和真实本机 MySQL、Redis、MCP 执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>。293 项通过，零跳过，含 5 项架构检查。PMD 全库报告 121 条，含并行开发的诊断代码。该项与全库 OpenSpec 检查分开记录，后者有独立的 r4-tool-side-effect-governance 变更缺少规格增量。本次 V2 严格校验通过。未覆盖生产企微、8083 检索和负载测试。</li></ul>
-<h2 id="p2-a7">历史样本与早期验证</h2>
+<h2 id="p2-a8">历史样本与早期验证</h2>
 <p>在本机隔离的 MySQL 库执行 V1 至 V13 迁移，独立 Redis、两个 127.0.0.1 实例、项目配置的主模型、8081 测试 MCP。关闭企微、长期记忆和蒸馏。对照两条 HTTP 入口、turn、turn_diagnostic 和实际 MCP traceId。以下是开发期间的实测样本，编号仅为临时库的轮次 ID，不保存用户对象号。</p>
 <table>
 <thead>
@@ -433,9 +441,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>有待验证</td><td>第 119 轮双重否定未擅自查单，但只给通用澄清。两项同时缺号的 120 至 122 轮有一次整批拒绝。未达到冻结样本、全渠道、压力与全故障验证的门槛</td></tr>
 </tbody>
 </table>
-<h2 id="p2-a8">横切检查</h2>
+<h2 id="p2-a9">横切检查</h2>
 <ul><li>11.1 至 11.5 覆盖新增类和关键分支中文注释、架构测试、PMD、真实 Redis 与 MySQL、真实 MCP 签名及业务对象回执。新增代码无凭证字段。PMD 报告仍有 32 条存量问题，规则引擎也有兼容性告警，不能称为全库通过。</li><li>11.6 至 11.8 使用事务行锁、租约复核、同键重放和终态 CAS。检查真实失租收口、无权或失败回执不建焦点、快照无明文编号、V2 诊断不采集工具参数或结果。完整故障矩阵、PII 抽检、真实企微未验收。</li><li>11.9 至 11.10 按本变更 spec 记录样本和未验证项。全库其他变更出现未补 delta 时仅报告，保持其内容不变。</li></ul>
-<h2 id="p2-a9">早期版本复查</h2>
+<h2 id="p2-a10">早期版本复查</h2>
 <ul><li>以 JDK 21 和本地 Maven settings 在隔离库执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT' test pmd:pmd</code>，330 项通过，零失败、零跳过，含 5 项架构测试和真实 8081 验签读取。使用 e2e profile 仅为编译工作区并存的测试源码，本次没有执行 Playwright 浏览器套件。TurnRepositoryCasTest 支持 AICS_IT_DB_URL、AICS_IT_DB_USER、AICS_IT_DB_PASSWORD 覆盖默认连接，测试库需已迁移 V13。PMD 报告 32 条，未落在此次改动的文件内。</li><li>早期试验显式启用 V2，以下记录仅作历史样本。默认启动验收另列。</li><li>第 160、165 轮分别在无历史、有订单焦点时说“不想查订单，我想查投诉工单”。两轮都是单次主模型、单次成功本地控制、仅工单待补、无远端订单调用。第 161 轮反转否定仅追问订单号。第 162 至 164 轮跨实例补号及口语追问为 1、2、2 次主模型，详情回执和快照一致。第 166 轮致谢正常答复，快照为空。</li><li>第 167 至 169 轮重复双任务缺号，三次均选择两个 ASK，单轮只有一条可见 delta，未保存歧义待补。第 171 轮无预列查询词的真实订单读取成功。第 172 轮“订单号在哪看”只调用 search_knowledge。上述结论限定为观察到的样本。</li><li>仍有误拒。第 170 轮改号选择了本地澄清，与较早第 84 轮仅查询新号的结果不稳定。第 173 轮双重否定的 ASK 被拒绝，两轮都没有错误读取。采用相同语句的少量复测无法证明线上正确率。分类质量、其他业务领域覆盖、压测、真实企微和断连矩阵仍需验收。</li><li><code>openspec validate intent-routing-v2 --strict</code> 与 HTML 同步检查通过。全量严格校验受到并存的 r4-tool-side-effect-governance 缺少规格增量影响。</li></ul>
 </section>
 <section class="part" id="part3">
@@ -904,22 +912,24 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">不配置语义规则和固定追问话术，加载第三领域</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主 Agent 仍可选择该领域、跨实例补号、并行分派和汇总，无独立分类请求</span></li></ul>
 <h4 id="p4-a34" class="scn">Scenario: AT-SEM-05 知识咨询和个人详情隔离</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主 Agent 提出 EXPLAIN 并仅使用知识工具</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不读取个人对象，知识检索不可用时明确说明无法核实，不能追问个人编号</span></li></ul>
-<h2 id="p4-a35">REMOVED Requirements</h2>
-<h3 id="p4-a36" class="req">Requirement: 多标签意图识别</h3>
+<h4 id="p4-a35" class="scn">Scenario: AT-SEM-07 旧会话切换到规则咨询</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">会话保留仅有 query 的旧版知识调用和历史查单记录，用户改问“积分规则是什么”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">保留历史问答，隔离过往工具协议和回执。主模型按本轮协议提交知识动作，不复用个人对象，汇总时能读取本轮检索依据并引用</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">若纯知识批次漏交 _intent，整批拒绝，零远端调用，不自动补判，不索要个人对象，明确告知暂时无法核实</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">使用新幂等键再次提问时，历史检索回执和引用编号不能替代本轮检索依据。同键重放不新增推理或检索</span></li></ul>
+<h2 id="p4-a36">REMOVED Requirements</h2>
+<h3 id="p4-a37" class="req">Requirement: 多标签意图识别</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a37" class="req">Requirement: 规则优先与小模型补判的两层结构</h3>
+<h3 id="p4-a38" class="req">Requirement: 规则优先与小模型补判的两层结构</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a38" class="req">Requirement: 订单号槽位解析与回写</h3>
+<h3 id="p4-a39" class="req">Requirement: 订单号槽位解析与回写</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a39" class="req">Requirement: 槽位状态参与意图决策</h3>
+<h3 id="p4-a40" class="req">Requirement: 槽位状态参与意图决策</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a40" class="req">Requirement: 寒暄短路安全线</h3>
+<h3 id="p4-a41" class="req">Requirement: 寒暄短路安全线</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a41" class="req">Requirement: 双路槽位抽取</h3>
+<h3 id="p4-a42" class="req">Requirement: 双路槽位抽取</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a42" class="req">Requirement: 意图与槽位落库</h3>
+<h3 id="p4-a43" class="req">Requirement: 意图与槽位落库</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
-<h3 id="p4-a43" class="req">Requirement: 配置化与开关</h3>
+<h3 id="p4-a44" class="req">Requirement: 配置化与开关</h3>
 <p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
 </section>
 <section class="part" id="part5">
@@ -983,7 +993,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 15:00:29 ｜ 事实源：<code>openspec/changes/intent-routing-v2/ + openspec/designs/</code> ｜
+生成时间：2026-12-31 15:36:06 ｜ 事实源：<code>openspec/changes/intent-routing-v2/ + openspec/designs/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

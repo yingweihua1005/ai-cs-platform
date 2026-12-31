@@ -36,6 +36,7 @@ public final class RouteRun {
     private static final String UNVERIFIED = "UNVERIFIED_RESULT";
     public static final String KEY = RouteRun.class.getName();
     public static final String CLARIFY = "请明确一下您现在想办理的事项和要查询的对象。";
+    private static final String KNOWLEDGE_UNAVAILABLE = "暂时无法核实相关政策或流程，请稍后再试。";
     private final long turnId;
     private final RouteEvidence evidence;
     private final DomainCatalog catalog;
@@ -50,6 +51,7 @@ public final class RouteRun {
     private final Set<String> successful = new HashSet<>();
     private final Set<String> dispatched = new HashSet<>();
     private volatile String rejection;
+    private volatile String rejectionReply = CLARIFY;
     private volatile boolean finalPass;
     /** 按工具调用 ID 保存本轮领域子 Agent 结论，隔离同域不同对象。 */
     private final Map<String, String> reports = new LinkedHashMap<>();
@@ -368,10 +370,21 @@ public final class RouteRun {
         rejection = reason;
     }
 
+    /** 仅按整批已知工具的类型选择失败话术，不补写意图、不放行任何被拒绝的调用。 */
+    void rejectBatch(String reason, boolean knowledgeOnly) {
+        rejectionReply = knowledgeOnly ? KNOWLEDGE_UNAVAILABLE : CLARIFY;
+        reject(reason);
+    }
+
+    /** @return 与 SDK 保存的本轮拒绝答复一致的用户提示。 */
+    public String rejectionReply() {
+        return rejectionReply;
+    }
+
     /** @return 审核前只允许最终可见答复，纯控制保留已批准的追问。 */
     public synchronized String answer(String candidate) {
         if (rejection != null) {
-            return CLARIFY;
+            return rejectionReply();
         }
         if (steps.size() != successful.size()) {
             if (!successful.isEmpty() && mixed()) {
@@ -380,7 +393,7 @@ public final class RouteRun {
             }
             reject(UNVERIFIED);
             if (steps.values().stream().allMatch(step -> RouteTools.KNOWLEDGE.equals(step.call().getName()))) {
-                return "暂时无法核实相关政策或流程，请稍后再试。";
+                return KNOWLEDGE_UNAVAILABLE;
             }
             return "本次请求未能完成，请确认相关编号和账号后重试。";
         }

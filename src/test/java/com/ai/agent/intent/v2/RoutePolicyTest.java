@@ -1,6 +1,12 @@
 package com.ai.agent.intent.v2;
 
 import com.ai.config.AiCsProperties;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.ToolResultBlock;
+import io.agentscope.core.message.ToolUseBlock;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -8,6 +14,72 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 使用实际策略与用户原句验证不可执行的请求，不伪造模型或业务工具响应。 */
 class RoutePolicyTest {
     private final DomainCatalog catalog = new DomainCatalog(DomainTestConfig.load());
+
+    /** AT-SEM-07：历史请求和回执必须一起隔离，历史问答及本轮汇总所需证据不能被裁掉。 */
+    @Test
+    void historicalToolProtocolDoesNotBecomeAnExampleForThisTurn() {
+        var system = Msg.builder().role(MsgRole.SYSTEM).textContent(RouteMiddleware.PROMPT).build();
+        var previous = Msg.builder().role(MsgRole.USER).textContent("查询下积分规则").build();
+        var legacy = new ToolUseBlock("prior", RouteTools.KNOWLEDGE, Map.of("query", "查询下积分规则"));
+        var request = Msg.builder().role(MsgRole.ASSISTANT).content(legacy).build();
+        var result = Msg.builder().role(MsgRole.TOOL).content(
+                new ToolResultBlock(legacy.getId(), legacy.getName(), List.of())).build();
+        var reply = Msg.builder().role(MsgRole.ASSISTANT).textContent(RouteRun.CLARIFY).build();
+        var current = Msg.builder().role(MsgRole.USER).textContent("积分规则是什么").build();
+        var history = List.of(system, previous, request, result, reply, current);
+        assertEquals(List.of(system, previous, reply, current), RouteMiddleware.modelMessages(history));
+        // 用相同消息形状验证仅按轮次边界过滤，不依赖调用 ID、问题措辞或参数判定。
+        var summary = List.of(system, previous, request, result, reply, current, request, result);
+        assertEquals(List.of(system, previous, reply, current, request, result), RouteMiddleware.modelMessages(summary));
+        assertEquals(List.of(system, request, result), RouteMiddleware.modelMessages(List.of(system, request, result)));
+        assertSame(request, history.get(2));
+        assertSame(result, history.get(3));
+        var missing = assertThrows(RouteDecision.RejectedException.class,
+                () -> RouteDecision.parse(legacy.getInput().get(RouteTools.INTENT), catalog));
+        assertEquals("MISSING_INTENT", missing.getMessage());
+    }
+
+    /** 知识证据仅对本轮有效。新一轮即使问题完全相同，也不可重复投递上次的检索包。 */
+    @Test
+    void repeatedQuestionDoesNotInheritPreviousKnowledgeResults() {
+        var intent = Map.of("domain", "GENERAL", "action", "EXPLAIN", "relation", "NEW",
+                "binding", "", "evidence", List.of("C1"), "exclude", List.of());
+        var question = Msg.builder().role(MsgRole.USER).textContent("积分规则是什么").build();
+        var call = new ToolUseBlock("policy", RouteTools.KNOWLEDGE,
+                Map.of("query", question.getTextContent(), RouteTools.INTENT, intent));
+        var request = Msg.builder().role(MsgRole.ASSISTANT).content(call).build();
+        var result = Msg.builder().role(MsgRole.TOOL).content(
+                new ToolResultBlock(call.getId(), call.getName(), List.of())).build();
+        var current = List.of(question, request, result);
+        assertEquals(current, RouteMiddleware.modelMessages(current));
+        assertEquals(List.of(question, question),
+                RouteMiddleware.modelMessages(List.of(question, request, result, question)));
+    }
+
+    /** 控制工具可能直接返回追问，V2 控制历史必须保留。拒绝时不把规则咨询引到个人查询。 */
+    @Test
+    void currentProtocolAndRejectionScopeStayIntact() {
+        var intent = Map.of("domain", "ORDER", "action", "DETAIL", "relation", "NEW",
+                "binding", "", "evidence", List.of("C1"), "exclude", List.of());
+        var call = new ToolUseBlock("ask", RouteTools.CONTROL,
+                Map.of("control", "ASK", "question", "请提供订单号。", RouteTools.INTENT, intent));
+        var history = List.of(Msg.builder().role(MsgRole.ASSISTANT).content(call).build(),
+                Msg.builder().role(MsgRole.TOOL).content(
+                        ToolResultBlock.text("请提供订单号。").withIdAndName(call.getId(), call.getName())).build(),
+                Msg.builder().role(MsgRole.USER).textContent("积分规则是什么").build());
+        assertEquals(history, RouteMiddleware.modelMessages(history));
+        for (boolean knowledgeOnly : List.of(true, false)) {
+            var run = new RouteRun(1, "积分规则是什么", null, null, false,
+                    new AiCsProperties.Agent(), catalog, () -> fail("拒绝后不可派发"));
+            run.rejectBatch("MISSING_INTENT", knowledgeOnly);
+            assertEquals("MISSING_INTENT", run.reason());
+            assertEquals(knowledgeOnly ? "暂时无法核实相关政策或流程，请稍后再试。" : RouteRun.CLARIFY,
+                    run.rejectionReply());
+            assertEquals(run.rejectionReply(), run.answer(""));
+            assertNull(run.snapshot(run.answer(""), 1));
+        }
+    }
+
     /** @param input 当前句 @return 只使用项目默认编号配置的单轮证据 */
     private RouteEvidence evidence(String input) {
         return new RouteEvidence(input, catalog);

@@ -530,7 +530,7 @@ public class HarnessAgentRuntime {
             agentSpan.finish("FAILED", route.rejected() ? route.reason() : "生成失败");
             if (route.rejected()) {
                 log.warn("V2 已拒绝工具批次：turnId={} reason={}", turnId, route.reason());
-                return new ModelCallResult(RouteRun.CLARIFY, null, "ROUTE_CLARIFY");
+                return new ModelCallResult(route.rejectionReply(), null, "ROUTE_CLARIFY");
             }
             log.error("HarnessAgent 调用异常：type={} location={}", e.getClass().getSimpleName(),
                     e.getStackTrace().length == 0 ? "-" : e.getStackTrace()[0]);
