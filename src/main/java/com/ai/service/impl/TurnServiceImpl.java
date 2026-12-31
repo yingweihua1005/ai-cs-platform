@@ -299,8 +299,14 @@ public class TurnServiceImpl implements TurnService {
                     throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
                 }
                 TurnTrace.current().trace().setEvaluationMatcher(admission.getMatcher());
-                TurnTrace.current().trace().setEvaluationUsage(new com.ai.diagnostic.EvaluationUsage(
-                        () -> evaluation.recheck(turnId)));
+                TurnTrace.current().trace().setPermission(() -> {
+                    evaluation.recheck(turnId);
+                    sessionLease.requireOwner(sessionId, leaseToken);
+                    if (!rateLimiter.slot(tenantId, sessionId, SLOT_RENEW)) {
+                        throw new BizException(ErrorCode.CAPACITY_EXHAUSTED);
+                    }
+                });
+                TurnTrace.current().trace().setEvaluationUsage(new com.ai.diagnostic.EvaluationUsage());
             }
             knowledgeDiagSessionId = sessionId;
             Duration ttl = Duration.ofMillis(properties.getCapacity().getSessionLeaseTtlMs());

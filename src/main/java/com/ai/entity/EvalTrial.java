@@ -40,6 +40,17 @@ public class EvalTrial {
     private Long sessionId;
     /** 执行编号。 */
     private String executionId;
+    /** 取得终态的时间 UTC。 */
+    private java.time.LocalDateTime terminalAt;
+    /** 实际终态。 */
+    private String terminalStatus;
+    /** 未封存事实，禁止直接通过接口输出。 */
+    @ToString.Exclude
+    private byte[] terminalFacts;
+    /** 受理时的部署环境。 */
+    private String admittedEnvironment;
+    /** 受理时的构建摘要。 */
+    private String admittedBuild;
     /** 回执原文字节。 */
     @ToString.Exclude
     private byte[] receiptRaw;

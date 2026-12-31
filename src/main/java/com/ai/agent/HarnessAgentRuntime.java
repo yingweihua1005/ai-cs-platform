@@ -410,7 +410,8 @@ public class HarnessAgentRuntime {
                         .build());
         ProxyConfig proxy = ep.getProxyHost() == null || ep.getProxyHost().isBlank()
                 ? null : ProxyConfig.http(ep.getProxyHost(), ep.getProxyPort());
-        builder.httpTransport(new com.ai.diagnostic.ModelTransport(proxy));
+        builder.httpTransport(new com.ai.diagnostic.ModelTransport(proxy, properties.getEvaluation().isEnabled(),
+                com.ai.diagnostic.EvaluationUsage.modelDigest(ep)));
         return builder.build();
     }
 

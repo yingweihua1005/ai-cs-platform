@@ -32,9 +32,25 @@ public interface EvalTrialMapper extends BaseMapper<EvalTrial> {
      * @return 销毁原件数量
      */
     @Update("""
-            UPDATE eval_trial SET receipt_raw=NULL,proof=NULL,key_id=NULL,next_seal_at=NULL
+            UPDATE eval_trial SET receipt_raw=NULL,terminal_facts=NULL,proof=NULL,key_id=NULL,next_seal_at=NULL
             WHERE tenant_id=#{tenant} AND expires_at<=UTC_TIMESTAMP(3)
-            AND receipt_raw IS NOT NULL ORDER BY expires_at,id LIMIT 100
+            AND (receipt_raw IS NOT NULL OR terminal_facts IS NOT NULL OR next_seal_at IS NOT NULL)
+            ORDER BY expires_at,id LIMIT 100
             """)
     int purge(long tenant);
+
+    /**
+     * 由业务 CAS 胜出者在同一事务登记，保留原始绑定和签名代次。
+     * @param tenant 专用租户
+     * @param turn 已终结的轮次
+     * @param status 新终态
+     * @return 更新行数
+     */
+    @Update("""
+            UPDATE eval_trial SET terminal_at=UTC_TIMESTAMP(3),terminal_status=#{status},next_seal_at=UTC_TIMESTAMP(3)
+            WHERE turn_id=#{turn} AND tenant_id=#{tenant} AND terminal_at IS NULL AND proof IS NULL
+            """)
+    int terminal(@org.apache.ibatis.annotations.Param("tenant") long tenant,
+                 @org.apache.ibatis.annotations.Param("turn") long turn,
+                 @org.apache.ibatis.annotations.Param("status") String status);
 }

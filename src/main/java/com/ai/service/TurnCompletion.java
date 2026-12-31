@@ -41,6 +41,7 @@ public class TurnCompletion {
     private final MeterRegistry metrics;
     private final CompletionRepository repository;
     private final TurnRepository turns;
+    private final com.ai.repository.EvalTrialRepository evaluationTrials;
     private final KnowledgeDiagnostics knowledge;
     private final SessionLease leases;
     private final ModelMessageStore messages;
@@ -59,7 +60,8 @@ public class TurnCompletion {
     public TurnCompletion(DiagnosticSettings settings, MeterRegistry metrics, CompletionRepository repository,
                           TurnRepository turns, KnowledgeDiagnostics knowledge, TransactionTemplate transaction,
                           TurnEventPublisher publisher, SessionLease leases, com.ai.config.AiCsProperties config,
-                          ModelMessageStore messages) {
+                          ModelMessageStore messages, com.ai.repository.EvalTrialRepository evaluationTrials) {
+        this.evaluationTrials = evaluationTrials;
         this.messages = messages;
         this.leases = leases;
         this.config = config;
@@ -155,6 +157,9 @@ public class TurnCompletion {
             if (!update.getAsBoolean()) {
                 commit.finish("FAILED", "终态已变更，本次未提交");
                 return false;
+            }
+            if (config.getEvaluation().isEnabled()) {
+                evaluationTrials.terminal(config.getEvaluation().getTenantId(), id, status);
             }
             Turn turn = turns.getById(id);
             String generation = trace == null ? turn.getExecutionId() : trace.generation();

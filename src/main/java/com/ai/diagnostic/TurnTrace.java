@@ -87,6 +87,9 @@ public final class TurnTrace {
     @lombok.Getter
     @lombok.Setter
     private EvaluationUsage evaluationUsage;
+    /** 只在本轮内传播，独立于是否采集模型报文或上报用量。 */
+    @lombok.Setter
+    private volatile Runnable permission;
     private boolean sealed;
     private int dropped;
     private int attributeBytes;
@@ -431,8 +434,13 @@ public final class TurnTrace {
         }
 
         /** 模型传输前核验授权并登记请求序号。 */
-        public EvaluationUsage.Call evaluationCall(String stage) {
-            return trace == null || trace.evaluationUsage == null ? null : trace.evaluationUsage.start(stage);
+        public EvaluationUsage.Call evaluationCall(String stage, String model) {
+            return trace == null || trace.evaluationUsage == null ? null : trace.evaluationUsage.start(stage, model);
+        }
+
+        /** 缺失身份时专用部署一律禁止传输。 */
+        public void authorize(boolean required) {
+            com.ai.service.EvaluationAuthorization.check(required, trace == null ? null : trace.permission);
         }
 
         /** 当前节点在本轮的连续序号。 */

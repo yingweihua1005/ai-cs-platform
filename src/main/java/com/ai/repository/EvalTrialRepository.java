@@ -24,6 +24,13 @@ public class EvalTrialRepository extends BaseRepository<EvalTrial> {
         return ((EvalTrialMapper) getBaseMapper()).active(config) == 1;
     }
 
+    /** 业务终态登记与轮次写入在同一事务内。 */
+    public void terminal(long tenant, long turn, String status) {
+        if (((EvalTrialMapper) getBaseMapper()).terminal(tenant, turn, status) != 1) {
+            throw new IllegalStateException("评测终态登记失败");
+        }
+    }
+
     /** 到期后重复清理不产生新副作用。 */
     public void purge(long tenant) {
         ((EvalTrialMapper) getBaseMapper()).purge(tenant);
@@ -52,6 +59,9 @@ public class EvalTrialRepository extends BaseRepository<EvalTrial> {
                 .eq(EvalTrial::getId, trial.getId()).isNull(EvalTrial::getProof)
                 .apply("expires_at > UTC_TIMESTAMP(3)")
                 .set(EvalTrial::getProof, proof).set(EvalTrial::getSealAttempts, failures);
+        if (proof != null) {
+            update.set(EvalTrial::getReceiptRaw, trial.getReceiptRaw()).set(EvalTrial::getTerminalFacts, null);
+        }
         if (proof == null && failures < MAX_FAILURES) {
             update.setSql("next_seal_at=TIMESTAMPADD(SECOND,2,UTC_TIMESTAMP(3))");
         } else {

@@ -18,17 +18,34 @@ public final class EvaluationUsage {
     private static final String COMPLETE = "COMPLETE";
     private static final String USAGE = "usage";
     private static final String PREFIX = "data:";
-    private final Runnable authorize;
     private final Map<String, List<Call>> attempts = new TreeMap<>();
 
-    /** 使用受理时显式传入的授权检查器，避免依赖执行线程的身份。 */
-    public EvaluationUsage(Runnable authorize) {
-        this.authorize = authorize;
+    private final Map<String, String> models = new TreeMap<>();
+
+    /** 仅使用参与装配的端点参数，不含认证信息。 */
+    public static String modelDigest(com.ai.config.AiCsProperties.Endpoint model) {
+        try {
+            return com.ai.common.EvaluationWire.digest(JSON.writeValueAsString(java.util.Arrays.asList(
+                    model.getBaseUrl(), model.getModelId(), model.getMaxCompletionTokens(),
+                    model.getReasoningEffort(), model.getMaxRetries(), model.getTimeoutMs())));
+        } catch (java.io.IOException invalid) {
+            throw new IllegalArgumentException("模型装配信息不可编码", invalid);
+        }
+    }
+
+    /** 同一阶段中途改变配置必须保留漂移事实。 */
+    public synchronized Call start(String stage, String model) {
+        models.merge(stage, model, (first, current) -> first.equals(current) ? first : "CONFIG_DRIFT");
+        return start(stage);
+    }
+
+    /** 只列真实调用阶段，未调用节点不推定已执行。 */
+    public synchronized Map<String, String> versions() {
+        return Map.copyOf(models);
     }
 
     /** 仅在授权成立后保留此次请求的计量位置。 */
-    public synchronized Call start(String stage) {
-        authorize.run();
+    private synchronized Call start(String stage) {
         Call call = new Call();
         attempts.computeIfAbsent(stage, ignored -> new ArrayList<>()).add(call);
         return call;
@@ -52,7 +69,8 @@ public final class EvaluationUsage {
                 var cache = usage.at("/prompt_tokens_details/cached_tokens");
                 if (prompt.isIntegralNumber() && completion.isIntegralNumber()
                         && prompt.canConvertToInt() && completion.canConvertToInt()) {
-                    record(prompt.longValue(), completion.longValue(), cache.isIntegralNumber() ? cache.longValue() : null);
+                    record(prompt.longValue(), completion.longValue(), cache.isIntegralNumber() && cache.canConvertToLong()
+                            ? cache.longValue() : null);
                 }
             } catch (java.io.IOException malformed) {
                 log.warn("评测调用计量分片无法解析，保留缺报记录");
@@ -64,7 +82,7 @@ public final class EvaluationUsage {
             if (input == null && in != null && out != null && in >= 0 && out >= 0) {
                 input = in;
                 output = out;
-                cached = cache;
+                cached = cache == null || cache < 0 || cache > in ? null : cache;
             }
         }
     }

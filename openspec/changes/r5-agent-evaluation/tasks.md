@@ -33,6 +33,17 @@
 - [ ] 1.31 AT-31 E1/E3/E5/E7 对照升级前后旧计划、旧报告、回填与新协议报告，核对 M01～M21、缺历史快照、无调用及部分缺报。判据：旧摘要、指标及试次集合不变。新口径与手算一致，不支持项无伪零。缺历史依据标不可复算，跨协议补算和错误发布建议为 0
 - [ ] 1.32 AT-32 C4/C6/E4/E9 缩短隔离环境保留期，核对到期前后两仓原件、嵌套结果、报告、导出、备份恢复和密钥退役。判据：到期立即拒绝原文、重判和旧批次重放。在线清理时限内内容残留 0，备份恢复不复活。旧密钥不可用标 KEY_RETIRED，合规统计仍可查
 
+## 本地整改记录
+
+2026-12-31 按跨仓整改方案完成首轮代码改动。以下为局部测试入口，前述 AT 均保留未验收状态。
+
+| 范围 | 可复查的局部证据 | 还需实际运行 |
+|---|---|---|
+| AT-01～08 | EvaluationAuthorizationTest、AicsProtocolTest、AicsBindingRepositoryTest、AicsFrameTest、AicsArchiveTest | 受理并发、授权、断流、错绑和轮换 |
+| AT-09～16 | EvaluationSealerTest、EvaluationFactsTest、AicsGraderTest、AicsRegradeTest | 终态故障、发布幂等与重判计费 |
+| AT-17～26 | AicsRecoveryTest、AicsMaintenanceTest、AicsAccessTest | 容量、接管、队列及旧项目隔离 |
+| AT-27～32 | EvaluationUsageTest、AicsReportTest、AicsArchiveTest | 签名原件、报告、导出、清理、恢复与退役 |
+
 ## 2. 每组交付前重跑横切门禁
 
 - [ ] 2.1 重跑 R1 tasks 第 11 组。判据：逐项记录中文注释、PMD、Lombok、无替身、共享状态、拒绝策略、幂等、隐私、追溯和文档检查结果。

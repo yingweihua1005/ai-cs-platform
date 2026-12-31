@@ -15,9 +15,13 @@ import reactor.core.publisher.Flux;
  */
 public final class ModelTransport implements HttpTransport {
     private final HttpTransport delegate;
+    private final boolean evaluation;
+    private final String model;
 
     /** 与 OpenAIChatModel 2.0.4 的默认传输选择保持一致。 */
-    public ModelTransport(ProxyConfig proxy) {
+    public ModelTransport(ProxyConfig proxy, boolean evaluation, String model) {
+        this.model = model;
+        this.evaluation = evaluation;
         delegate = proxy == null ? HttpTransportFactory.getDefault()
                 : OkHttpTransport.builder().config(HttpTransportConfig.builder().proxy(proxy).build()).build();
     }
@@ -25,6 +29,7 @@ public final class ModelTransport implements HttpTransport {
     /** 主模型固定开启流式，其他协议原样委托。 */
     @Override
     public HttpResponse execute(HttpRequest request) {
+        TurnTrace.current().authorize(evaluation);
         return delegate.execute(request);
     }
 
@@ -33,8 +38,14 @@ public final class ModelTransport implements HttpTransport {
     public Flux<String> stream(HttpRequest request) {
         return Flux.deferContextual(context -> {
             TurnTrace.Span span = context.getOrDefault(TurnTrace.Span.class, null);
+            if (span == null && evaluation) {
+                throw new IllegalStateException("评测模型调用缺少轮次上下文");
+            }
+            if (span != null) {
+                span.authorize(evaluation);
+            }
             var attempt = span == null ? null : span.modelRequest(request.getBody());
-            var usage = span == null ? null : span.evaluationCall(context.getOrDefault("aics.stage", "MAIN"));
+            var usage = span == null ? null : span.evaluationCall(context.getOrDefault("aics.stage", "MAIN"), model);
             Flux<String> stream = delegate.stream(request);
             if (usage != null) {
                 stream = stream.doOnNext(usage::accept);

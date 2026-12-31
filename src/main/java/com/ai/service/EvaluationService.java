@@ -37,14 +37,8 @@ public class EvaluationService {
     private static final String POST_METHOD = "POST";
     private static final String TURN_READ = "/api/turns/[0-9]{1,19}(/events)?";
     private static final String DIGEST_PATTERN = "[0-9a-f]{64}";
-    private static final String TASKS_PATH = "/routeV2/tasks";
-    private static final String BLOCK = "BLOCK";
     private static final String REVISION_PATTERN = "[0-9a-f]{40}";
     private static final String CHANNEL_PATTERN = "[!-~]{32,256}";
-    /** 与 TurnTrace 的回答分类一致，ASK 从真实动作单独读取。 */
-    private static final Map<String, String> ANSWER_TYPES = Map.of(
-            "PARTIAL_FAILURE", "PARTIAL_ANSWER", "UNVERIFIED_RESULT", "UNVERIFIED",
-            "DIRECT", "NORMAL", "CHAT", "NORMAL", "ACCEPTED", "NORMAL");
     private static final String READY = "READY";
 
     private static final int MANIFEST_LIMIT = 65536;
@@ -167,8 +161,7 @@ public class EvaluationService {
 
     /** 摘要仅包含调用参数和模板依据，排除密钥。 */
     private String model(AiCsProperties.Endpoint model) {
-        return EvaluationWire.digest(encode(java.util.Arrays.asList(model.getBaseUrl(), model.getModelId(),
-                model.getMaxCompletionTokens(), model.getReasoningEffort(), model.getMaxRetries(), model.getTimeoutMs())));
+        return com.ai.diagnostic.EvaluationUsage.modelDigest(model);
     }
 
     /** 捕获真实装配、发现的工具和受理时实际使用的词库快照。 */
@@ -254,6 +247,10 @@ public class EvaluationService {
                 for (EvalTrial row : trials.pending(c)) {
                     String proof = null;
                     try {
+                        // 兼容升级前已登记的原文字节，历史已封存记录不参与重新签发。
+                        if (row.getReceiptRaw() == null) {
+                            row.setReceiptRaw(EvaluationSealer.receipt(row, java.time.Instant.now()));
+                        }
                         String raw = new String(row.getReceiptRaw(), StandardCharsets.UTF_8);
                         proof = EvaluationWire.sign("receipt", row.getKeyId(), raw, c.getSigningKey());
                     } catch (RuntimeException failure) {
@@ -337,6 +334,7 @@ public class EvaluationService {
     /** 先占位再创建会话。唯一冲突在事务外读获胜者，未知提交结果保留 UNKNOWN。 */
     public Map<String, Object> submit(com.ai.dto.TurnSubmitRequest request, String run, String trial,
             String digest, java.util.function.Consumer<String> acceptance, com.ai.service.TurnService service) {
+        acceptance.accept("NOT_ACCEPTED");
         authorize();
         var c = properties.getEvaluation();
         String uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -346,6 +344,7 @@ public class EvaluationService {
             throw new BizException(ErrorCode.INVALID_ARGUMENT);
         }
         String input = EvaluationWire.digest(request.getMessage());
+        acceptance.accept("UNKNOWN");
         var prior = trials.find(c, trial, null);
         if (prior != null) {
             var result = accepted(prior, run, input, digest, true);
@@ -369,6 +368,9 @@ public class EvaluationService {
         row.setRunId(run);
         row.setManifestDigest(digest);
         row.setQuestionDigest(input);
+        row.setKeyId(c.getKeyId());
+        row.setAdmittedBuild(c.getBuild());
+        row.setAdmittedEnvironment(c.getEnvironment());
         row.setExpiresAt(LocalDateTime.now(ZoneOffset.UTC).plusDays(14));
         try {
             tx.executeWithoutResult(status -> {
@@ -413,41 +415,38 @@ public class EvaluationService {
                 return false;
             }
             var row = require(null, turn);
-            var c = properties.getEvaluation();
             var result = turns.getById(turn);
-            var data = new TreeMap<String, Object>(lookup(row.getTrialId()));
-            data.remove("acceptance");
-            data.remove("evidenceState");
+            var data = new TreeMap<String, Object>();
+            data.put("runId", row.getRunId());
+            data.put("trialId", row.getTrialId());
+            data.put("turnId", row.getTurnId().toString());
+            data.put("sessionId", row.getSessionId().toString());
+            data.put("executionId", row.getExecutionId());
+            data.put("manifestDigest", row.getManifestDigest());
             data.put("protocol", EvaluationWire.PROTOCOL);
             data.put("projectKey", row.getProjectKey());
             data.put("principalRef", row.getPrincipalRef());
             data.put("grantVersion", row.getGrantVersion());
             data.put("targetKey", row.getTargetKey());
-            data.put("environment", c.getEnvironment());
-            data.put("build", c.getBuild());
+            data.put("environment", row.getAdmittedEnvironment());
+            data.put("build", row.getAdmittedBuild());
             data.put("questionDigest", row.getQuestionDigest());
             data.put("answerDigest", EvaluationWire.digest(answer));
             data.put("guard", Map.of("input", input, "output", output));
             data.put("admissionDigest", row.getManifestDigest());
             data.put("versionState", admission.snapshot.equals(snapshot(admission.matcher)) ? "MATCH" : "CONFIG_DRIFT");
-            data.put("executionVersions", Map.of("guardVersion", admission.matcher.version(),
-                    "mainPrompt", runtime.getPromptDigest()));
-            var actions = new java.util.ArrayList<String>();
+
+            data.put("routeActions", route == null ? List.of() : route.completedActions());
             if (route != null) {
-                var node = json.createObjectNode();
-                route.diagnostics(node, false);
-                for (var task : node.at(TASKS_PATH)) {
-                    if ("OK".equals(task.path("status").asText())) {
-                        actions.add(task.path("action").asText());
-                    }
-                }
+                data.put("attemptedActions", route.attemptedActions());
             }
-            data.put("routeActions", actions);
-            data.put("answerType", classify(input, output, route));
+            data.put("answerType", EvaluationFacts.classify(input, output, route == null ? null : route.reason()));
             data.put("status", result.getStatus());
             data.put("diagnosticState", "PARTIAL");
             var meter = com.ai.diagnostic.TurnTrace.current().trace().getEvaluationUsage();
             var measured = meter.snapshot();
+            data.put("executionVersions", Map.of("guardVersion", admission.matcher.version(),
+                    "mainPrompt", runtime.getPromptDigest(), "models", meter.versions()));
             // 正常进入模型链却没有传输记录时，保留未知分母，不将缺报记为零次。
             if (route != null && Integer.valueOf(0).equals(measured.get(CALLS))) {
                 data.put("missing", List.of("CALLS", "RETRIEVAL", "ROUTING", "TIMING", "USAGE"));
@@ -455,28 +454,15 @@ public class EvaluationService {
                 data.put("usage", measured);
                 data.put("missing", List.of("CALLS", "RETRIEVAL", "ROUTING", "TIMING"));
             }
-            data.put("sealedAt", java.time.Instant.now().toString());
+            data.put("terminalAt", row.getTerminalAt().toInstant(ZoneOffset.UTC).toString());
             data.put("expiresAt", row.getExpiresAt().toInstant(ZoneOffset.UTC).toString());
             String raw = encode(data);
-            row.setReceiptRaw(raw.getBytes(StandardCharsets.UTF_8));
-            row.setNextSealAt(LocalDateTime.now(ZoneOffset.UTC));
-            row.setKeyId(c.getKeyId());
-            if (row.getReceiptRaw().length > RECEIPT_LIMIT || !trials.updateById(row)) {
+            row.setTerminalFacts(raw.getBytes(StandardCharsets.UTF_8));
+            if (!trials.updateById(row)) {
                 throw new BizException(ErrorCode.INTERNAL_ERROR);
             }
             return true;
         }));
-    }
-
-    /** 守卫拦截优先，路由追问动作另行核验。 */
-    private String classify(String input, String output, com.ai.agent.intent.v2.RouteRun route) {
-        if (BLOCK.equals(input) || BLOCK.equals(output)) {
-            return "BLOCKED";
-        }
-        if (route == null || route.reason() == null) {
-            return "UNKNOWN";
-        }
-        return ANSWER_TYPES.getOrDefault(route.reason(), "CLARIFY");
     }
 
     /** 试次查询只定位已提交执行，不能触发问答。 */

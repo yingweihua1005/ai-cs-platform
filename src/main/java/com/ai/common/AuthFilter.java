@@ -34,6 +34,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
+    private static final String EVAL_SUBMIT_PATH = "/api/turns";
     private static final String EVAL_HEADER = "X-AQP-Protocol";
 
     private static final String DIAGNOSTIC_PATH = "/api/diagnostics/";
@@ -72,6 +73,11 @@ public class AuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        // MVC 反序列化、校验和认证失败均在业务入口前，进入控制器后由实际事务状态覆盖。
+        if (request.getHeader(EVAL_HEADER) != null && EVAL_SUBMIT_PATH.equals(request.getRequestURI())
+                && org.springframework.http.HttpMethod.POST.matches(request.getMethod())) {
+            response.setHeader("X-AQP-Acceptance", "NOT_ACCEPTED");
+        }
         if (request.getRequestURI().startsWith(DIAGNOSTIC_PATH)) {
             response.setHeader("Cache-Control", "no-store");
         }

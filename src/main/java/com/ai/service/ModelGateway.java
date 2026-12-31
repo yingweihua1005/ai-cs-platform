@@ -165,7 +165,9 @@ public class ModelGateway {
                         .build();
                 com.ai.diagnostic.TurnTrace.current().attr("attempts", attempt);
                 var capture = com.ai.diagnostic.TurnTrace.current().modelRequest(body);
-                var usage = com.ai.diagnostic.TurnTrace.current().evaluationCall("GUARD");
+                com.ai.diagnostic.TurnTrace.current().authorize(properties.getEvaluation().isEnabled());
+                var usage = com.ai.diagnostic.TurnTrace.current().evaluationCall("GUARD",
+                        com.ai.diagnostic.EvaluationUsage.modelDigest(endpoint));
                 HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
                 int status = response.statusCode();
                 if (status >= 400) {
