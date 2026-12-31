@@ -3,6 +3,7 @@ package com.ai.agent.intent.v2;
 import com.ai.common.BizException;
 import com.ai.common.ErrorCode;
 import com.ai.config.AiCsProperties;
+import com.ai.entity.Session;
 import com.ai.entity.Turn;
 import com.ai.repository.SessionRepository;
 import com.ai.repository.TurnRepository;
@@ -33,7 +34,11 @@ public class RouteCoordinator {
     @Transactional(rollbackFor = Exception.class)
     public void admit(Turn turn, String token) {
         long session = turn.getSessionId();
-        checkOwned(turn.getTenantId(), turn.getUserId(), session, token);
+        // 在会话行锁内复核，防止另一个标签页已关闭会话后继续追加。已受理轮次仍可正常收口。
+        Session locked = checkOwned(turn.getTenantId(), turn.getUserId(), session, token);
+        if (!Session.STATUS_ACTIVE.equals(locked.getStatus())) {
+            throw new BizException(ErrorCode.SESSION_CLOSED);
+        }
         Turn prior = turns.previousRoute(turn.getTenantId(), turn.getUserId(), session, Long.MAX_VALUE);
         if (prior != null && ACTIVE.contains(prior.getStatus())) {
             // 新实例已持有当前租约。短暂乱序继续拒绝，超期悬挂轮次只落失败，禁止重派。
@@ -60,11 +65,13 @@ public class RouteCoordinator {
     }
 
     /** 双重检查用于防止等锁过程中执行权过期。 */
-    private void checkOwned(long tenant, String user, long session, String token) {
-        if (!sessions.lockOwned(tenant, user, session)) {
+    private Session checkOwned(long tenant, String user, long session, String token) {
+        Session locked = sessions.lockOwned(tenant, user, session);
+        if (locked == null) {
             throw new BizException(ErrorCode.SESSION_BUSY);
         }
         lease.requireOwner(session, token);
+        return locked;
     }
 
     /** @return 当前轮独占的决策上下文。只接受直接前驱与已验证的来源指针。 */

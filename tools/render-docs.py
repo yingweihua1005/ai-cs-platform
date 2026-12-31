@@ -72,6 +72,7 @@ SPEC_ORDER = [
     "wecom-channel",
     "observability-baseline",
     "multi-instance-ha",
+    "web-console",  # 追加在末尾，保留已发布章节的锚点编号。
 ]
 
 # 需求文档 = 提案 + 全部增量规格
