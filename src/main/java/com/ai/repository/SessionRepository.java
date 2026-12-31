@@ -1,9 +1,13 @@
 package com.ai.repository;
 
+import com.ai.dto.SessionHistory;
 import com.ai.entity.Session;
 import com.ai.mapper.SessionMapper;
+import com.github.pagehelper.PageHelper;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -20,6 +24,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class SessionRepository extends BaseRepository<Session> {
 
+    private static final int PAGE_SIZE = 20;
+    private final SessionMapper mapper;
+
     /**
      * 构造器：注入 Session 对应的 mapper。
      *
@@ -27,13 +34,57 @@ public class SessionRepository extends BaseRepository<Session> {
      */
     public SessionRepository(SessionMapper mapper) {
         super(mapper);
+        this.mapper = mapper;
     }
 
-    /** 短事务串行化同一会话的轮次创建与终态提交，事务内不得调用模型。 */
-    public boolean lockOwned(long tenant, String user, long session) {
+    /**
+     * @param user 已认证用户
+     * @param number 合法页号
+     * @return 本人的侧栏页，不依赖实例缓存
+     */
+    public SessionHistory.Page<SessionHistory.Summary> recent(String user, int number) {
+        return page(number, () -> mapper.recent(user));
+    }
+
+    /**
+     * @param user 已认证用户
+     * @param sessionId 目标会话
+     * @param before 上一页最小轮次号，排他
+     * @return 未读范围的第一页
+     */
+    public SessionHistory.Page<SessionHistory.Message> messages(String user, long sessionId, Long before) {
+        return page(1, () -> mapper.messages(user, sessionId, before));
+    }
+
+    /**
+     * 同步执行分页查询，异常交给全局处理。禁用越界回退末页，避免重复展示。
+     * @param number 页码
+     * @param select 带稳定排序的查询
+     * @return 当前页与分页信息
+     */
+    private <T> SessionHistory.Page<T> page(int number, Supplier<List<T>> select) {
+        try {
+            // 当前 JSqlParser 与 PageHelper 自动 count 不兼容，使用原生 offsetPage 多读一行。
+            PageHelper.offsetPage((number - 1) * PAGE_SIZE, PAGE_SIZE + 1, false);
+            List<T> rows = select.get();
+            boolean more = rows.size() > PAGE_SIZE;
+            return new SessionHistory.Page<>(new ArrayList<>(rows.subList(0, Math.min(PAGE_SIZE, rows.size()))), more);
+        } finally {
+            PageHelper.clearPage();
+        }
+    }
+
+    /**
+     * 短事务串行化轮次创建与终态提交，事务内不得调用模型。
+     * @param tenant 当前租户
+     * @param user 当前用户
+     * @param session 目标会话
+     * @return 锁内读取的编号和状态，不归属当前主体时返回 null
+     */
+    public Session lockOwned(long tenant, String user, long session) {
         return getBaseMapper().selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Session>()
-                .select(Session::getId).eq(Session::getTenantId, tenant).eq(Session::getUserId, user)
-                .eq(Session::getId, session).last("FOR UPDATE")) != null;
+                .select(Session::getId, Session::getStatus).eq(Session::getTenantId, tenant).eq(Session::getUserId, user)
+                .eq(Session::getId, session).last("FOR UPDATE"));
     }
 
     /**

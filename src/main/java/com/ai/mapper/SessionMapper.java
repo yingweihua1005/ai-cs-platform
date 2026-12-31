@@ -1,11 +1,13 @@
 package com.ai.mapper;
 
+import com.ai.dto.SessionHistory;
 import com.ai.entity.Session;
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
@@ -19,6 +21,45 @@ import org.apache.ibatis.annotations.Select;
  */
 @Mapper
 public interface SessionMapper extends BaseMapper<Session> {
+
+    /**
+     * 先在本人轮次内聚合，再按首轮主键取标题。租户条件由统一拦截器注入各表，
+     * 只读有轮次的会话，避免提交被拒后残留的空行占据侧栏。
+     * @param user 登录用户
+     * @return 最近提问时间相同则按最新轮次编号倒序
+     */
+    @Options(timeout = 3)
+    @Select("""
+            SELECT CAST(s.id AS CHAR) AS sessionId, s.status, f.user_message AS title, r.lastActive
+            FROM session s JOIN (
+                SELECT t.session_id, MIN(t.id) AS firstId, MAX(t.id) AS lastId, MAX(t.created_at) AS lastActive
+                FROM turn t WHERE t.user_id=#{user} GROUP BY t.session_id
+            ) r ON r.session_id=s.id
+            JOIN turn f ON f.id=r.firstId AND f.user_id=s.user_id
+            WHERE s.user_id=#{user} ORDER BY r.lastActive DESC, r.lastId DESC
+            """)
+    List<SessionHistory.Summary> recent(@Param("user") String user);
+
+    /**
+     * 仅成功或失败终态可带最终答复，取消时的审计片段不进入 DTO。
+     * @param user 登录用户
+     * @param sessionId 已校验归属的会话
+     * @param before 早于该轮次，首次为空
+     * @return 最新一轮在前的问答
+     */
+    @Options(timeout = 3)
+    @Select("""
+            <script>
+            SELECT CAST(id AS CHAR) AS turnId, status, user_message AS question,
+                   CASE WHEN status IN ('SUCCEEDED','FAILED') THEN answer END AS answer,
+                   total_tokens AS totalTokens, model_calls AS modelCalls
+            FROM turn WHERE user_id=#{user} AND session_id=#{sessionId}
+            <if test="before != null">AND id &lt; #{before}</if>
+            ORDER BY id DESC
+            </script>
+            """)
+    List<SessionHistory.Message> messages(@Param("user") String user, @Param("sessionId") long sessionId,
+                                           @Param("before") Long before);
 
     /** 在排序与限量前过滤，避免历史积压导致新会话永远无法进入本批次。 */
     String SCOPE = "s.id >= #{minId} AND (#{account}='' OR CONCAT(s.tenant_id,':',s.user_id)=#{account}) AND ";

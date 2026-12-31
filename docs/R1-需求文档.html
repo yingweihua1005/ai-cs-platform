@@ -377,11 +377,60 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p11-a35">Scenario: 报告必须区分验证程度</a></li>
 <li class="lv3"><a href="#p11-a36">Requirement: 失去轮次租约后的提交保护</a></li>
 <li class="lv4"><a href="#p11-a37">Scenario: 旧执行在新租约接管后尝试提交</a></li>
+<li><a href="#part12">增量规格：web-console</a></li>
+<li class="lv2"><a href="#p12-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p12-a2">Requirement: 静态资源与页面入口</a></li>
+<li class="lv4"><a href="#p12-a3">Scenario: 直接访问对话页</a></li>
+<li class="lv4"><a href="#p12-a4">Scenario: 断网环境加载页面</a></li>
+<li class="lv3"><a href="#p12-a5">Requirement: 登录页与凭证传递</a></li>
+<li class="lv4"><a href="#p12-a6">Scenario: 登录成功后进入对话页</a></li>
+<li class="lv4"><a href="#p12-a7">Scenario: 口令错误提示</a></li>
+<li class="lv4"><a href="#p12-a8">Scenario: 未登录访问对话页</a></li>
+<li class="lv4"><a href="#p12-a9">Scenario: 凭证失效后重新登录</a></li>
+<li class="lv4"><a href="#p12-a10">Scenario: 登录后显示当前身份</a></li>
+<li class="lv4"><a href="#p12-a11">Scenario: 注销</a></li>
+<li class="lv4"><a href="#p12-a12">Scenario: 登录态跨实例有效</a></li>
+<li class="lv3"><a href="#p12-a13">Requirement: 提问与数据归属当前登录身份</a></li>
+<li class="lv4"><a href="#p12-a14">Scenario: 提问归属当前用户</a></li>
+<li class="lv4"><a href="#p12-a15">Scenario: 篡改身份参数无效</a></li>
+<li class="lv4"><a href="#p12-a16">Scenario: 只能看到自己的会话</a></li>
+<li class="lv4"><a href="#p12-a17">Scenario: 工具查询条件取自登录身份</a></li>
+<li class="lv3"><a href="#p12-a18">Requirement: 对话交互与流式渲染</a></li>
+<li class="lv4"><a href="#p12-a19">Scenario: 提交提问后流式显示</a></li>
+<li class="lv4"><a href="#p12-a20">Scenario: 终态后停止订阅</a></li>
+<li class="lv4"><a href="#p12-a21">Scenario: 断线续读</a></li>
+<li class="lv4"><a href="#p12-a22">Scenario: 同会话并发提交被拒</a></li>
+<li class="lv4"><a href="#p12-a23">Scenario: 提交失败可重试</a></li>
+<li class="lv4"><a href="#p12-a24">Scenario: 中断正在执行的轮次</a></li>
+<li class="lv3"><a href="#p12-a25">Requirement: 会话列表与切换</a></li>
+<li class="lv4"><a href="#p12-a26">Scenario: 切换会话加载历史</a></li>
+<li class="lv4"><a href="#p12-a27">Scenario: 分页浏览本人会话</a></li>
+<li class="lv4"><a href="#p12-a28">Scenario: 刷新恢复历史和在途轮次</a></li>
+<li class="lv4"><a href="#p12-a29">Scenario: 已关闭的会话只读</a></li>
+<li class="lv4"><a href="#p12-a30">Scenario: 非本人或历史读取失败</a></li>
+<li class="lv4"><a href="#p12-a31">Scenario: 新建会话</a></li>
+<li class="lv4"><a href="#p12-a32">Scenario: 会话列表不含其他租户数据</a></li>
+<li class="lv3"><a href="#p12-a33">Requirement: 侧栏可收缩</a></li>
+<li class="lv4"><a href="#p12-a34">Scenario: 收起侧栏</a></li>
+<li class="lv4"><a href="#p12-a35">Scenario: 展开侧栏</a></li>
+<li class="lv4"><a href="#p12-a36">Scenario: 刷新后保持收缩状态</a></li>
+<li class="lv4"><a href="#p12-a37">Scenario: 键盘可达</a></li>
+<li class="lv3"><a href="#p12-a38">Requirement: 版本号与版本更新记录</a></li>
+<li class="lv4"><a href="#p12-a39">Scenario: 版本号可见且可点击</a></li>
+<li class="lv4"><a href="#p12-a40">Scenario: 版本记录页展示历史</a></li>
+<li class="lv4"><a href="#p12-a41">Scenario: 新增版本只需改一处</a></li>
+<li class="lv4"><a href="#p12-a42">Scenario: 记录页可返回</a></li>
+<li class="lv3"><a href="#p12-a43">Requirement: 前端不持有业务事实</a></li>
+<li class="lv4"><a href="#p12-a44">Scenario: 工具名不写死在前端</a></li>
+<li class="lv4"><a href="#p12-a45">Scenario: 错误提示来自稳定错误码</a></li>
+<li class="lv3"><a href="#p12-a46">Requirement: 前端无跨请求进程内状态依赖</a></li>
+<li class="lv4"><a href="#p12-a47">Scenario: 多实例下会话连续</a></li>
+<li class="lv4"><a href="#p12-a48">Scenario: 事件流跨实例续读</a></li>
 </ul>
 </nav>
 <main class="main">
 <h1 class="doc-title">R1 需求文档（第一章 · 商用级 Agent 最小闭环）</h1>
-<p class="doc-meta">提案 + 10 份增量规格及验收场景</p>
+<p class="doc-meta">提案 + 11 份增量规格及验收场景</p>
 <div class="notice">
 <strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
 唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
@@ -879,9 +928,114 @@ li.gwt-a .kw { color: #6b21a8; }
 <h4 id="p11-a37" class="scn">Scenario: 旧执行在新租约接管后尝试提交</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">旧轮次未返回，另一个实例已持有同一会话的新令牌</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">旧轮次尝试保存 Redis 快照或发布终态</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">旧快照写入被拒绝，旧轮次不得发布与数据库持久状态矛盾的成功终态</span></li></ul>
 </section>
+<section class="part" id="part12">
+<div class="part-head"><div class="part-name">增量规格：web-console</div><div class="part-src">specs/web-console/spec.md</div></div>
+<h2 id="p12-a1">ADDED Requirements</h2>
+<blockquote>
+<p><strong>定位说明</strong>：本页是<strong>平台内部验证入口</strong>，供开发与运维人员以内部账号登录后验证链路，</p>
+<p>不是面向终端用户的客服界面，也不是坐席工作台。</p>
+<p>终端用户提问走开放接口（见 <code>open-api</code> 规格）；坐席接管会话属于 R2 范围。</p>
+<p>因此本页只要求「能登录、能提问、能看流式回复、能确认当前身份」，不追求功能完备。</p>
+</blockquote>
+<h3 id="p12-a2" class="req">Requirement: 静态资源与页面入口</h3>
+<p>系统 SHALL 将前端页面作为静态资源随应用一起部署，页面入口 MUST 由本应用直接提供，不依赖外部站点或 CDN；应用重启后页面仍可访问。</p>
+<h4 id="p12-a3" class="scn">Scenario: 直接访问对话页</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">应用已启动且静态资源已打包在 <code>src/main/resources/static/</code></span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">浏览器请求 <code>/</code> 或 <code>/index.html</code></span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">返回对话页面 HTML，页面引用的 CSS、JS 与 jQuery 均从本应用路径加载成功，不产生外部域名请求</span></li></ul>
+<h4 id="p12-a4" class="scn">Scenario: 断网环境加载页面</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">浏览器所在网络无法访问任何外部 CDN</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">打开对话页</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面样式与交互正常，无资源加载失败</span></li></ul>
+<h3 id="p12-a5" class="req">Requirement: 登录页与凭证传递</h3>
+<p>系统 SHALL 提供登录页，登录成功后保存凭证并用于后续所有 API 请求；凭证 MUST 不出现在 URL 中，未登录访问受保护页面 MUST 跳转登录页。</p>
+<p>登录是身份链路的起点：提问归属、会话列表、订单查询、长期记忆召回全部依赖「当前是谁」，因此登录 MUST 先于任何业务功能可用。</p>
+<h4 id="p12-a6" class="scn">Scenario: 登录成功后进入对话页</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于登录页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">提交正确的租户、账号与口令</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">凭证被保存，后续 API 请求携带该凭证，页面跳转到对话页</span></li></ul>
+<h4 id="p12-a7" class="scn">Scenario: 口令错误提示</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于登录页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">提交错误口令或不存在的账号</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面显示统一认证失败提示，不区分「账号不存在」与「口令错误」，且不自动清空已输入的租户与账号</span></li></ul>
+<h4 id="p12-a8" class="scn">Scenario: 未登录访问对话页</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">浏览器未持有有效凭证</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">直接访问对话页</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面跳转登录页，不渲染任何业务数据</span></li></ul>
+<h4 id="p12-a9" class="scn">Scenario: 凭证失效后重新登录</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已登录但凭证已过期</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面发起任意 API 请求</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面识别 401 并跳转登录页，同时清除本地失效凭证</span></li></ul>
+<h4 id="p12-a10" class="scn">Scenario: 登录后显示当前身份</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已成功登录</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">查看侧栏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏显示当前登录账号标识，用户能确认「现在是以谁的身份在提问」</span></li></ul>
+<h4 id="p12-a11" class="scn">Scenario: 注销</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已登录</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">点击退出登录</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">调用注销接口使凭证失效，清除本地凭证，跳转登录页；此后持旧凭证的请求返回 401</span></li></ul>
+<h4 id="p12-a12" class="scn">Scenario: 登录态跨实例有效</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">服务以 2 个实例运行，共享同一 Redis</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户在实例 1 登录后，页面后续请求落到实例 2</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">实例 2 正常识别身份，不要求重新登录</span></li></ul>
+<h3 id="p12-a13" class="req">Requirement: 提问与数据归属当前登录身份</h3>
+<p>系统 SHALL 以当前登录身份确定提问归属；前端 MUST NOT 允许用户指定或篡改身份标识，所有身份字段 SHALL 由后端从凭证解析。</p>
+<h4 id="p12-a14" class="scn">Scenario: 提问归属当前用户</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已登录</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">提交提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">请求不携带用户身份字段，轮次记录的租户与用户由后端从凭证解析得出</span></li></ul>
+<h4 id="p12-a15" class="scn">Scenario: 篡改身份参数无效</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已登录</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">请求体中额外携带他人的 <code>userId</code> 或 <code>tenantId</code></span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">后端忽略这些字段，仍按凭证身份处理，轮次归属不发生改变</span></li></ul>
+<h4 id="p12-a16" class="scn">Scenario: 只能看到自己的会话</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">数据库中存在多个用户的会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户登录后查看侧栏会话列表</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">列表仅显示该用户在该租户下的会话</span></li></ul>
+<h4 id="p12-a17" class="scn">Scenario: 工具查询条件取自登录身份</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已登录并提问「我的订单」</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">Agent 调用订单查询工具</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">工具收到的身份上下文由平台注入且与登录身份一致，用户无法通过构造提问获取他人数据（机制保证见 <code>tool-calling</code> 规格）</span></li></ul>
+<h3 id="p12-a18" class="req">Requirement: 对话交互与流式渲染</h3>
+<p>系统 SHALL 提供提问输入与流式答复渲染；用户提交提问后 MUST 先拿到 <code>turnId</code> 再订阅 SSE，答复文本 MUST 增量追加显示而非整段替换。</p>
+<h4 id="p12-a19" class="scn">Scenario: 提交提问后流式显示</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已登录并位于对话页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">提交一条提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面调用提交接口拿到 <code>turnId</code>，随后订阅该轮次的事件流，答复文本随 <code>delta</code> 事件逐段追加显示</span></li></ul>
+<h4 id="p12-a20" class="scn">Scenario: 终态后停止订阅</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">轮次事件流已收到终态事件</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面处理该终态事件</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">关闭 SSE 连接，输入框恢复可用，不再发起新的订阅请求</span></li></ul>
+<h4 id="p12-a21" class="scn">Scenario: 断线续读</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">SSE 连接在收到序号 1~5 的事件后中断</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面以 <code>after=5</code> 重新订阅</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">只补发序号 6 及之后的事件，页面已显示内容不被重复追加</span></li></ul>
+<h4 id="p12-a22" class="scn">Scenario: 同会话并发提交被拒</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">上一条提问仍在流式输出中</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户再次提交新提问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面按后端返回的「会话处理中」提示用户，等待当前轮次终态后再允许提交</span></li></ul>
+<h4 id="p12-a23" class="scn">Scenario: 提交失败可重试</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">提交接口返回失败（限流、容量耗尽、依赖不可用等）</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面收到失败响应</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">显示稳定错误提示并保留用户已输入内容，输入框恢复可用，用户可修改后重新提交</span></li></ul>
+<h4 id="p12-a24" class="scn">Scenario: 中断正在执行的轮次</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">轮次正在流式输出</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户点击中断</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面调用中断接口，后续不再追加新片段，输入框恢复可用</span></li></ul>
+<h3 id="p12-a25" class="req">Requirement: 会话列表与切换</h3>
+<p>系统 SHALL 在侧栏展示会话列表并支持新建与切换；列表 MUST 仅包含当前租户当前用户的会话。</p>
+<h4 id="p12-a26" class="scn">Scenario: 切换会话加载历史</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">侧栏存在多个历史会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户点击其中一条</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主区域切换为该会话并加载其历史消息，URL 或页面状态可标识当前会话</span></li></ul>
+<h4 id="p12-a27" class="scn">Scenario: 分页浏览本人会话</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">当前用户打开对话页或加载更多会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">按最近一轮时间倒序、同秒以轮次编号倒序展示有消息的会话，每页 20 条，显示首问摘要、会话编号和关闭状态</span></li></ul>
+<h4 id="p12-a28" class="scn">Scenario: 刷新恢复历史和在途轮次</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">刷新已选会话或点击历史条目</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面按时间顺序回显最近 20 轮问答，支持加载更早轮次，恢复在途轮次不重新提交，切换时迟到的结果不串入当前会话</span></li></ul>
+<h4 id="p12-a29" class="scn">Scenario: 已关闭的会话只读</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户打开已关闭会话或从旧窗口继续向它提交新轮次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">可查阅历史，输入区禁用，服务端拒绝新轮次；仍可新建会话</span></li></ul>
+<h4 id="p12-a30" class="scn">Scenario: 非本人或历史读取失败</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户尝试恢复其他账号、其他租户的会话或查询发生故障</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">越权统一返回 404 且无内容；故障明确提示并允许重试，不把读取失败当作空历史</span></li></ul>
+<h4 id="p12-a31" class="scn">Scenario: 新建会话</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于任意会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">点击「新对话」</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主区域清空为空白对话态，后续提交将创建新会话</span></li></ul>
+<h4 id="p12-a32" class="scn">Scenario: 会话列表不含其他租户数据</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">数据库中存在多个租户的会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户登录后查看侧栏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">列表仅显示当前租户当前用户的会话</span></li></ul>
+<h3 id="p12-a33" class="req">Requirement: 侧栏可收缩</h3>
+<p>系统 SHALL 支持侧栏收起与展开，收起后 MUST 有可见的展开入口；收缩状态在页面刷新后 MUST 保持。</p>
+<h4 id="p12-a34" class="scn">Scenario: 收起侧栏</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">侧栏处于展开状态</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户点击收起按钮</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏隐藏、主区域占满可用宽度，页面出现展开按钮</span></li></ul>
+<h4 id="p12-a35" class="scn">Scenario: 展开侧栏</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">侧栏处于收起状态</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户点击展开按钮</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏重新显示，主区域宽度相应收窄</span></li></ul>
+<h4 id="p12-a36" class="scn">Scenario: 刷新后保持收缩状态</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已将侧栏收起</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">刷新页面</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏仍为收起状态</span></li></ul>
+<h4 id="p12-a37" class="scn">Scenario: 键盘可达</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户使用键盘操作</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">焦点移到收起/展开按钮并按下回车或空格</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏状态切换，且焦点不丢失到不可见元素</span></li></ul>
+<h3 id="p12-a38" class="req">Requirement: 版本号与版本更新记录</h3>
+<p>系统 SHALL 在界面项目名后显示当前版本号，点击版本号 MUST 进入版本更新记录页；版本数据 MUST 单一来源，侧栏与记录页显示的当前版本 MUST 一致。</p>
+<h4 id="p12-a39" class="scn">Scenario: 版本号可见且可点击</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于对话页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">查看侧栏项目名区域</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">项目名后显示当前版本号，点击后进入版本更新记录页</span></li></ul>
+<h4 id="p12-a40" class="scn">Scenario: 版本记录页展示历史</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户进入版本更新记录页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面加载完成</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">按版本倒序展示各版本号、日期与更新内容，当前版本与侧栏显示一致</span></li></ul>
+<h4 id="p12-a41" class="scn">Scenario: 新增版本只需改一处</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">需要发布新版本</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">在版本数据源中新增一条记录并置于首位</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏版本号与版本记录页同时显示新版本，无需修改页面结构或样式</span></li></ul>
+<h4 id="p12-a42" class="scn">Scenario: 记录页可返回</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于版本更新记录页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">点击返回入口</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">回到对话页</span></li></ul>
+<h3 id="p12-a43" class="req">Requirement: 前端不持有业务事实</h3>
+<p>前端 MUST NOT 维护工具名清单、模型名清单或任何业务映射；前端 SHALL 只按后端返回的稳定契约渲染，契约变更 MUST 由后端单方面决定。</p>
+<h4 id="p12-a44" class="scn">Scenario: 工具名不写死在前端</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">页面需要展示某轮次调用过的工具</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面渲染该信息</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">工具名称来自后端事件或诊断数据，前端代码中不存在工具名常量表</span></li></ul>
+<h4 id="p12-a45" class="scn">Scenario: 错误提示来自稳定错误码</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">后端返回业务失败</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面展示错误提示</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">提示文案来自后端返回的稳定错误码对应消息，前端不自行推断失败原因</span></li></ul>
+<h3 id="p12-a46" class="req">Requirement: 前端无跨请求进程内状态依赖</h3>
+<p>前端 MUST NOT 依赖后端单实例内存状态；同一用户连续请求落到不同实例时，页面功能 MUST 一致。</p>
+<h4 id="p12-a47" class="scn">Scenario: 多实例下会话连续</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">服务以 2 个实例运行，前端请求被负载均衡分发</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户登录、提交提问、订阅事件、切换会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">全部功能正常，凭证与会话状态由共享存储承载，不出现「换实例就丢登录」或「换实例事件流中断」</span></li></ul>
+<h4 id="p12-a48" class="scn">Scenario: 事件流跨实例续读</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户在实例 1 提交提问并开始订阅</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">后续事件由实例 2 产生</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面仍能收到完整事件流直至终态</span></li></ul>
+</section>
 
 <div class="footer">
-生成时间：2026-12-16 23:18:08 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-31 18:21:11 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

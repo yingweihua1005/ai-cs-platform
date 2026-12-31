@@ -162,14 +162,15 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p1-a13">4.6 上下文/记忆</a></li>
 <li class="lv3"><a href="#p1-a14">4.7 渠道接入（企微智能机器人 · 长连接）</a></li>
 <li class="lv3"><a href="#p1-a15">4.9 网页控制台（web-console · 内部验证入口）</a></li>
-<li class="lv2"><a href="#p1-a16">5. 多实例语义与故障降级</a></li>
-<li class="lv3"><a href="#p1-a17">5.1 共享存储故障降级矩阵（必须显式决策，禁止默认行为）</a></li>
-<li class="lv3"><a href="#p1-a18">5.2 优雅停机与健康探针</a></li>
-<li class="lv3"><a href="#p1-a19">5.3 并发容量与背压</a></li>
-<li class="lv2"><a href="#p1-a20">6. 可观测与配置</a></li>
-<li class="lv2"><a href="#p1-a21">7. 测试策略（实现后执行，本阶段不出报告）</a></li>
-<li class="lv2"><a href="#p1-a22">8. 风险与待确认项</a></li>
-<li class="lv2"><a href="#p1-a23">9. 容量与高可用目标</a></li>
+<li class="lv3"><a href="#p1-a16">4.10 网页会话历史（10.7）</a></li>
+<li class="lv2"><a href="#p1-a17">5. 多实例语义与故障降级</a></li>
+<li class="lv3"><a href="#p1-a18">5.1 共享存储故障降级矩阵（必须显式决策，禁止默认行为）</a></li>
+<li class="lv3"><a href="#p1-a19">5.2 优雅停机与健康探针</a></li>
+<li class="lv3"><a href="#p1-a20">5.3 并发容量与背压</a></li>
+<li class="lv2"><a href="#p1-a21">6. 可观测与配置</a></li>
+<li class="lv2"><a href="#p1-a22">7. 测试策略（实现后执行，本阶段不出报告）</a></li>
+<li class="lv2"><a href="#p1-a23">8. 风险与待确认项</a></li>
+<li class="lv2"><a href="#p1-a24">9. 容量与高可用目标</a></li>
 <li><a href="#part2">任务清单（可执行、可追溯到验收场景）</a></li>
 <li class="lv2"><a href="#p2-a2">0. 工程与 SDD 骨架</a></li>
 <li class="lv2"><a href="#p2-a3">1. 数据层与租户（tenant-auth）</a></li>
@@ -372,7 +373,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li>不维护工具名清单、模型名清单或任何业务映射——工具名称来自后端事件/诊断数据。</li><li>错误提示文案来自后端稳定错误码对应消息，前端不自行推断失败原因。</li><li>前端只按后端契约渲染，契约变更由后端单方面决定。</li></ul>
 <p><strong>与多实例的关系</strong>：前端不依赖任何后端单实例内存态。 凭证与会话在 Redis，事件流经 Redis Pub/Sub 跨实例广播—— 所以「提交在实例 1、事件由实例 2 产生」仍能收到完整流（由 <code>web-console</code> 规格的多实例场景保证）。</p>
 <p><strong>登录页与鉴权的边界</strong>：登录页本身是公开资源（<code>/login</code> 免鉴权）， 其余页面与全部 <code>/api/**</code> 需凭证。未登录访问 <code>/</code> 直接跳 <code>/login</code>，不渲染业务数据。</p>
-<h2 id="p1-a16">5. 多实例语义与故障降级</h2>
+<h3 id="p1-a16">4.10 网页会话历史（10.7）</h3>
+<ul><li>登录凭证决定用户，MyBatis-Plus 注入租户。GET /api/session?page=1 聚合本人有轮次的会话，以最新提问时间、轮次 ID 倒序排列。标题取脱敏首问，不依赖新建时的默认标题。</li><li>GET /api/session/{id}/turns?before=轮次号 在只读事务中校验归属并读取早于指定 ID 的最近一页，首次省略 before。两类查询均使用 PageHelper，每页 20 条。自动 count 会在当前解析器组合下触发 NoSuchMethodError，使用 offsetPage 关闭计数并多取一行判断是否有下一页。按会话内受租约保护的轮次 ID 倒取、正序回显。仅返回本人问答、状态和计量，隐藏中断片段，不依赖诊断权限。接口禁止缓存。</li><li>浏览器仅保存标签页选中的会话 ID，刷新独立查详情，切换取消旧请求。当前轮仍执行时恢复订阅，不重发提问。新建延续显式关闭语义，切换不关闭。关闭后只读，在创建轮次的行锁内检查状态，允许已受理的轮次正常收口。</li><li>实例共享 MySQL 和 Redis，读取失败返回错误并提供重试；未认证 401，越权或不存在 404，已关闭拒绝新轮次 409。无额外表或浏览器消息缓存。</li></ul>
+<h2 id="p1-a17">5. 多实例语义与故障降级</h2>
 <table>
 <thead>
 <tr><th>状态</th><th>存放</th><th>多实例保障</th></tr>
@@ -390,7 +393,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </tbody>
 </table>
 <p><strong>渠道层的单点语义（必须显式承认）</strong>：长连接是全局单例，持连接实例故障到租约过期之间 渠道不可用（秒级窗口）。这是官方协议约束，不是本设计取舍。缓解手段：租约 TTL 取短 + 看门狗续期 + 待命实例快速接管；连接断开事件触发立即重连。执行能力不受影响—— 非连接实例仍可正常处理 HTTP/SSE 链路的轮次。</p>
-<h3 id="p1-a17">5.1 共享存储故障降级矩阵（必须显式决策，禁止默认行为）</h3>
+<h3 id="p1-a18">5.1 共享存储故障降级矩阵（必须显式决策，禁止默认行为）</h3>
 <table>
 <thead>
 <tr><th>故障</th><th>降级行为</th><th>理由</th></tr>
@@ -407,15 +410,15 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>单实例崩溃</td><td>其余实例继续服务；租约 TTL 到期后可接管；悬挂轮次由超时补偿收口</td><td>多实例高可用的基本要求</td></tr>
 </tbody>
 </table>
-<h3 id="p1-a18">5.2 优雅停机与健康探针</h3>
+<h3 id="p1-a19">5.2 优雅停机与健康探针</h3>
 <ul><li><strong>优雅停机</strong>（SIGTERM）：置「不再接收新轮次」→ 在途轮次在宽限期内收口到明确终态并发布事件 → 主动释放会话租约与企微连接租约（<strong>主动释放让备实例立即接管，不必等 TTL</strong>） → 关闭 Kafka 消费者（触发 rebalance）→ 超出宽限期强制标记中断终态。 强制 kill 场景靠租约 TTL + 超时补偿兜底，不留永久「处理中」轮次。</li><li><strong>探针</strong>：liveness 只反映进程自身（避免依赖抖动引发重启风暴）； readiness 反映 Redis/MySQL/Kafka/模型可达性，未就绪即从负载均衡摘除但不退出进程。</li></ul>
-<h3 id="p1-a19">5.3 并发容量与背压</h3>
+<h3 id="p1-a20">5.3 并发容量与背压</h3>
 <ul><li>轮次执行池：有界线程池 + 有界队列 + 明确拒绝策略（返回可重试容量错误），禁止无界排队。</li><li>模型并发、DB 连接池、Redis 连接池、Kafka 消费者并发：全部有界配置，按实例独立生效。</li><li><strong>租户级配额</strong>：防止单一租户打满全局容量拖垮其他租户。</li><li>容量参数集中在配置里，扩容单机吞吐不改代码。</li><li>内存与连接数在高压下必须稳定在配置上限内，不允许持续增长至 OOM。</li></ul>
-<h2 id="p1-a20">6. 可观测与配置</h2>
+<h2 id="p1-a21">6. 可观测与配置</h2>
 <ul><li>Micrometer + Prometheus registry，指标名 <code>aics_turn_total</code>、<code>aics_model_call_ms</code>、 <code>aics_tool_call_total</code>、<code>aics_guard_block_total</code>、<code>aics_rate_limit_total</code>、<code>aics_model_degraded_total</code>。 现有 <code>cs-prometheus</code> 抓取 7070 的 <code>/actuator/prometheus</code>，<strong>本工程不启动也不占用 9090</strong>。</li><li>配置类：<code>AiCsProperties</code> 顶层 + <code>ModelProperties</code> / <code>ChannelProperties</code> / <code>McpProperties</code> / <code>GuardProperties</code> / <code>MemoryProperties</code> 等嵌套，全部 <code>@ConfigurationProperties(prefix="ai.cs")</code>， 启动 <code>@Validated</code> + 显式 fail-fast 检查。后期 Apollo 迁移只换配置源，不动业务代码。</li><li><code>application.yml</code> 明文密钥仅本地；<code>.gitignore</code> 排除 <code>application-local.yml</code>，避免误提交。</li></ul>
-<h2 id="p1-a21">7. 测试策略（实现后执行，本阶段不出报告）</h2>
+<h2 id="p1-a22">7. 测试策略（实现后执行，本阶段不出报告）</h2>
 <ol><li><strong>单元层</strong>：守卫规则、脱敏、租户处理器、幂等键、压缩收益守卫。</li><li><strong>集成层</strong>：MyBatis-Plus 真实 MySQL、Redis 租约/限流、MCP <code>tools/list</code> 与真实工具调用、 两个真实模型的流式调用、SSE 断线续读。</li><li><strong>E2E 层</strong>（真实链路，非 mock）：</li><ul><li>登录 → 提交 → SSE 逐字 → 终态 → 诊断可回查</li><li>注入攻击被拦且无模型调用记录</li><li>模型自主调用 <code>get_order</code> 并基于真实订单数据作答</li><li>多轮指代接续、会话关闭蒸馏、新会话召回长期记忆</li><li>幂等重提、并发租约、中断、模型全失败兜底</li><li>渠道（企微长连接）：连接选主、订阅、入站解析与去重、身份映射、增量转全量节流推送、终态收口</li></ul><li><strong>多实例 E2E</strong>：起 2 个实例（7070 + 7071）共享同一 Redis/MySQL，验证凭证共享、租约互斥、 事件不重不漏、跨实例 SSE 实时推送、企微连接选主与主备接管、故障转移。</li><li><strong>容量与高可用验收</strong>（见 §9）：多实例压测 + 故障注入 + 优雅停机。</li><li>通过后输出 <code>docs/R1-测试报告.md</code>，明确区分「已端到端验证 / 仅验证局部 / 未验证」。</li></ol>
-<h2 id="p1-a22">8. 风险与待确认项</h2>
+<h2 id="p1-a23">8. 风险与待确认项</h2>
 <table>
 <thead>
 <tr><th>#</th><th>事项</th><th>影响</th><th>处理</th></tr>
@@ -440,7 +443,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>17</td><td>企微渠道属渠道适配，与 Agent 技术正交且工作量大（8 Requirement / 27 Scenario）</td><td>占用 R1 大量实现与验证成本</td><td>待用户确认是否留在 R1；HTTP 接入 + 内部验证页已足够验证完整 Agent 链路</td></tr>
 </tbody>
 </table>
-<h2 id="p1-a23">9. 容量与高可用目标</h2>
+<h2 id="p1-a24">9. 容量与高可用目标</h2>
 <p><strong>设计原则</strong>：容量能力靠「无状态 + 共享存储 + 有界资源 + 明确背压 + 水平扩容」实现， 不靠单机堆硬件。所有容量参数有界、可配、按实例独立生效。</p>
 <p><strong>待用户拍板的绝对指标</strong>（未定前不写入代码默认值，配置项先留占位）：</p>
 <table>
@@ -502,7 +505,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <p><strong>前置依赖</strong>：本组任务依赖第 1 组（登录鉴权）与第 2 组（轮次提交 + SSE）。</p>
 <p>后端契约未就绪前，页面只能做到静态骨架，无法真实对话——不得用假数据冒充。</p>
 </blockquote>
-<ul><li class="task"><span class="box"></span><span class="txt">10.1 静态资源与页面入口：jQuery 走 <code>org.webjars:jquery:3.7.1</code>（不用 CDN）， <code>index.html</code> / <code>login-page.html</code> / <code>changelog.html</code> / <code>css/app.css</code> 就位。 判据：<code>mvn spring-boot:run</code> 后 <code>/</code>、<code>/login</code>、<code>/changelog.html</code> 均可访问； 浏览器 Network 面板无外部域名请求；断网环境样式与交互正常。</span></li><li class="task"><span class="box"></span><span class="txt">10.2 登录页：租户 + 账号 + 口令表单，提交 <code>POST /api/auth/login</code>，成功后保存凭证并跳对话页。 判据：登录成功进入对话页且侧栏显示当前账号标识；口令错误显示统一提示且不清空已输入的租户与账号； 凭证存 <code>localStorage</code> 且不出现在 URL 中。</span></li><li class="task"><span class="box"></span><span class="txt">10.3 鉴权态处理：未登录访问受保护页面跳登录页；任意 API 返回 401 时清凭证并跳登录页；注销调用后端使凭证失效。 判据：三种情况均正确跳转；注销后持旧凭证请求返回 401。</span></li><li class="task"><span class="box"></span><span class="txt">10.4 对话页布局：左侧可收缩侧栏（品牌区含版本号入口与收起按钮、导航、会话列表、退出登录）+ 主对话区。 判据：收起后侧栏隐藏、主区域占满、出现展开按钮；展开后恢复； 状态存 <code>sessionStorage</code> 且刷新后保持；按钮可键盘操作且焦点不丢失。</span></li><li class="task"><span class="box"></span><span class="txt">10.5 提问与流式渲染：提交拿 <code>turnId</code>（前端生成幂等键）→ 订阅 SSE → <code>delta</code> 增量追加 → 终态关闭订阅。 判据：答复文本逐段追加而非整段替换；终态后输入框恢复可用且不再发起订阅； 连接中断后以已收最大 <code>seq</code> 续读且不重复追加。</span></li><li class="task"><span class="box"></span><span class="txt">10.6 提交失败与并发保护：限流 / 容量耗尽 / 依赖不可用 / 会话处理中四类失败均有稳定提示； 上一轮未终态时禁止再次提交；支持中断正在执行的轮次。 判据：四类失败提示文案来自后端错误码；失败后保留用户输入且可重试； 中断后不再追加新片段且输入框恢复可用。</span></li><li class="task"><span class="box"></span><span class="txt">10.7 会话列表与切换：侧栏展示当前租户当前用户的会话，支持新建与切换。 判据：切换会话加载其历史消息；新建会话进入空白态；列表不含其他租户或其他用户数据。</span></li><li class="task"><span class="box"></span><span class="txt">10.8 版本号与版本更新记录：侧栏项目名后显示版本号，点击进入 <code>/changelog.html</code>； 版本数据单一来源（<code>js/releases.js</code> 数组），侧栏与记录页共用。 判据：点击版本号进入记录页；记录页按版本倒序展示版本号/日期/更新内容，当前版本与侧栏一致； 在数组首位新增一条后两处同时更新，无需改页面结构或样式；记录页可返回对话页。</span></li><li class="task"><span class="box"></span><span class="txt">10.9 前端不持有业务事实：代码中无工具名清单、模型名清单或业务映射；错误文案来自后端错误码。 判据：全局搜索前端代码无业务常量表；错误提示全部来自接口返回消息。</span></li><li class="task"><span class="box"></span><span class="txt">10.10 前端多实例验证：双实例（7070/7071）+ 负载均衡，登录、提问、订阅、切换会话全流程正常。 判据：换实例不丢登录态；事件流跨实例完整收到终态；无「换实例就中断」。</span></li><li class="task"><span class="box"></span><span class="txt">10.11 身份不可篡改验证：请求体伪造 <code>userId</code> / <code>tenantId</code> 无效；只能看到自己的会话与订单。 判据：伪造字段被忽略，轮次归属不变；跨用户会话不可见；「我的订单」查询条件取自登录凭证。</span></li></ul>
+<ul><li class="task"><span class="box"></span><span class="txt">10.1 静态资源与页面入口：jQuery 走 <code>org.webjars:jquery:3.7.1</code>（不用 CDN）， <code>index.html</code> / <code>login-page.html</code> / <code>changelog.html</code> / <code>css/app.css</code> 就位。 判据：<code>mvn spring-boot:run</code> 后 <code>/</code>、<code>/login</code>、<code>/changelog.html</code> 均可访问； 浏览器 Network 面板无外部域名请求；断网环境样式与交互正常。</span></li><li class="task"><span class="box"></span><span class="txt">10.2 登录页：租户 + 账号 + 口令表单，提交 <code>POST /api/auth/login</code>，成功后保存凭证并跳对话页。 判据：登录成功进入对话页且侧栏显示当前账号标识；口令错误显示统一提示且不清空已输入的租户与账号； 凭证存 <code>localStorage</code> 且不出现在 URL 中。</span></li><li class="task"><span class="box"></span><span class="txt">10.3 鉴权态处理：未登录访问受保护页面跳登录页；任意 API 返回 401 时清凭证并跳登录页；注销调用后端使凭证失效。 判据：三种情况均正确跳转；注销后持旧凭证请求返回 401。</span></li><li class="task"><span class="box"></span><span class="txt">10.4 对话页布局：左侧可收缩侧栏（品牌区含版本号入口与收起按钮、导航、会话列表、退出登录）+ 主对话区。 判据：收起后侧栏隐藏、主区域占满、出现展开按钮；展开后恢复； 状态存 <code>sessionStorage</code> 且刷新后保持；按钮可键盘操作且焦点不丢失。</span></li><li class="task"><span class="box"></span><span class="txt">10.5 提问与流式渲染：提交拿 <code>turnId</code>（前端生成幂等键）→ 订阅 SSE → <code>delta</code> 增量追加 → 终态关闭订阅。 判据：答复文本逐段追加而非整段替换；终态后输入框恢复可用且不再发起订阅； 连接中断后以已收最大 <code>seq</code> 续读且不重复追加。</span></li><li class="task"><span class="box"></span><span class="txt">10.6 提交失败与并发保护：限流 / 容量耗尽 / 依赖不可用 / 会话处理中四类失败均有稳定提示； 上一轮未终态时禁止再次提交；支持中断正在执行的轮次。 判据：四类失败提示文案来自后端错误码；失败后保留用户输入且可重试； 中断后不再追加新片段且输入框恢复可用。</span></li><li class="task done"><span class="box"></span><span class="txt">10.7 会话列表与切换：侧栏展示当前租户当前用户的会话，支持新建与切换。 判据：切换会话加载其历史消息；新建会话进入空白态；列表不含其他租户或其他用户数据。 补充判据（AT-WEB-107）：首问摘要与最近活动排序、会话和消息分页、刷新回显及在途恢复、关闭只读、越权拒绝、双实例切换均有真实运行证据。 验收记录（2026-12-31）：Chromium 经本机 Nginx 7073 访问 7071/7072，复用真实 MySQL、Redis、Kafka。 两页 40 条，原会话 3307 切换与刷新均回显 2 轮；新会话 3351 的轮次 786 在 7071 受理， RUNNING 时刷新，7072 续订并收口，单次模型调用，回复与落库一致；双标签互不串话。 隔离临时租户的真实守卫链路验证历史 20+1 轮顺序、重复提交、重复关闭，验证后清理。 无登录 401、非法页码 400、跨用户和跨租户 404、关闭后追加 409，快速切换和错误后重新选择通过。 回归入口 <code>python3 tools/session-history-e2e.py --help</code>，默认只读，<code>--live</code> 显式启用真实提问。 本次仅覆盖网页 HTTP 与 SSE，不涉及企微、容量压测和故障注入。</span></li><li class="task"><span class="box"></span><span class="txt">10.8 版本号与版本更新记录：侧栏项目名后显示版本号，点击进入 <code>/changelog.html</code>； 版本数据单一来源（<code>js/releases.js</code> 数组），侧栏与记录页共用。 判据：点击版本号进入记录页；记录页按版本倒序展示版本号/日期/更新内容，当前版本与侧栏一致； 在数组首位新增一条后两处同时更新，无需改页面结构或样式；记录页可返回对话页。</span></li><li class="task"><span class="box"></span><span class="txt">10.9 前端不持有业务事实：代码中无工具名清单、模型名清单或业务映射；错误文案来自后端错误码。 判据：全局搜索前端代码无业务常量表；错误提示全部来自接口返回消息。</span></li><li class="task"><span class="box"></span><span class="txt">10.10 前端多实例验证：双实例（7070/7071）+ 负载均衡，登录、提问、订阅、切换会话全流程正常。 判据：换实例不丢登录态；事件流跨实例完整收到终态；无「换实例就中断」。</span></li><li class="task"><span class="box"></span><span class="txt">10.11 身份不可篡改验证：请求体伪造 <code>userId</code> / <code>tenantId</code> 无效；只能看到自己的会话与订单。 判据：伪造字段被忽略，轮次归属不变；跨用户会话不可见；「我的订单」查询条件取自登录凭证。</span></li></ul>
 <h2 id="p2-a14">11. 横切门禁（每一组交付前都必须重跑，不是最后才做）</h2>
 <ul><li class="task"><span class="box"></span><span class="txt">11.1 三层中文注释：类级（职责/生命周期/并发语义）、方法级（参数/返回/异常与降级/幂等/跨线程）、 方法体内关键分支（为什么这么判断、降级理由、关键常量由来、多实例状态归属）。 判据：抽查无裸方法；改逻辑未同步注释视为未完成。</span></li><li class="task"><span class="box"></span><span class="txt">11.2 阿里 Java 规范违规清零。 判据：静态检查违规数为 0；重点项（线程池不用 <code>Executors</code>、<code>ThreadLocal</code> 回收、日志占位符、 禁止 <code>SELECT *</code>、异常不吞）全部满足。</span></li><li class="task"><span class="box"></span><span class="txt">11.3 Lombok 安全：含密钥/凭证的字段（<code>apiKey</code>/<code>secret</code>/<code>password</code>/<code>token</code>）必须加 <code>@ToString.Exclude</code>； <code>maven-compiler-plugin</code> 必须声明 <code>annotationProcessorPaths</code>。 判据：抽查所有敏感字段均有该注解；实测 <code>toString()</code> 输出不含密钥明文； 编译后 <code>javap</code> 确认 Lombok 生成的访问器存在（不是静默失效）。</span></li><li class="task"><span class="box"></span><span class="txt">11.4 无替身：无硬编码假数据、无内存 Map 冒充数据库、无模拟模型、无空返回/占位实现绕过阻塞。 判据：遇到环境阻塞时停下如实报告，不自造接口；代码中无「临时替身」标记残留。</span></li><li class="task"><span class="box"></span><span class="txt">11.5 无 JVM 内存态承载全局一致状态。 判据：与 9.1 审查清单一致；新增共享状态必须落 Redis/MySQL/Kafka。</span></li><li class="task"><span class="box"></span><span class="txt">11.6 fail-fast / fail-closed 按矩阵执行，无静默降级。 判据：关键依赖缺失启动失败；共享存储故障拒绝服务；非关键依赖降级有告警。</span></li><li class="task"><span class="box"></span><span class="txt">11.7 幂等与多实例语义：重复请求不产生重复副作用；序号/ID 全局唯一。 判据：重复提交、重复消费、重复关闭三类均有幂等验证。</span></li><li class="task"><span class="box"></span><span class="txt">11.8 安全与隐私基线：日志与落库无密钥、无未脱敏 PII。 判据：抽查日志与诊断详情；密钥只出现在配置中。</span></li><li class="task"><span class="box"></span><span class="txt">11.9 规格追溯：每条 Requirement 的验收场景都有对应测试或真实运行记录。 判据：抽查若干条 <code>Scenario</code> 能定位到测试方法名或验证记录；无孤儿场景。</span></li><li class="task"><span class="box"></span><span class="txt">11.10 文档同步：工件与 HTML 一致。 判据：<code>python3 tools/render-docs.py --check</code> 通过；<code>openspec validate --all --strict</code> 通过。 （进度备注 2026-12-06：今日随合并式链路交付重跑均通过；本条为每次交付的常设门禁， 以最近一次重跑结果为准，不随单项任务勾选。）</span></li></ul>
 <h2 id="p2-a15">12. E2E 自测与测试报告（最后执行）</h2>
@@ -510,7 +513,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-16 23:18:08 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-31 18:20:51 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

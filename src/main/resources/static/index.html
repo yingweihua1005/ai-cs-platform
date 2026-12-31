@@ -18,15 +18,17 @@
       <div class="name">AI 平台 <a href="/changelog.html" class="ver" id="sidebarVer" title="查看更新记录">—</a></div>
       <button id="collapseBtn" title="收起侧栏" aria-label="收起侧栏">«</button>
     </div>
-    <div class="nav">
-      <div class="section">会话</div>
-      <div class="session-item active" id="currentSessionItem">新会话</div>
-    </div>
+    <button id="newSessionBtn">＋ 新会话</button>
+    <nav class="nav" aria-label="历史会话">
+      <div class="section">最近会话</div>
+      <div id="sessionList"></div>
+      <div id="listStatus" role="status"></div>
+      <button id="moreSessions" hidden>加载更多会话</button>
+    </nav>
     <div class="sidebar-foot">
       <div class="who" id="whoText">—</div>
       <button id="diagnosisBtn" hidden>诊断面板</button>
       <button id="memoryBtn">长期记忆</button>
-      <button id="newSessionBtn">新会话</button>
       <button id="logoutBtn">退出登录</button>
     </div>
   </aside>
@@ -49,6 +51,8 @@
       <div class="mp-list" id="mpList"><div class="mp-empty">加载中…</div></div>
     </div>
 
+    <div id="historyStatus" role="status"></div>
+    <button id="olderMessages" hidden>查看更早的消息</button>
     <div id="messages"></div>
     <div class="composer">
       <div class="inner">
@@ -76,7 +80,7 @@
   }
 
   // 当前会话 ID：null 表示下一轮新建会话；多轮记忆靠它复用同一会话槽。
-  // 只引用本页实际收到成功终态的轮次，后端仍校验用户、会话和紧邻关系。
+  // 仅引用当前视图中实际收到或回显的最后一轮成功答复，后端复核归属和紧邻关系。
   var receivedTurn = null;
   var sessionId = sessionStorage.getItem('aics_session') || null;
   // tasks 2.10：当前在途轮次 ID（null=无在途）。停止按钮据此广播取消。
@@ -93,6 +97,8 @@
     options.headers['Authorization'] = 'Bearer ' + token;
     return fetch(url, options).then(function (resp) {
       if (resp.status === 401) {
+        if (token !== localStorage.getItem('aics_token')) { throw new Error('登录身份已变更'); }
+        sessionStorage.removeItem('aics_session');
         localStorage.removeItem('aics_token');
         localStorage.removeItem('aics_who');
         location.replace('/login');
@@ -112,7 +118,167 @@
   function refreshSessionHint() {
     var label = sessionId ? ('会话 #' + sessionId) : '新会话';
     $('#sessionHint').text(label);
-    $('#currentSessionItem').text(label);
+    $('.session-item').each(function () {
+      var chosen = this.dataset.session === sessionId;
+      $(this).toggleClass('active', chosen).attr('aria-current', String(chosen));
+    });
+  }
+
+  // 侧栏与主区各自取消过期的读取。切换只断开浏览器订阅，不取消后端正在执行的轮次。
+  var listRequest;
+  var currentView;
+  var nextPage = 1;
+  var before = null;
+  var submitting = false;
+  var readOnly = false;
+  var loading = false;
+
+  /** 查询失败和空数据分开处理，避免把越权、存储故障显示成新对话。 */
+  async function query(url, signal) {
+    var response = await authFetch(url, {signal: signal, cache: 'no-store'});
+    var body = await response.json();
+    if (!response.ok || body.code !== 'AICS-0000') {
+      throw new Error(body.message || '读取失败');
+    }
+    return body.data;
+  }
+
+  /** 每次新提问后重新获取首屏，标题和最近活动均以服务端为准。 */
+  async function loadSessions(page) {
+    if (listRequest) { listRequest.abort(); }
+    listRequest = new AbortController();
+    var signal = listRequest.signal;
+    var list = $('#sessionList');
+    var more = $('#moreSessions').prop('hidden', true);
+    $('#listStatus').text('正在加载…');
+    nextPage = page;
+    try {
+      var data = await query('/api/session?page=' + page, signal);
+      if (signal.aborted) { return; }
+      if (page === 1) {
+        list.empty();
+        $('.nav').scrollTop(0);
+      }
+      data.items.forEach(function (item) {
+        // 其他窗口的提交可能使相邻两页出现相同记录。
+        if (list.find('[data-session="' + item.sessionId + '"]').length) { return; }
+        var date = item.lastActive.replace('T', ' ').slice(5, 16);
+        var button = $('<button class="session-item"></button>')
+          .attr({'data-session': item.sessionId, title: item.title})
+          .prop('disabled', submitting)
+          .append($('<span></span>').text(item.title || '会话 #' + item.sessionId))
+          .append($('<small></small>').text('#' + item.sessionId + (item.status === 'CLOSED' ? ' · 已关闭' : ''))
+            .append($('<time></time>').text(date)));
+        list.append(button);
+      });
+      $('#listStatus').text(list.children().length ? '' : '暂无历史会话');
+      nextPage = page + 1;
+      more.text('加载更多会话').prop('hidden', !data.hasMore);
+      refreshSessionHint();
+    } catch (error) {
+      if (signal.aborted) { return; }
+      $('#listStatus').text(error.message);
+      more.text('重新加载').prop('hidden', false);
+    }
+  }
+
+  /** 同步按钮和输入框。提交尚未返回会话号时不能切走，避免丢失新会话归属。 */
+  function updateControls() {
+    $('#newSessionBtn, .session-item').prop('disabled', submitting);
+    $('#question').prop('disabled', loading || readOnly)
+      .attr('placeholder', readOnly ? '会话已关闭，可新建会话继续提问' : '输入你的问题，回车发送…');
+    $('#sendBtn').prop('disabled', loading || readOnly || submitting || !!activeTurnId);
+    $('#cancelBtn').toggle(!!activeTurnId);
+  }
+
+  /** 重新选择时不保留旧视图的草稿、回复引用、在途订阅或记忆面板。 */
+  function selectSession(id) {
+    if (submitting) { return; }
+    if (currentView) { currentView.abort(); }
+    currentView = new AbortController();
+    sessionId = id;
+    activeTurnId = null;
+    receivedTurn = null;
+    before = null;
+    readOnly = false;
+    loading = !!id;
+    $('#question').val('');
+    $('#messages, #historyStatus').empty();
+    $('#olderMessages').prop('hidden', true);
+    $('#memoryPanel').removeClass('open');
+    refreshSessionHint();
+    updateControls();
+    if (id) {
+      sessionStorage.setItem('aics_session', id);
+      loadHistory();
+    } else {
+      sessionStorage.removeItem('aics_session');
+      $('#question').trigger('focus');
+    }
+  }
+
+  /** 首屏滚到最新一轮，更早消息插入顶部时保持用户正在看的位置。 */
+  async function loadHistory() {
+    var signal = currentView.signal;
+    var older = before !== null;
+    var url = '/api/session/' + encodeURIComponent(sessionId) + '/turns';
+    var button = $('#olderMessages').prop('disabled', true);
+    var status = $('#historyStatus').empty();
+    if (!older) { status.text('正在读取对话…'); }
+    try {
+      var data = await query(url + (older ? '?before=' + encodeURIComponent(before) : ''), signal);
+      if (signal.aborted) { return; }
+      var box = $('#messages')[0];
+      var fragment = document.createDocumentFragment();
+      var latest = data.items[data.items.length - 1];
+      var pending;
+      data.items.forEach(function (item) {
+        var resume = !older && item === latest && ['PENDING', 'RUNNING'].includes(item.status);
+        appendMsg('user', item.question, false, fragment);
+        var message = item.status === 'INTERRUPTED' ? '已取消' : item.answer;
+        if (item.status === 'FAILED' && !message) { message = '本轮未能完成'; }
+        var answer = appendMsg('assistant', message, resume, fragment);
+        if (resume) { pending = answer; }
+        else { showTokenUsage(item.turnId, answer, item); }
+      });
+      var height = box.scrollHeight;
+      var top = box.scrollTop;
+      box.prepend(fragment);
+      before = data.hasMore ? data.items[0].turnId : null;
+      button.prop('hidden', !before).prop('disabled', false);
+      readOnly = data.status !== 'ACTIVE';
+      loading = false;
+      status.text(readOnly ? '会话已关闭，仅供查阅' : '');
+      if (!older) {
+        receivedTurn = latest && latest.status === 'SUCCEEDED' ? latest.turnId : null;
+        if (pending) { follow(latest.turnId, pending); }
+      }
+      updateControls();
+      // 让计量和诊断链接先完成渲染，再定位滚动条。
+      requestAnimationFrame(function () {
+        if (!signal.aborted) { box.scrollTop = older ? top + box.scrollHeight - height : box.scrollHeight; }
+      });
+    } catch (error) {
+      if (signal.aborted) { return; }
+      // 隐藏原翻页入口，避免连续点击两个重试入口导致同一页重复插入。
+      button.prop('hidden', true);
+      status.text(error.message).append($('<button>重试</button>').on('click', loadHistory));
+    }
+  }
+
+  /** 新提交与刷新恢复共用一个订阅入口，订阅失败只能重读，绝不重发提问。 */
+  function follow(turnId, answer) {
+    var signal = currentView.signal;
+    activeTurnId = turnId;
+    updateControls();
+    subscribe(turnId, answer, signal).catch(function (error) {
+      if (signal.aborted || activeTurnId !== turnId) { return; }
+      activeTurnId = null;
+      loading = true;
+      updateControls();
+      $('#historyStatus').text(error.message).append(
+        $('<button>重新读取</button>').on('click', function () { selectSession(sessionId); }));
+    });
   }
 
   /** 侧栏收起/展开：状态存 sessionStorage，刷新后保持；按钮始终可键盘操作（tasks 10.4）。 */
@@ -123,7 +289,7 @@
   }
 
   /** 追加一条消息气泡；streaming=true 时末尾显示闪烁光标，返回节点句柄供流式更新。 */
-  function appendMsg(role, text, streaming) {
+  function appendMsg(role, text, streaming, fragment) {
     var $wrap = $('<div class="msg ' + role + '"></div>');
     $wrap.append($('<div class="role"></div>').text(role === 'user' ? '我' : '智能体'));
     var $bubble = $('<div class="bubble"></div>');
@@ -135,9 +301,9 @@
       $bubble.append($cursor);
     }
     $wrap.append($bubble);
-    $('#messages').append($wrap);
     var box = $('#messages')[0];
-    box.scrollTop = box.scrollHeight;
+    (fragment || box).appendChild($wrap[0]);
+    if (!fragment) { box.scrollTop = box.scrollHeight; }
     return { content: $content, cursor: $cursor };
   }
 
@@ -149,7 +315,7 @@
    * 用 answer.metaShown 防重复：断线续读可能多次收到 terminal，meta 只加一次。
    * 计量展示是旁路——读失败静默忽略，绝不影响对话主流程。
    */
-  function showTokenUsage(turnId, answer) {
+  function showTokenUsage(turnId, answer, history) {
     if (answer.metaShown) { return; }
     answer.metaShown = true;
     access.then(function (allowed) {
@@ -157,9 +323,11 @@
       var link = $('<a class="msg-meta">查看链路 →</a>').attr('href', '/diagnostics.html?turn=' + encodeURIComponent(turnId));
       answer.content.closest('.msg').find('.bubble').after(link);
     });
-    authFetch('/api/turns/' + turnId).then(function (resp) {
+    // 历史页已带计量数据，禁止对每一轮再发明细请求。
+    var usage = history ? Promise.resolve({data: history}) : authFetch('/api/turns/' + turnId).then(function (resp) {
       return resp.ok ? resp.json() : null;
-    }).then(function (j) {
+    });
+    usage.then(function (j) {
       if (!j || !j.data) { return; }
       var total = j.data.totalTokens || 0;
       var calls = j.data.modelCalls || 0;
@@ -168,7 +336,7 @@
         total.toLocaleString('en-US') + ' tokens · ' + calls + ' 次调用');
       answer.content.closest('.msg').find('.bubble').after($meta);
       var box = $('#messages')[0];
-      box.scrollTop = box.scrollHeight;
+      if (!history && answer.content[0].isConnected) { box.scrollTop = box.scrollHeight; }
     }).catch(function () { /* 旁路失败静默：计量展示不阻断对话 */ });
   }
 
@@ -176,10 +344,11 @@
    * 订阅轮次事件流（SSE 风格 fetch 流式读）：delta 增量追加，terminal 收口并取消订阅。
    * 断线后续读从已收最大 seq 发起（after=maxSeq），避免重复追加（tasks 10.5）。
    */
-  function subscribe(turnId, answer) {
+  function subscribe(turnId, answer, signal) {
+    var retries = 0;
     var maxSeq = 0;
     function openStream(after) {
-      return authFetch('/api/turns/' + turnId + '/events?after=' + after).then(function (resp) {
+      return authFetch('/api/turns/' + turnId + '/events?after=' + after, {signal: signal}).then(function (resp) {
         if (!resp.ok) { throw new Error('订阅失败 HTTP ' + resp.status); }
         var reader = resp.body.getReader();
         var decoder = new TextDecoder('utf-8');
@@ -188,7 +357,8 @@
         /** 逐块解析 SSE data 帧；每帧更新文本与 maxSeq，terminal 时停止读取。 */
         function pump() {
           return reader.read().then(function (result) {
-            if (result.done) { return; }
+            if (signal.aborted || activeTurnId !== turnId) { return reader.cancel(); }
+            if (result.done) { throw new Error('回复连接中断'); }
             buf += decoder.decode(result.value, { stream: true });
             var parts = buf.split('\n\n');
             buf = parts.pop();
@@ -212,9 +382,8 @@
                 if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
                 // tasks 2.10：轮次收口——清在途态、隐藏停止按钮、恢复发送。
                 // INTERRUPTED 由用户主动取消触发，气泡下加"已取消"标记。
-                if (activeTurnId === turnId) { activeTurnId = null; }
-                $('#cancelBtn').hide();
-                $('#sendBtn').prop('disabled', false);
+                activeTurnId = null;
+                updateControls();
                 try {
                   var payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload;
                   receivedTurn = payload && payload.status === 'SUCCEEDED' ? turnId : null;
@@ -234,10 +403,12 @@
             return pump();
           });
         }
-        return pump().catch(function () {
-          // 连接中断：以已收最大 seq 续读，不重复追加（幂等由后端 seq 保证）。
-          return openStream(maxSeq);
-        });
+        return pump();
+      }).catch(function (error) {
+        // 切换后不能重新打开旧订阅，网络异常最多补读两次，耗尽后提示手动重读。
+        if (signal.aborted || activeTurnId !== turnId) { return; }
+        if (++retries > 2) { throw error; }
+        return openStream(maxSeq);
       });
     }
     return openStream(0);
@@ -249,7 +420,8 @@
     // 上一轮未终态时按钮保持禁用，禁止并发提交（tasks 10.6）。
     if (!q || $('#sendBtn').prop('disabled')) { return; }
     var text = $('#question').val();
-    $('#sendBtn').prop('disabled', true);
+    submitting = true;
+    updateControls();
     $('#question').val('');
     appendMsg('user', q, false);
     var answer = appendMsg('assistant', '', true);
@@ -264,22 +436,26 @@
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {
       if (!res.ok || !res.j || res.j.code !== 'AICS-0000') {
+        // 另一个标签页可能刚显式关闭会话。保留草稿，阻止继续向失效会话重试。
+        if (res.j && res.j.code === 'AICS-2007') {
+          readOnly = true;
+          $('#historyStatus').text(res.j.message);
+          loadSessions(1);
+        }
         throw new Error((res.j && res.j.message) || '提交失败');
       }
       sessionId = String(res.j.data.sessionId);
       sessionStorage.setItem('aics_session', sessionId);
       refreshSessionHint();
-      // tasks 2.10：记录当前轮次并显示"停止"按钮；取消端点凭此 turnId 广播。
-      activeTurnId = res.j.data.turnId;
-      $('#cancelBtn').show();
-      return subscribe(res.j.data.turnId, answer);
+      loadSessions(1);
+      follow(res.j.data.turnId, answer);
     }).catch(function (e) {
       if (answer.cursor) { answer.cursor.remove(); answer.cursor = null; }
-      answer.content.text('出错：' + e.message + '\n（你的输入已保留，可重试）');
+      answer.content.text('出错：' + e.message + (readOnly ? '' : '\n（你的输入已保留，可重试）'));
       $('#question').val(text);
     }).finally(function () {
-      // 只有轮次已收口（terminal 或失败）才恢复发送；取消后立即恢复由 stopActiveTurn 处理。
-      if (!activeTurnId) { $('#sendBtn').prop('disabled', false); }
+      submitting = false;
+      updateControls();
     });
   }
 
@@ -294,8 +470,12 @@
     if (!activeTurnId) { return; }
     var turnId = activeTurnId;
     activeTurnId = null;
-    $('#cancelBtn').hide();
-    $('#sendBtn').prop('disabled', false);
+    receivedTurn = null;
+    $('#messages .cursor').each(function () {
+      $(this).siblings('span').text('已请求停止');
+      $(this).remove();
+    });
+    updateControls();
     authFetch('/api/turns/' + turnId + '/cancel', { method: 'POST' }).catch(function () {
       /* 取消失败静默：用户可再次发送；后端终态仍会由订阅收口 */
     });
@@ -303,6 +483,7 @@
 
   /** 加载长期记忆面板数据；条目字段全部来自后端响应。 */
   function loadMemory() {
+    var signal = currentView.signal;
     var url = '/api/memory' + (sessionId ? ('?sessionId=' + encodeURIComponent(sessionId)) : '');
     return authFetch(url).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
@@ -310,6 +491,7 @@
       if (!res.ok || !res.j || res.j.code !== 'AICS-0000') {
         throw new Error((res.j && res.j.message) || '加载失败');
       }
+      if (signal.aborted) { return; }
       var items = res.j.data || [];
       var active = items.filter(function (m) { return m.status === 'ACTIVE'; }).length;
       var hits = items.filter(function (m) { return m.recalled; }).length;
@@ -346,8 +528,9 @@
     $panel.toggleClass('open');
     if ($panel.hasClass('open')) {
       $('#mpList').html('<div class="mp-empty">加载中…</div>');
+      var signal = currentView.signal;
       loadMemory().catch(function (e) {
-        $('#mpList').html('<div class="mp-empty">出错：' + e.message + '</div>');
+        if (!signal.aborted) { $('#mpList').empty().append($('<div class="mp-empty"></div>').text(e.message)); }
       });
     }
   }
@@ -359,18 +542,34 @@
   $('#headMemoryBtn').on('click', toggleMemory);
   $('#mpClose').on('click', function () { $('#memoryPanel').removeClass('open'); });
 
+  $('#sessionList').on('click', '.session-item', function () {
+    if (this.dataset.session !== sessionId) { selectSession(this.dataset.session); }
+  });
+  $('#moreSessions').on('click', function () { loadSessions(nextPage); });
+  $('#olderMessages').on('click', loadHistory);
+
   $('#newSessionBtn').on('click', function () {
-    // 关闭旧会话（只置 CLOSED，异步蒸馏由服务端旁路消费），失败不阻断开新会话。
+    // 切换只读，显式新建才关闭原会话。关闭失败不影响进入空白态，保留错误提示。
     var oldId = sessionId;
-    if (oldId) {
-      authFetch('/api/session/' + encodeURIComponent(oldId) + '/close', { method: 'POST' })
-        .catch(function () { /* 旁路失败忽略：蒸馏不阻断主对话链路 */ });
+    var close = oldId && !readOnly && !loading;
+    selectSession(null);
+    if (!close) { return; }
+    var signal = currentView.signal;
+    authFetch('/api/session/' + encodeURIComponent(oldId) + '/close', {method: 'POST'})
+      .then(function (response) {
+        if (!response.ok) { throw new Error('关闭原会话失败'); }
+        loadSessions(1);
+      }).catch(function (error) {
+        if (!signal.aborted) { $('#historyStatus').text(error.message); }
+      });
+  });
+
+  // 用户在其他窗口退出或切换账号时，不得继续显示上一身份的历史。
+  window.addEventListener('storage', function (event) {
+    if (event.key === 'aics_token' || event.key === null) {
+      sessionStorage.removeItem('aics_session');
+      location.reload();
     }
-    sessionId = null;
-    sessionStorage.removeItem('aics_session');
-    $('#messages').empty();
-    refreshSessionHint();
-    $('#question').trigger('focus');
   });
 
   $('#logoutBtn').on('click', function () {
@@ -389,6 +588,10 @@
   });
 
   // ---- 初始化 ----
+  // 返回缓存页面也要重新校验身份，避免退出后通过后退按钮看到上一个账号的历史。
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted && token !== localStorage.getItem('aics_token')) { location.reload(); }
+  });
   // 入口和聊天独立。权限失效时服务端仍逐请求拒绝。
   var access = authFetch('/api/diagnostics/available').then(function (r) {
     return r.ok ? r.json() : null;
@@ -399,7 +602,8 @@
   }).catch(function () { return false; });
   renderVersion();
   $('#whoText').text(who || '—');
-  refreshSessionHint();
+  loadSessions(1);
+  selectSession(sessionId && /^[1-9]\d*$/.test(sessionId) ? sessionId : null);
   applySidebar(sessionStorage.getItem('aics_sidebar_collapsed') === '1');
 })(jQuery);
 </script>
