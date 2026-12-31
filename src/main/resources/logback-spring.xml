@@ -10,6 +10,7 @@
   4. 不在日志里打印完整异常消息中的请求体片段（见 GlobalExceptionHandler 的处理方式）。
 -->
 <configuration>
+    <conversionRule conversionWord="safeMessage" class="com.ai.common.SafeLogMessage"/>
 
     <springProperty scope="context" name="appName" source="spring.application.name" defaultValue="ai-cs-platform"/>
 
@@ -29,19 +30,14 @@
                           "logger": "%logger{40}",
                           "thread": "%thread",
                           "traceId": "%mdc{traceId:-}",
-                          "message": "%message"
+                          "message": "%safeMessage"
                         }
                     </pattern>
                 </pattern>
                 <!-- 异常堆栈单独作为字段，便于日志系统索引与折叠 -->
                 <stackTrace>
                     <fieldName>stack</fieldName>
-                    <throwableConverter class="net.logstash.logback.stacktrace.ShortenedThrowableConverter">
-                        <maxDepthPerThrowable>30</maxDepthPerThrowable>
-                        <maxLength>4096</maxLength>
-                        <shortenedClassNameLength>40</shortenedClassNameLength>
-                        <rootCauseFirst>true</rootCauseFirst>
-                    </throwableConverter>
+                    <throwableConverter class="com.ai.common.SafeExceptionTrace"/>
                 </stackTrace>
             </providers>
         </encoder>

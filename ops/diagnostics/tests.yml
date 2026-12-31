@@ -1,0 +1,313 @@
+rule_files: [rules.yml]
+evaluation_interval: 5s
+tests:
+  - interval: 10s
+    input_series:
+      - series: 'up{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '1 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: AicsTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 检查进程、抓取路径和只读凭证
+              runbook: ops/diagnostics/README.md#targetdown
+      - eval_time: 40s
+        alertname: AicsTargetDown
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_dependency_up{job="ai-cs-platform",cluster="a",instance="a",dependency="redis"}'
+        values: '1 0 0 1'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: AicsDependencyDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+              dependency: redis
+            exp_annotations:
+              summary: 检查依赖连通性和就绪状态，禁止绕过鉴权
+              runbook: ops/diagnostics/README.md#dependencydown
+      - eval_time: 30s
+        alertname: AicsDependencyDown
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_dependency_up{job="ai-cs-platform",cluster="a",instance="a",dependency="kafka"}'
+        values: '1 0 0 1'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: AicsKafkaDown
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+              dependency: kafka
+            exp_annotations:
+              summary: 排查 Kafka 元数据请求及渠道消息积压
+              runbook: ops/diagnostics/README.md#kafkadown
+      - eval_time: 30s
+        alertname: AicsKafkaDown
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_capture{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '1x5'
+      - series: 'aics_diagnostic_capture{job="ai-cs-platform",cluster="a",instance="b"}'
+        values: '0x4 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: AicsModeMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+            exp_annotations:
+              summary: 对齐集群终态、明细和查询开关
+              runbook: ops/diagnostics/README.md#modemismatch
+      - eval_time: 50s
+        alertname: AicsModeMismatch
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_oldest_seconds{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '60 61 62 0'
+      - series: 'aics_diagnostic_oldest_seconds{job="ai-cs-platform",cluster="a",instance="b"}'
+        values: '60 61 62 0'
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: AicsOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+            exp_annotations:
+              summary: 检查待补记与待交付量，禁止重放业务
+              runbook: ops/diagnostics/README.md#overdue
+      - eval_time: 40s
+        alertname: AicsOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+            exp_annotations:
+              summary: 检查待补记与待交付量，禁止重放业务
+              runbook: ops/diagnostics/README.md#overdue
+      - eval_time: 70s
+        alertname: AicsOverdue
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_exhausted{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0 1 0'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AicsExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+            exp_annotations:
+              summary: 人工核对重试耗尽进度及唯一事件
+              runbook: ops/diagnostics/README.md#exhausted
+      - eval_time: 40s
+        alertname: AicsExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+            exp_annotations:
+              summary: 人工核对重试耗尽进度及唯一事件
+              runbook: ops/diagnostics/README.md#exhausted
+      - eval_time: 70s
+        alertname: AicsExhausted
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_recovery_timestamp{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0x9 100'
+      - series: 'aics_diagnostic_enabled{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 90s
+        alertname: AicsRecoveryStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 核查补偿调度及数据库，恢复前不可认定积压清零
+              runbook: ops/diagnostics/README.md#recoverystalled
+      - eval_time: 100s
+        alertname: AicsRecoveryStalled
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_probe_timestamp{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0x6 70'
+      - series: 'aics_diagnostic_enabled{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '1x7'
+    alert_rule_test:
+      - eval_time: 60s
+        alertname: AicsProbeStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 核查依赖采样线程和连接超时
+              runbook: ops/diagnostics/README.md#probestalled
+      - eval_time: 70s
+        alertname: AicsProbeStalled
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_write_total{job="ai-cs-platform",cluster="a",instance="a",result="unconfirmed"}'
+        values: '0 1x32'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AicsWriteUnconfirmed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+              result: unconfirmed
+            exp_annotations:
+              summary: 核对写入等待、队列及数据库异常
+              runbook: ops/diagnostics/README.md#writeunconfirmed
+      - eval_time: 310s
+        alertname: AicsWriteUnconfirmed
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_truncated_total{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0+2x65'
+      - series: 'aics_diagnostic_write_total{job="ai-cs-platform",cluster="a",instance="a",result="saved"}'
+        values: '0+100x65'
+    alert_rule_test:
+      - eval_time: 620s
+        alertname: AicsTruncated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+            exp_annotations:
+              summary: 检查节点数与字节预算
+              runbook: ops/diagnostics/README.md#truncated
+      - eval_time: 590s
+        alertname: AicsTruncated
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'up{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '1x5'
+      - series: 'aics_diagnostic_enabled{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '_ _ _ _ 0'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: AicsMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 检查版本、指标注册与抓取配置
+              runbook: ops/diagnostics/README.md#metricsmissing
+      - eval_time: 40s
+        alertname: AicsMetricsMissing
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_recovered_total{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0 1x32'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AicsRecovered
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 核对补记原因，原始明细无法复原
+              runbook: ops/diagnostics/README.md#recovered
+      - eval_time: 310s
+        alertname: AicsRecovered
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_orphans_total{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0 1x32'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AicsExecutionLost
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 检查实例退出与会话租约，不重做工具调用
+              runbook: ops/diagnostics/README.md#executionlost
+      - eval_time: 310s
+        alertname: AicsExecutionLost
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_delivery_retry_total{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0 1x32'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AicsDeliveryRetry
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 检查终态持久化及发布连接
+              runbook: ops/diagnostics/README.md#deliveryretry
+      - eval_time: 310s
+        alertname: AicsDeliveryRetry
+        exp_alerts: []
+  - interval: 10s
+    input_series:
+      - series: 'aics_diagnostic_late_total{job="ai-cs-platform",cluster="a",instance="a"}'
+        values: '0 1x32'
+    alert_rule_test:
+      - eval_time: 10s
+        alertname: AicsLate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: a
+              job: ai-cs-platform
+              instance: a
+            exp_annotations:
+              summary: 检查异步分支超时及封存顺序
+              runbook: ops/diagnostics/README.md#late
+      - eval_time: 310s
+        alertname: AicsLate
+        exp_alerts: []

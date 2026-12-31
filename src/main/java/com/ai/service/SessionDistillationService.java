@@ -242,61 +242,11 @@ public class SessionDistillationService {
                 rejectedPiiCounter.increment();
                 throw new IllegalStateException("摘要命中 PII/订单号/金额模式，本轮判失败重试");
             }
-            List<DistillationResult.Memory> accepted = new ArrayList<>();
-            List<DistillationResult.Memory> rawMemories = parsed.getMemories() == null
-                    ? List.<DistillationResult.Memory>of() : parsed.getMemories();
-            for (DistillationResult.Memory m : rawMemories) {
-                if (m == null || m.getContent() == null || m.getContent().isBlank()) {
-                    continue;
-                }
-                if (memoryService.containsPii(m.getContent())) {
-                    rejectedPiiCounter.increment();
-                    log.warn("蒸馏记忆拒写（命中 PII）：sessionId={} kind={}", sessionId, m.getKind());
-                    continue;
-                }
-                accepted.add(m);
-            }
+            List<DistillationResult.Memory> accepted = acceptedMemories(parsed, sessionId);
 
-            // 4. 先写 0~3 条记忆（复用 M2 写路径），DEGRADED 也算落库成功。
-            // 注意：LongTermMemoryService.save() 内部 finally 会 TenantContext.clear()，
-            // 每写一条都会把本方法入口设的身份清掉，因此每条之后必须重建快照，
-            // 否则第 5 步的 summary UPDATE 会因租户拦截器加 NULL 条件而静默影响 0 行
-            // （现象：有记忆的会话反复被重蒸馏、重复写记忆，summary 永远停在 PENDING）。
-            // V12：只有真正写入成功（OK/DEGRADED）的条目才进 summary_json.memories；
-            // 被墓碑/去重拒写的条目不进摘要明细，避免"没写库却留在 JSON 里"的脏数据。
-            int written = 0;
-            List<DistillationResult.Memory> actuallyWritten = new ArrayList<>();
-            Long sourceTurnId = turns.isEmpty() ? null : turns.get(turns.size() - 1).getId();
-            for (DistillationResult.Memory m : accepted) {
-                // 更正引用校验：模型只能覆盖"本次清单里确实存在"的旧 id；幻觉/越权 id 一律归 null，
-                // 降级为普通新增（supersede 内部还有一次 DB 归属复核，双保险）。
-                Long supersedesId = validateSupersedesId(m.getSupersedesId(), validExistingIds);
-                if (m.getSupersedesId() != null && supersedesId == null) {
-                    log.warn("蒸馏更正引用不在候选清单，降级为新增：sessionId={} supersedesId={}",
-                            sessionId, m.getSupersedesId());
-                }
-                // save 内部 finally 会清 TenantContext；每次调用前重建身份快照。
-                TenantContext.set(tenantId, userId);
-                LongTermMemoryService.WriteResult result =
-                        memoryService.save(tenantId, userId, m.getContent(), "DISTILL",
-                                sourceTurnId, sessionId, "MODEL_INFERRED", "GLOBAL", null, supersedesId);
-                // 恢复 save() 清理掉的上下文（循环后续还要用）
-                TenantContext.set(tenantId, userId);
-                if (result == LongTermMemoryService.WriteResult.OK
-                        || result == LongTermMemoryService.WriteResult.DEGRADED) {
-                    written++;
-                    actuallyWritten.add(m);
-                    // 新条已落库才停用旧条：顺序保证"先有新事实、再撤旧事实"，中断也不会丢信息。
-                    // supersede 内部设/清身份，调用后重建供第 5 步 summary UPDATE 使用。
-                    if (supersedesId != null) {
-                        memoryService.supersede(supersedesId, tenantId, userId);
-                        TenantContext.set(tenantId, userId);
-                    }
-                } else {
-                    log.warn("蒸馏记忆写入返回 {}：sessionId={} kind={}", result, sessionId, m.getKind());
-                }
-            }
-            memoriesWrittenCounter.increment(written);
+            List<DistillationResult.Memory> actuallyWritten = persistMemories(
+                    tenantId, userId, sessionId, turns, accepted, validExistingIds);
+            int written = actuallyWritten.size();
 
             // 5. 置摘要 DONE（写 summary_json）。上下文已在步骤 4 每条后重建。
             // 用 serializeSummary 强制把「真正写入」的条目覆盖原始 memories——
@@ -504,5 +454,70 @@ public class SessionDistillationService {
     /** 拼对话文本时把 null 字段转空串，避免字面量 "null" 污染送入小模型的 transcript。 */
     private static String nullToEmpty(String s) {
         return s == null ? "" : s;
+    }
+
+    /** 空内容和命中隐私策略的记忆不写入长期存储。 */
+    private List<DistillationResult.Memory> acceptedMemories(DistillationResult parsed, long sessionId) {
+        List<DistillationResult.Memory> accepted = new ArrayList<>();
+        List<DistillationResult.Memory> rawMemories = parsed.getMemories() == null
+                ? List.<DistillationResult.Memory>of() : parsed.getMemories();
+        for (DistillationResult.Memory m : rawMemories) {
+            if (m == null || m.getContent() == null || m.getContent().isBlank()) {
+                continue;
+            }
+            if (memoryService.containsPii(m.getContent())) {
+                rejectedPiiCounter.increment();
+                log.warn("蒸馏记忆拒写（命中 PII）：sessionId={} kind={}", sessionId, m.getKind());
+                continue;
+            }
+            accepted.add(m);
+        }
+        return accepted;
+    }
+
+    /** 安全校验完成后再按旧顺序写入并更正，返回确实写入的条目。 */
+    private List<DistillationResult.Memory> persistMemories(long tenantId, String userId, long sessionId,
+            List<Turn> turns, List<DistillationResult.Memory> accepted, java.util.Set<Long> validExistingIds) {
+        // 4. 先写 0~3 条记忆（复用 M2 写路径），DEGRADED 也算落库成功。
+        // 注意：LongTermMemoryService.save() 内部 finally 会 TenantContext.clear()，
+        // 每写一条都会把本方法入口设的身份清掉，因此每条之后必须重建快照，
+        // 否则第 5 步的 summary UPDATE 会因租户拦截器加 NULL 条件而静默影响 0 行
+        // （现象：有记忆的会话反复被重蒸馏、重复写记忆，summary 永远停在 PENDING）。
+        // V12：只有真正写入成功（OK/DEGRADED）的条目才进 summary_json.memories；
+        // 被墓碑/去重拒写的条目不进摘要明细，避免"没写库却留在 JSON 里"的脏数据。
+        int written = 0;
+        List<DistillationResult.Memory> actuallyWritten = new ArrayList<>();
+        Long sourceTurnId = turns.isEmpty() ? null : turns.get(turns.size() - 1).getId();
+        for (DistillationResult.Memory m : accepted) {
+            // 更正引用校验：模型只能覆盖"本次清单里确实存在"的旧 id；幻觉/越权 id 一律归 null，
+            // 降级为普通新增（supersede 内部还有一次 DB 归属复核，双保险）。
+            Long supersedesId = validateSupersedesId(m.getSupersedesId(), validExistingIds);
+            if (m.getSupersedesId() != null && supersedesId == null) {
+                log.warn("蒸馏更正引用不在候选清单，降级为新增：sessionId={} supersedesId={}",
+                        sessionId, m.getSupersedesId());
+            }
+            // save 内部 finally 会清 TenantContext；每次调用前重建身份快照。
+            TenantContext.set(tenantId, userId);
+            LongTermMemoryService.WriteResult result =
+                    memoryService.save(tenantId, userId, m.getContent(), "DISTILL",
+                            sourceTurnId, sessionId, "MODEL_INFERRED", "GLOBAL", null, supersedesId);
+            // 恢复 save() 清理掉的上下文（循环后续还要用）
+            TenantContext.set(tenantId, userId);
+            if (result == LongTermMemoryService.WriteResult.OK
+                    || result == LongTermMemoryService.WriteResult.DEGRADED) {
+                written++;
+                actuallyWritten.add(m);
+                // 新条已落库才停用旧条：顺序保证"先有新事实、再撤旧事实"，中断也不会丢信息。
+                // supersede 内部设/清身份，调用后重建供第 5 步 summary UPDATE 使用。
+                if (supersedesId != null) {
+                    memoryService.supersede(supersedesId, tenantId, userId);
+                    TenantContext.set(tenantId, userId);
+                }
+            } else {
+                log.warn("蒸馏记忆写入返回 {}：sessionId={} kind={}", result, sessionId, m.getKind());
+            }
+        }
+        memoriesWrittenCounter.increment(written);
+        return actuallyWritten;
     }
 }

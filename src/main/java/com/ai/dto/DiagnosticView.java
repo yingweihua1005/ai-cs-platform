@@ -1,0 +1,35 @@
+package com.ai.dto;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.time.LocalDateTime;
+import lombok.Getter;
+import lombok.Setter;
+
+/**
+ * 查询层只返回授权摘要和已投影的树，原始 JSON 永不直接序列化。
+ * @author ai-cs-platform
+ */
+@Getter
+@Setter
+public class DiagnosticView {
+    private String turnId;
+    private String sessionId;
+    private int rounds;
+    /** 本轮前面有多少较新的可见轮次，供历史直达时定位到正确页。 */
+    private Integer newerRounds;
+    private String status;
+    private LocalDateTime createdAt;
+    private String question;
+    private String answer;
+    private Long totalMs;
+    private Long firstWriteMs;
+    private Integer tokens;
+    private Integer calls;
+    private String availability;
+    private String delivery;
+    private Integer version;
+    @JsonIgnore
+    private String stored;
+    private JsonNode detail;
+}

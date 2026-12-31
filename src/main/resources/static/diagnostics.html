@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<link rel="icon" href="data:,">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>诊断面板 · AI 客服平台</title>
+<link rel="stylesheet" href="/css/diagnostics.css">
+<script defer src="/js/diagnostics.js"></script>
+</head>
+<body><div class="frame">
+<header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 9v10q0 4 4 4h10M9 14h14" stroke="#71e0d1" stroke-width="2" fill="none"/><g fill="white"><circle cx="9" cy="8" r="3"/><circle cx="23" cy="14" r="3"/><circle cx="23" cy="23" r="3"/></g></svg><h1>诊断面板</h1></div>
+<a href="/">返回对话</a></header>
+<button class="mob" id="choose" aria-expanded="false" aria-controls="side">选择对话　⌄</button>
+<div class="layout">
+<aside id="side"><div class="sidehead"><div class="between"><h2>对话列表</h2><button class="link" id="reset">重置</button></div>
+<form id="search"><input type="search" id="keyword" maxlength="64" aria-label="关键词或轮次号" placeholder="输入关键词或 #轮次号">
+<select id="status" aria-label="按结果筛选"><option value="">全部状态</option><option value="SUCCEEDED">成功</option><option value="FAILED">失败</option><option value="INTERRUPTED">已中断</option><option value="RUNNING">执行中</option></select>
+<div class="between filters"><select id="period" aria-label="时间范围"><option value="7">近 7 天</option><option value="14">近 14 天</option><option value="31">近 31 天</option></select><button class="submit">搜索</button></div></form></div>
+<nav aria-label="会话"></nav><div id="pages" class="between sideend"></div></aside>
+<main class="pane"><div id="top" aria-live="polite">加载对话中…</div>
+<section id="tree" hidden><div class="between"><h2 class="section-title">调用链瀑布树</h2>
+<div class="tools"><button class="link" id="openAll">全部展开</button><button class="link" id="closeAll">全部收起</button></div></div><div id="alert"></div>
+<div class="ruler"><span>节点 / 结论</span><span class="ticks"></span><span>耗时</span><span>状态</span></div>
+<section class="nodes" aria-label="执行节点"></section>
+<details class="legend"><summary>如何阅读时间轴</summary><p>从受理到业务提交为整轮耗时。重叠的请求按同一时间轴展示，父步骤包含子步骤。未知起点不画时间条。通知成功仅表明服务端已发出。</p></details></section></main>
+</div></div></body></html>

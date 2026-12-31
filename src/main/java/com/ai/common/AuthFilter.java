@@ -34,6 +34,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 @RequiredArgsConstructor
 public class AuthFilter extends OncePerRequestFilter {
+    private static final String DIAGNOSTIC_PATH = "/api/diagnostics/";
 
     /** 凭证请求头。 */
     public static final String AUTH_HEADER = "Authorization";
@@ -45,10 +46,12 @@ public class AuthFilter extends OncePerRequestFilter {
     private static final Set<String> PUBLIC_PATHS = Set.of(
             "/api/auth/login",
             "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness",
-            "/", "/index.html", "/login", "/login-page.html", "/changelog.html",
+            "/", "/index.html", "/diagnostics.html", "/login", "/login-page.html", "/changelog.html",
             "/favicon.ico", "/webjars/**"
     );
 
+    private static final String METRICS = "/actuator/prometheus";
+    private final com.ai.config.DiagnosticSettings diagnostics;
     private final AuthService authService;
 
     private final ObjectMapper objectMapper;
@@ -66,16 +69,37 @@ public class AuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request,
                                     HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        if (request.getRequestURI().startsWith(DIAGNOSTIC_PATH)) {
+            response.setHeader("Cache-Control", "no-store");
+        }
         if (isPublicPath(request.getRequestURI())) {
             filterChain.doFilter(request, response);
             return;
         }
 
         String token = extractToken(request);
-        AuthService.Identity identity = authService.resolve(token);
+        // 独立运维凭证只准读取指标。Redis 停止时仍能观测故障，绝不授予业务身份。
+        boolean dedicated = diagnostics.isEnabled() || diagnostics.getScrapeToken() != null;
+        if (dedicated && METRICS.equals(request.getRequestURI())) {
+            response.setHeader("Cache-Control", "no-store");
+            if (allowScrape(request, token)) {
+                filterChain.doFilter(request, response);
+            } else {
+                writeError(response, ErrorCode.UNAUTHORIZED);
+            }
+            return;
+        }
+        AuthService.Identity identity;
+        try {
+            identity = authService.resolve(token);
+        } catch (org.springframework.dao.DataAccessException unavailable) {
+            // 认证存储不可用时拒绝请求，不能将故障误报为凭证过期。
+            writeError(response, ErrorCode.DEPENDENCY_UNAVAILABLE);
+            return;
+        }
         if (identity == null) {
             // 无凭证 / 过期 / 伪造统一返回 401，不区分原因（不泄露信息）
-            writeUnauthorized(response);
+            writeError(response, ErrorCode.UNAUTHORIZED);
             return;
         }
 
@@ -87,6 +111,16 @@ public class AuthFilter extends OncePerRequestFilter {
             // 安全红线：线程池复用必须清理，否则身份泄漏给下一个请求
             TenantContext.clear();
         }
+    }
+
+    /** 启用诊断后未配置抓取凭证即关闭该入口，禁止回退到普通用户授权。 */
+    private boolean allowScrape(HttpServletRequest request, String token) {
+        String expected = diagnostics.getScrapeToken();
+        if (expected == null || token == null || !org.springframework.http.HttpMethod.GET.matches(request.getMethod())) {
+            return false;
+        }
+        return java.security.MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
+                token.getBytes(StandardCharsets.UTF_8));
     }
 
     /** 从 Authorization 头提取 Bearer 凭证；格式不符返回 null。 */
@@ -107,10 +141,10 @@ public class AuthFilter extends OncePerRequestFilter {
         return uri.startsWith("/css/") || uri.startsWith("/js/") || uri.startsWith("/webjars/");
     }
 
-    /** 写出统一 401 响应（带 traceId，由 TraceIdFilter 已在 MDC 中设置）。 */
-    private void writeUnauthorized(HttpServletResponse response) throws IOException {
-        ApiResponse<Void> body = ApiResponse.error(ErrorCode.UNAUTHORIZED, null);
-        response.setStatus(ErrorCode.UNAUTHORIZED.getHttpStatus());
+    /** 写出统一认证错误响应（带 traceId，由 TraceIdFilter 已在 MDC 中设置）。 */
+    private void writeError(HttpServletResponse response, ErrorCode code) throws IOException {
+        ApiResponse<Void> body = ApiResponse.error(code, null);
+        response.setStatus(code.getHttpStatus());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.getWriter().write(objectMapper.writeValueAsString(body));

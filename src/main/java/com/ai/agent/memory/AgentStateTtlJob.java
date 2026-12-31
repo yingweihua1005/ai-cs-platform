@@ -39,6 +39,7 @@ import redis.clients.jedis.resps.ScanResult;
 @Slf4j
 @Component
 public class AgentStateTtlJob {
+    private static final String LOCKED = "OK";
 
     /** 分布式锁 key：多 Pod 单执行扫描，TTL 兜底自愈。 */
     private static final String LOCK_KEY = RedisKeys.PREFIX + "agent:session:ttl:lock";
@@ -92,9 +93,16 @@ public class AgentStateTtlJob {
         JedisPooled pool = jedis();
         String token = UUID.randomUUID().toString();
         long lockTtlMs = Math.max(properties.getContext().getTtlScanIntervalSeconds() * 2000L, 60_000L);
-        // SET NX PX 原子加锁：返回 "OK" 表示拿到锁，null 表示已被其他实例持有
-        String acquired = pool.set(LOCK_KEY, token, SetParams.setParams().nx().px(lockTtlMs));
-        if (!"OK".equals(acquired)) {
+        // SET NX PX 原子加锁：返回 LOCKED 表示拿到锁，null 表示已被其他实例持有
+        String acquired;
+        try {
+            acquired = pool.set(LOCK_KEY, token, SetParams.setParams().nx().px(lockTtlMs));
+        } catch (redis.clients.jedis.exceptions.JedisException unavailable) {
+            skippedCounter.increment();
+            log.warn("会话状态清理未取得租约，本轮跳过 type={}", unavailable.getClass().getSimpleName());
+            return;
+        }
+        if (!LOCKED.equals(acquired)) {
             return; // 另一实例正在扫描，让行
         }
         try {
@@ -103,7 +111,11 @@ public class AgentStateTtlJob {
             log.warn("会话状态空闲清理异常（不影响主链）：{}", e.getClass().getSimpleName());
         } finally {
             // token 一致才释放，避免误删已被其他实例接管（锁过期后）的新锁
-            pool.eval(RELEASE_LUA, List.of(LOCK_KEY), List.of(token));
+            try {
+                pool.eval(RELEASE_LUA, List.of(LOCK_KEY), List.of(token));
+            } catch (redis.clients.jedis.exceptions.JedisException unavailable) {
+                log.warn("会话清理锁释放未确认，等待租约到期 type={}", unavailable.getClass().getSimpleName());
+            }
         }
     }
 
@@ -182,8 +194,11 @@ public class AgentStateTtlJob {
         if (jedis == null) {
             synchronized (this) {
                 if (jedis == null) {
-                    jedis = new JedisPooled("redis://"
+                    JedisPooled candidate = new JedisPooled("redis://"
                             + redisProperties.getHost() + ":" + redisProperties.getPort());
+                    // 与 Agent 同样先验证旧连接，配置完成后再发布到其他线程。
+                    candidate.getPool().setTestOnBorrow(true);
+                    jedis = candidate;
                 }
             }
         }

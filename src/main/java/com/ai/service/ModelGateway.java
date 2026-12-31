@@ -28,7 +28,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 模型网关（小模型旁路专用）：守卫语义复核 / 意图路由 / 会话蒸馏等同步短旁路的调用入口。
+ * 模型网关（小模型旁路专用）：守卫语义复核 / 会话摘要 / 会话蒸馏等同步短旁路的调用入口。
  *
  * <p><b>职责边界（tasks 3.1 完成后收窄）</b>：对话主链路已由 AgentScope HarnessAgent 承担
  * （{@code HarnessAgentRuntime}，见 3.1 完成备注），旧的自建主链路 {@code streamPrimary}
@@ -42,9 +42,7 @@ import org.springframework.stereotype.Service;
  * 其余 4xx（参数、鉴权错误）立即失败不重试——重试一个参数错误只会放大错误。
  * 该语义与 SDK 主链路的 {@code ExecutionConfig.RETRYABLE_ERRORS} 谓词保持一致。
  *
- * <p><b>降级（tasks 3.2）</b>：主链路的降级走 SDK {@code fallbackModel}
- * （小模型替答，预算见 {@code ai.cs.model.fallback-*}），<b>不经本类</b>；
- * 主链路全耗尽的兜底话术由 {@code HarnessAgentRuntime} 收口。本类不参与降级链路。
+ * <p>本类不参与意图判断或主模型替答。
  *
  * <p><b>实现选择</b>：JDK21 原生 {@link HttpClient}，无 reactor 复杂度，旁路是简单
  * 请求-响应模型，重试状态机完全在本类可控。
@@ -112,9 +110,31 @@ public class ModelGateway {
      * @throws ModelCallException 小模型调用失败（含超时、4xx、5xx 耗尽）
      */
     public ModelCallResult callSmall(List<ModelMessage> messages) throws ModelCallException {
+        return callSmall(messages, "记忆处理");
+    }
+
+    /** 标注真实旁路职责和供应商实际上报的用量，不追加主模型账本。 */
+    public ModelCallResult callSmall(List<ModelMessage> messages, String stage) throws ModelCallException {
         Endpoint small = properties.getModel().getSmall();
         // 旁路用短超时、有限重试；无 delta 回调（非流式）
-        return callWithRetry(smallClient, small, messages, delta -> { }, false);
+        var span = com.ai.diagnostic.TurnTrace.current().child("SMALL_MODEL", stage)
+                .attr("stage", stage).attr("model", small.getModelId());
+        try {
+            ModelCallResult result;
+            try (var scope = span.enter()) {
+                result = callWithRetry(smallClient, small, messages, delta -> { }, false);
+            }
+            var usage = result.getUsage();
+            if (usage != null) {
+                span.attr("input", usage.getPromptTokens()).attr("output", usage.getCompletionTokens())
+                        .attr("total", usage.getTotalTokens());
+            }
+            span.finish("OK", "已返回旁路结果");
+            return result;
+        } catch (ModelCallException failure) {
+            span.finish("FAILED", failure.status == null ? "旁路模型请求失败" : "旁路模型 HTTP " + failure.status);
+            throw failure;
+        }
     }
 
     /**
@@ -143,11 +163,13 @@ public class ModelGateway {
                         .header("Authorization", "Bearer " + endpoint.getApiKey())
                         .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                         .build();
+                com.ai.diagnostic.TurnTrace.current().attr("attempts", attempt);
                 HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
                 int status = response.statusCode();
                 if (status >= 400) {
-                    ModelCallException failure = new ModelCallException(
-                            "HTTP " + status + " model=" + endpoint.getModelId(), isRetryable(status));
+                    // 错误报文不进入业务异常。重试或退出前释放流，避免连接耗尽。
+                    response.body().close();
+                    ModelCallException failure = new ModelCallException(status, isRetryable(status));
                     if (!failure.isRetryable()) {
                         // 4xx 立即失败
                         throw failure;
@@ -221,7 +243,7 @@ public class ModelGateway {
                     JsonNode root = objectMapper.readTree(payload);
                     JsonNode error = root.get("error");
                     if (error != null && !error.isNull()) {
-                        throw new ModelCallException("模型返回错误：" + error.path("message").asText("unknown"), false);
+                        throw new ModelCallException("模型返回错误事件", false);
                     }
                     JsonNode choices = root.get("choices");
                     if (choices != null && choices.isArray() && choices.size() > 0) {
@@ -270,10 +292,19 @@ public class ModelGateway {
     /** 模型调用失败：携带是否可重试标记，供重试状态机判定（不暴露密钥）。 */
     public static class ModelCallException extends Exception {
         private final boolean retryable;
+        private final Integer status;
+
+        /** 只传递受控 HTTP 状态码，不从异常正文解析或拼接消息。 */
+        private ModelCallException(int status, boolean retryable) {
+            super("HTTP " + status);
+            this.status = status;
+            this.retryable = retryable;
+        }
 
         /** 构造模型调用异常；retryable 决定重试状态机是否继续尝试。 */
         public ModelCallException(String message, boolean retryable) {
             super(message);
+            this.status = null;
             this.retryable = retryable;
         }
 

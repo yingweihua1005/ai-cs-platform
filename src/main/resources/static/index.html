@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
+<link rel="icon" href="data:,">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI 智能体平台 · 最小可用体验</title>
@@ -23,6 +24,7 @@
     </div>
     <div class="sidebar-foot">
       <div class="who" id="whoText">—</div>
+      <button id="diagnosisBtn" hidden>诊断面板</button>
       <button id="memoryBtn">长期记忆</button>
       <button id="newSessionBtn">新会话</button>
       <button id="logoutBtn">退出登录</button>
@@ -150,6 +152,11 @@
   function showTokenUsage(turnId, answer) {
     if (answer.metaShown) { return; }
     answer.metaShown = true;
+    access.then(function (allowed) {
+      if (!allowed) { return; }
+      var link = $('<a class="msg-meta">查看链路 →</a>').attr('href', '/diagnostics.html?turn=' + encodeURIComponent(turnId));
+      answer.content.closest('.msg').find('.bubble').after(link);
+    });
     authFetch('/api/turns/' + turnId).then(function (resp) {
       return resp.ok ? resp.json() : null;
     }).then(function (j) {
@@ -382,6 +389,14 @@
   });
 
   // ---- 初始化 ----
+  // 入口和聊天独立。权限失效时服务端仍逐请求拒绝。
+  var access = authFetch('/api/diagnostics/available').then(function (r) {
+    return r.ok ? r.json() : null;
+  }).then(function (body) {
+    var allowed = !!body && body.data === true;
+    $('#diagnosisBtn').prop('hidden', !allowed).on('click', function () { location.assign('/diagnostics.html'); });
+    return allowed;
+  }).catch(function () { return false; });
   renderVersion();
   $('#whoText').text(who || '—');
   refreshSessionHint();

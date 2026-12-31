@@ -100,7 +100,8 @@ public class SessionLease {
      */
     public boolean renew(long sessionId, String token, Duration ttl) {
         if (token == null) {
-            return false; // 防御：从未获取成功，看门狗不会启动
+            // 防御：从未获取成功，看门狗不会启动
+            return false;
         }
         Long result = redisTemplate.execute(RENEW_SCRIPT,
                 List.of(RedisKeys.sessionLease(sessionId)), token, String.valueOf(ttl.toMillis()));
@@ -154,7 +155,8 @@ public class SessionLease {
                 }
             }
         }, "session-lease-watchdog-" + sessionId);
-        thread.setDaemon(true); // daemon 不阻止 JVM 退出；优雅停机靠 release，崩溃靠 TTL 自愈
+        // daemon 不阻止 JVM 退出；优雅停机靠 release，崩溃靠 TTL 自愈
+        thread.setDaemon(true);
         thread.start();
         return new Watchdog(thread);
     }

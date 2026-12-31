@@ -108,16 +108,20 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
     @Override
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
                                         Function<ReasoningInput, Flux<AgentEvent>> next) {
+        var memory = com.ai.diagnostic.TurnTrace.from(ctx).child("MEMORY", "长期记忆");
         AiCsProperties.Memory cfg = properties.getMemory();
         if (!Boolean.TRUE.equals(cfg.getEnabled())) {
+            memory.finish("OK", "未启用");
             return next.apply(input);
         }
         String userText = lastUserText(input);
         if (userText == null || userText.isBlank()) {
+            memory.finish("OK", "无有效输入");
             return next.apply(input);
         }
         userText = com.ai.common.UserInputTag.unwrap(userText);
         if (userText == null || userText.isBlank()) {
+            memory.finish("OK", "无有效输入");
             return next.apply(input);
         }
         ToolIdentity identity = null;
@@ -129,17 +133,8 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
             List<EsLtmStore.ScoredHit> hits = esLtmStore.searchWithScores(
                     identity.tenantId(), identity.userId(), vector, cfg.getTopK());
 
-            // 1) 分数门槛：低于阈值不注入，但保留记录供诊断与阈值校准
-            float minScore = cfg.getMinScore() == null ? 0.0F : cfg.getMinScore();
-            List<EsLtmStore.ScoredHit> passed = new ArrayList<>();
             List<Map<String, Object>> rejected = new ArrayList<>();
-            for (EsLtmStore.ScoredHit hit : hits) {
-                if (hit.score() < minScore) {
-                    rejected.add(reason(hit.id(), "LOW_SCORE", hit.score()));
-                } else {
-                    passed.add(hit);
-                }
-            }
+            var passed = filterScores(cfg, hits, rejected);
             List<Long> candidates = passed.stream().map(EsLtmStore.ScoredHit::id).toList();
             List<LongTermMemory> memories = memoryService.getByIds(
                     candidates, identity.tenantId(), identity.userId());
@@ -149,9 +144,7 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
             for (LongTermMemory m : memories) {
                 survived.add(m.getId());
             }
-            Map<Long, Double> scoreById = new LinkedHashMap<>();
             for (EsLtmStore.ScoredHit hit : passed) {
-                scoreById.put(hit.id(), hit.score());
                 if (!survived.contains(hit.id())) {
                     rejected.add(reason(hit.id(), "DB_RECHECK", hit.score()));
                 }
@@ -164,6 +157,8 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
 
             // 4) 命中 id 走 Redis 跨线程传递：只写真正注入的 id
             safeSet(recallKey, injectedIds.isEmpty() ? "[]" : codec.encode(injectedIds));
+            memory.attr("candidates", hits.size()).attr("memoryCount", memories.size())
+                    .finish("OK", memories.isEmpty() ? "未命中" : "已注入");
             if (memories.isEmpty()) {
                 return next.apply(input);
             }
@@ -181,6 +176,7 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
             return next.apply(new ReasoningInput(messages, input.tools(), input.options()));
         } catch (Exception e) {
             // 记忆子系统故障降级：本轮不注入但对话照常
+            memory.finish("FAILED", "召回降级");
             degradedCounter.increment();
             log.warn("长期记忆召回降级（本轮不注入）：{}", e.getMessage());
             if (identity != null) {
@@ -258,5 +254,21 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
             sb.append("- ").append(m.getContent()).append('\n');
         }
         return sb.append(BLOCK_END).toString();
+    }
+
+    /** 低于阈值的候选不注入，仍记入本轮筛选依据。 */
+    private List<EsLtmStore.ScoredHit> filterScores(AiCsProperties.Memory cfg, List<EsLtmStore.ScoredHit> hits,
+                                                     List<Map<String, Object>> rejected) {
+        // 1) 分数门槛：低于阈值不注入，但保留记录供诊断与阈值校准
+        float minScore = cfg.getMinScore() == null ? 0.0F : cfg.getMinScore();
+        List<EsLtmStore.ScoredHit> passed = new ArrayList<>();
+        for (EsLtmStore.ScoredHit hit : hits) {
+            if (hit.score() < minScore) {
+                rejected.add(reason(hit.id(), "LOW_SCORE", hit.score()));
+            } else {
+                passed.add(hit);
+            }
+        }
+        return passed;
     }
 }

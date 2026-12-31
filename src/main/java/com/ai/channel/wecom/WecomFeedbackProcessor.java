@@ -140,12 +140,16 @@ public class WecomFeedbackProcessor {
      * @return like / dislike / cancel / unknown
      */
     static String ratingOf(int type) {
-        return switch (type) {
-            case 1 -> "like";
-            case 2 -> "dislike";
-            case 3 -> "cancel";
-            default -> "unknown";
-        };
+        switch (type) {
+            case 1:
+                return "like";
+            case 2:
+                return "dislike";
+            case 3:
+                return "cancel";
+            default:
+                return "unknown";
+        }
     }
 
     /**

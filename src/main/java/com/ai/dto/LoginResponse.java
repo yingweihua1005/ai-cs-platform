@@ -16,6 +16,7 @@ import lombok.Data;
 public class LoginResponse {
 
     /** Bearer 凭证。 */
+    @lombok.ToString.Exclude
     private String token;
 
     /** 租户 ID，便于前端展示/校验。 */

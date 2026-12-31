@@ -53,6 +53,7 @@ import reactor.core.publisher.Flux;
  */
 @Slf4j
 public class ContextRecoveryMiddleware implements MiddlewareBase {
+    private static final String DEFAULT_SESSION = "default";
 
     private final TurnRepository turnRepository;
     private final AiCsProperties properties;
@@ -104,7 +105,7 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
                                         Function<ReasoningInput, Flux<AgentEvent>> next) {
         final RuntimeContext rc = ctx != null ? ctx : RuntimeContext.empty();
         String sessionId = rc.getSessionId();
-        if (sessionId == null || "default".equals(sessionId)) {
+        if (sessionId == null || DEFAULT_SESSION.equals(sessionId)) {
             // 无有效会话（SDK 兜底上下文）：无从查库，直接放行
             return next.apply(input);
         }
@@ -156,6 +157,9 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
             log.warn("冷启动恢复受 token 预算裁剪：session={} tenant={} droppedMsgs={} keptMsgs={}",
                     sessionId, tenantId, droppedMsgs, history.size());
         }
+        com.ai.diagnostic.TurnTrace.from(ctx).child("HISTORY", "历史恢复")
+                .attr("restored", history.size()).attr("removed", droppedMsgs)
+                .finish("OK", droppedMsgs > 0 ? "按预算裁剪" : "已加载");
         if (history.isEmpty()) {
             // 库里没有可恢复的成功轮次（首次提问的正常情况），或整批超预算被丢弃：
             // 两种都不注入，按原上下文继续。绝不为了「有历史」而塞超预算内容。

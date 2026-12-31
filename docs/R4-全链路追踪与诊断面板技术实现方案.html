@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全链路追踪与诊断面板 · 技术实现方案</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">技术设计</a></li>
+<li class="lv2"><a href="#p1-a2">Context</a></li>
+<li class="lv2"><a href="#p1-a3">Goals / Non-Goals</a></li>
+<li class="lv2"><a href="#p1-a4">Decisions</a></li>
+<li class="lv3"><a href="#p1-a5">D0. 在现有应用内交付</a></li>
+<li class="lv3"><a href="#p1-a6">D1. 一轮一个采集器，执行时采一次</a></li>
+<li class="lv3"><a href="#p1-a7">D2. 节点、时间和状态契约</a></li>
+<li class="lv3"><a href="#p1-a8">D3. 在可验证的边界接入</a></li>
+<li class="lv3"><a href="#p1-a9">D4. 终态、持久化和跨实例接管</a></li>
+<li class="lv3"><a href="#p1-a10">D5. 查询、授权与隐私</a></li>
+<li class="lv3"><a href="#p1-a11">D6. 页面与交互</a></li>
+<li class="lv3"><a href="#p1-a12">D7. 容量、运行与故障矩阵</a></li>
+<li class="lv3"><a href="#p1-a13">D8. 故障与告警复验</a></li>
+<li class="lv3"><a href="#p1-a14">D9. 异常、迁移、隐私与静态检查</a></li>
+<li class="lv2"><a href="#p1-a15">Risks / Trade-offs</a></li>
+<li class="lv2"><a href="#p1-a16">Migration Plan</a></li>
+<li class="lv3"><a href="#p1-a17">运维及复验</a></li>
+<li class="lv2"><a href="#p1-a18">Open Questions</a></li>
+<li><a href="#part2">实施与验收任务</a></li>
+<li class="lv2"><a href="#p2-a2">1. 开发前置</a></li>
+<li class="lv2"><a href="#p2-a3">2. 采集基础</a></li>
+<li class="lv2"><a href="#p2-a4">3. 持久化与终态</a></li>
+<li class="lv2"><a href="#p2-a5">4. 执行链采集</a></li>
+<li class="lv2"><a href="#p2-a6">5. 查询与权限</a></li>
+<li class="lv2"><a href="#p2-a7">6. 正式控制台</a></li>
+<li class="lv2"><a href="#p2-a8">7. 生产控制</a></li>
+<li class="lv2"><a href="#p2-a9">8. 真实 E2E</a></li>
+<li class="lv2"><a href="#p2-a10">9. 缺陷收口</a></li>
+<li class="lv2"><a href="#p2-a11">10. 最终交付</a></li>
+<li class="lv2"><a href="#p2-a12">11. 横切门禁（每一组交付前重跑）</a></li>
+<li class="lv2"><a href="#p2-a13">工作区验收进度（2026-12-31）</a></li>
+<li class="lv2"><a href="#p2-a14">2026-12-31 故障与告警验收增量</a></li>
+<li class="lv3"><a href="#p2-a15">实际故障和修复证据</a></li>
+<li class="lv3"><a href="#p2-a16">告警和恢复记录</a></li>
+<li class="lv3"><a href="#p2-a17">14:22 回归与当时的未通过项</a></li>
+<li class="lv3"><a href="#p2-a18">2026-12-31 异常、历史、隐私与 PMD 复验</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">全链路追踪与诊断面板 · 技术实现方案</h1>
+<p class="doc-meta">同一应用内采集、封存、交付和查询 · 多实例验证与发布门槛</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">技术设计</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/design.md</div></div>
+<h1 id="p1-a1">单轮全链路追踪与诊断面板设计</h1>
+<h2 id="p1-a2">Context</h2>
+<p>本变更在原 ai-cs-platform 工程内开发，基线为 b41df49，集成时同时核对工作区内的意图识别 V2 改动。R1 的 observability-baseline、chat-turn、streaming-sse 和 multi-instance-ha 定义顺序与容错；R2 knowledge-retrieval 要求所有分支汇合后统一写入、诊断不得保存引用块全文；R3 agent-orchestration 要求分支、路由与工具归属。主规格尚未包含 R1、R2 的在途能力，本次以四项新增能力承接，原任务不代勾选。</p>
+<table>
+<thead>
+<tr><th>当前落点</th><th>已核实的边界</th><th>改造目标</th></tr>
+</thead>
+<tbody>
+<tr><td>DiagnosticRecorder、turn_diagnostic</td><td>多次读改写，创建时设置 RUNNING；recordSubtasks 用分支并集填 total_ms。实测终态行残留 RUNNING</td><td>唯一写入方，业务状态读 turn，时长独立，兼容旧数据</td></tr>
+<tr><td>TurnServiceImpl、TurnChatServiceImpl</td><td>多个终态和早退路径；RAG 在 finally 刷入，通知或连接关闭可能先发生</td><td>两条路径共用封存服务，保留各自交付协议</td></tr>
+<tr><td>HarnessAgentRuntime、ModelGateway</td><td>工具循环与旁路可共用同名模型；旧账本只反映已报告用量</td><td>逻辑模型步骤、实际尝试、计量分开</td></tr>
+<tr><td>ToolCallCollector、TracedTool、KnowledgeDiagnostics</td><td>工具从参数流开始计时；知识节点按轮排队，文档编号列表不足以重建多次检索</td><td>分支内分配调用关联，分别记录选择、实际调用、传输和证据</td></tr>
+<tr><td>TurnEventPublisher、TurnStreamServiceImpl</td><td>事件落库失败后可能继续推送，补读与订阅之间有竞态</td><td>终态有持久发布身份，补读和实时按序去重；真实故障验证前不宣称可靠交付</td></tr>
+</tbody>
+</table>
+<h2 id="p1-a3">Goals / Non-Goals</h2>
+<p>首期建立平台侧可核实的全链路，从生成唯一轮次、排队到业务提交，并关联其后的实际交付。内部人员能够从回答直达原轮，判断失败点、并行耗时及引用范围。成功、失败、中断同一口径。在线诊断不改变业务决策、模型输入、工具参数和授权结果。</p>
+<p>首期使用现有应用与基础设施，不增加常驻追踪集群。按 OpenTelemetry 的父子、关联、事件和属性语义保留映射空间。跨服务上下文传播、下游内部节点、评测打分、外部导出、链接分享及跨账号查阅另立变更。没有实测依据的字段留空。</p>
+<h2 id="p1-a4">Decisions</h2>
+<h3 id="p1-a5">D0. 在现有应用内交付</h3>
+<p>执行链和封存逻辑直接调用同一 JVM 中注入的组件，不经远程诊断服务。查询 Controller 复用现有 Web 容器、认证过滤器和数据访问层，面板资源随 src/main/resources/static 打进同一个应用包，入口由现有聊天页面提供。浏览器发起同源请求，不配置独立诊断域名、端口、凭证或跨域放行。后台补偿复用应用内调度和现有共享存储。生产仍由原来的部署单元提供 7070 服务。高可用测试的两个副本使用相同构建产物，每个副本同时具备聊天和诊断能力。</p>
+<h3 id="p1-a6">D1. 一轮一个采集器，执行时采一次</h3>
+<ol><li><strong>受理</strong>。入口保留安全的请求关联号，限制格式与长度，不合法则重新分配。将已认证身份及轮次关联传给执行线程。幂等命中沿用原 turnId，仅增加访问日志。受理前拒绝只记请求指标，不建假轮次。排队起点在入队前，执行开始单独记。</li><li><strong>采集</strong>。新增轮次范围的 TurnTrace，和轻量 TurnTrace.Span。一次执行不跨请求保存对象。分配 seq、登记父关系和封存使用短临界区，锁内无网络、数据库和序列化。ACTIVE → SEALED 只转换一次。节点完成、取消、异常通过原子结束保护；封存时仍活跃的节点标未完成及原因。封存后迟到信号只计指标。关闭、超限均返回无操作句柄，绝不替代真实业务调用。</li><li><strong>传播</strong>。同步出向调用采用可嵌套的 TurnTrace.Scope，try-with-resources 恢复前一层。异步订阅使用 Reactor Context，Agent 调用传 RuntimeContext，每条并行分支独立携带不可变父引用，不能复用可变的当前节点指针。执行器、租户、MDC、分页在 finally 清理。只传观测标识，不从 trace 恢复授权。</li><li><strong>归并</strong>。守卫、模型、记忆、路由、工具、检索只写本轮采集器。继承 DiagnosticRecorder 的字段语义，移除该轮旧的数据库分段合并及 finally 迟写。新旧实现按轮互斥。在 join 后由主执行线程计算汇总。路由决策只由 V2 负责。</li></ol>
+<h3 id="p1-a7">D2. 节点、时间和状态契约</h3>
+<table>
+<thead>
+<tr><th>数据</th><th>字段与含义</th></tr>
+</thead>
+<tbody>
+<tr><td>关联键</td><td>turnId 属于业务，requestTraceId 关联请求，executionId 标识当前获准执行，seq 在轮内唯一，parentSeq 表示归属，branchId 区分并行路径。SSE seq、模型 replyId、工具调用编号各有独立命名空间</td></tr>
+<tr><td>节点</td><td>seq、parentSeq、type、name、branchId、startOffsetMs、elapsedMs、status、reasonCode、note、attributes、links。名称取真实工具或受控中文标题，note 由受控模板生成。单根无环，父先于子，业务执行外的关联事件不能冒充子区间</td></tr>
+<tr><td>事实关联</td><td>links 使用轮内目标 seq 及 SELECTED_BY、RESULT_FOR、CITES 等关系。工具在模型选择后执行，与模型步骤同属 Agent。模型选择节点属于产生选择的那次模型步骤</td></tr>
+<tr><td>最终投影</td><td>executionStatus 取 turn.status；answerType 区分正常、部分、澄清、拦截、兜底、无答复；completeness 表示完整、部分或补记；delivery 单列通道、结果和最后确认，未知不填成功</td></tr>
+<tr><td>时间</td><td>进程内以 System.nanoTime 相对同一原点计时，存毫秒偏移和耗时。跨进程只在有可比时间来源时显示相对位置，无法比较则分段。分别记录排队、模型首段非空正文、首次对外有效正文写出、业务提交完成；后续交付不回写总耗时</td></tr>
+<tr><td>用量</td><td>turn 上既有计量列仍是账本事实。另记逻辑模型次数、已观测请求数、usage 覆盖数及输入、输出和缓存量。未上报保持 null，不因重放、父子节点或诊断重试二次扣额</td></tr>
+</tbody>
+</table>
+<p>同类实际调用区间按起点排序，遇重叠合并，分别给出区间并集 wallMs 和累计 cumulativeMs。根 totalMs 取受理至业务提交的经过时长。不能把工具选择至结果、SDK 执行、内部检索相加。树按父子组织，同级按偏移和 seq 稳定排序。点事件与未知起点独立绘制。</p>
+<h3 id="p1-a8">D3. 在可验证的边界接入</h3>
+<table>
+<thead>
+<tr><th>采集点</th><th>记录与降级</th></tr>
+</thead>
+<tbody>
+<tr><td>两条 Turn Service、InputGuardService</td><td>排队、租约、限流、规则分类、两次复核、放行或净化、输出处理。拒绝早退保留真实结束点。内容替换后只核对实际发出的引用</td></tr>
+<tr><td>V2 RouteMiddleware 与 RouteRun</td><td>记录路由、模型提议、批次校验、工具执行及汇总。用同轮工具调用编号关联选择。拒绝时无远端调用，输出守卫只执行一次。V13 路由快照由 V2 维护</td></tr>
+<tr><td>上下文与记忆中间件</td><td>历史条数、裁剪预算、摘要版本、候选与注入数、关闭或失败原因。拒绝保存完整用户历史、原始系统提示、推理文本或敏感记忆</td></tr>
+<tr><td>HarnessAgentRuntime 与 ModelGateway.callSmall</td><td>AgentScope 2.0.4 按订阅采集一次模型步骤。用实际订阅和可观察的结束、工具、文本事件，记录主模型或旁路角色及使用的模型。先用真实请求验证 SDK 是否可观察每次内部重试，不能观测时只报已知下界，不推测</td></tr>
+<tr><td>ToolCallCollector、TracedTool 与 MCP 客户端</td><td>以分支、模型步骤和 toolCallId 匹配流式片段，区分选择、参数校验、身份注入、订阅执行、实际远端调用、结果。工具名据真实发现，不改变前缀或下游 traceId 参数，记录校验结果不记录令牌</td></tr>
+<tr><td>KnowledgeTools、KnowledgeSearchService、KnowledgeClient</td><td>区分检索整体与每次真实 HTTP。记录查询脱敏摘要、耗时、尝试、策略判定、置信、截断、丢弃数和原因。沿用现有 POST /api/v1/integration/context/pack，不重试成功检索，不为诊断额外查一次</td></tr>
+<tr><td>终态与渠道</td><td>分离式关联事件序号和回传结果，合并式记录当前连接写出或断开。普通写成功只表明本地发送，用户阅读与问题解决仍未知</td></tr>
+</tbody>
+</table>
+<p>证据键采用 branchId、工具执行 seq、局部 citation、documentId、chunkId，保留有契约支持的版本或摘要指纹。工具返回时记录候选，后续出向模型请求能核实含相应工具块时才标可见。最终答复解析有效编号，忽略代码片段和格式噪声。唯一对应时给出链接；多个来源同号标 AMBIGUOUS，无对应块标 MISSING，因裁剪或旧版无法还原标 UNKNOWN。仅有来源关联不能自动判内容正确。</p>
+<p>8083 只返回现有授权范围的结果。存储不含引用正文全文。单独查看原文需要可验证的历史版本与当下原文权限，任一缺失仅返回可见元数据和解释。首期不新增历史原文接口，不拿共享服务凭证替用户授权。人工复核结论是独立来源，未接入时不展示原型中的人工判断为系统输出。</p>
+<h3 id="p1-a9">D4. 终态、持久化和跨实例接管</h3>
+<p>沿用 MySQL、Redis 和既有消息通道。一次按轮查询所需的是一个有界快照，沿用唯一行可避免每个节点写库和节点表分页拼树。业务交付进度独立于追踪详情，禁止将长事务跨越模型请求、检索或客户端发送。</p>
+<table>
+<thead>
+<tr><th>变更</th><th>约束及用途</th></tr>
+</thead>
+<tbody>
+<tr><td>turn</td><td>增加可空执行代次 execution_id。新轮持有会话租约后登记唯一代次。终态更新按租户、轮次、RUNNING 和代次比较。中断和孤儿收口走同一条件竞争，先失效旧代次再接管</td></tr>
+<tr><td>turn_completion</td><td>以 turn_id 作主键，记 tenant_id、execution_id、通道、terminal_seq、snapshot_state、delivery_state、owner、claim_version、lease_until、retry_at、attempts、delivery_retry_at、delivery_attempts、reason_code。按待处理状态、重试时间、轮次索引。仅存进度，不复制正文</td></tr>
+<tr><td>turn_diagnostic</td><td>沿用 turn_id 唯一键。新增 answer_masked、schema_version、expires_at 与可空的有效耗时标记。detail_json 版本 2 保存节点、关联、限额命中和完整度，同时由同一模型投影 guard、tools、usage、subtasks、knowledge 等兼容键，验证 V11 依赖的上下文字段。旧 total_ms 的 0 无可靠计时证据时映射为 null</td></tr>
+<tr><td>列表索引</td><td>turn 上按 tenant_id、user_id、created_at、id 及按 tenant_id、user_id、session_id、created_at、id 补缺，诊断到期索引按 expires_at、turn_id。上线前用目标数据量做 EXPLAIN 和锁等待检查，避免重复已有索引</td></tr>
+<tr><td>diagnostic_grant</td><td>租户、内部登录主体、用户组合唯一，启用位及到期时间，默认空。由受控运维变更维护。复用可信登录主体，无法映射内部账号则拒绝，不能以渠道上报的 userId 授权</td></tr>
+</tbody>
+</table>
+<p><strong>写入顺序</strong></p>
+<ol><li>确认会话租约持有者，失权即停止执行。收拢已结束回调并停止新增业务事件。分离式先落运行状态，收口后不再产生中间事件。一个短业务事务内条件更新 turn 并插入待交付进度；失败整体回滚，受影响行数为零只读取胜出结果。Redis 不承担数据库事务一致性，DB 代次阻止已被接管者提交。</li><li>提交成功立即结束根节点，冻结不可变副本。独立有界执行器用独立事务写快照，按领取版本及 PENDING 条件更新进度与写入在同一事务提交。封存和交付状态分别演进。超时由主路径放弃等待，条件更新使迟到任务不能覆盖已补记结果。超时而提交结果不明时以数据库复核为准，不能直接判丢失。</li><li>分离式在写入完成或等待上限到达后，锁定进度行，按最后已持久化序号递增，将已提交的非中断答复正文、终态序号与终态事件同事务持久化，再向发布订阅通道通知。冲突核对原事件，按 turnId 和 seq 去重。订阅先建有界缓冲再补读，按序去重切实时，缓冲溢出重连补读。Redis 失联时明确通知重连，禁止高频扫库。合并式只尝试当前连接，不创建事件行。中断轮未经输出复检的部分文本仅供原有业务审计，诊断投影、业务查询、合并式和分离式重放均不得返回该正文。断线不撤销已提交结果。关联的渠道回执仅更新交付事实。</li><li>接管作业分批扫描到期任务，使用数据库时间和带版本条件更新领取。提交前崩溃先竞争会话租约。定时补偿胜出则中断，若下一轮受理先按 V2 规则收口超期前驱，沿用其失败判定并在同事务登记进度；提交后先核实已有快照和事件，只补缺的步骤。无证据重建时只写业务终态和 RECOVERED。分离式用原序号补发，允许发生重复通知，消费端去重。合并式标连接结果未知，原用户可幂等读回。全程不重跑模型、工具、计量或路由。</li><li>交付与诊断失败独立退避。V16 在停写排空后升级，将仍需交付的进度与计数复制到 delivery_retry_at、delivery_attempts，原 retry_at、attempts 只管理快照。按索引分别领取，已完成步骤清空自己的到期时间。禁止新旧调度器混跑。回退采集只关 capture，若要回退旧包先停写、排空两类进度并核对无待处理项。进度首次等待 30 秒，之后按 30、60、120、300 秒退避，最多自动领取六次，耗尽转人工告警队列，保留可重试的同一进度。恢复后分别检查终态、通知与补记，不允许无限重试风暴。清理只领已结束且到期的记录，先清详情与摘要，保留必要过期标识。待交付记录不能由清理任务移除。</li></ol>
+<h3 id="p1-a10">D5. 查询、授权与隐私</h3>
+<p>内部静态壳不含业务数据。沿用现有认证过滤器，三个数据路由都不得加白。凭证只走既有请求头，详情、列表和错误响应均带 Cache-Control: no-store。授权在每次查询查共享授权表，业务归属在 SQL 中联合约束 tenant_id、user_id、session_id 和 turn_id，左连接也校验归属。Controller → Service 接口及实现 → Repository → Mapper，出站使用白名单 DTO。</p>
+<table>
+<thead>
+<tr><th>接口</th><th>入参和返回</th></tr>
+</thead>
+<tbody>
+<tr><td>GET /api/diagnostics/sessions</td><td>page、size、时间窗、状态、sessionId、turnId、可选 q。会话聚合后按最近活动时间及会话 ID 倒序，含轮数、最近轮、最新匹配轮、脱敏双摘要和状态</td></tr>
+<tr><td>GET /api/diagnostics/sessions/{id}/turns</td><td>page、size。按创建时间与轮次 ID 倒序。历史直达使用详情返回的 newerRounds 和页大小算出所在页，列表与详情选中同一轮</td></tr>
+<tr><td>GET /api/diagnostics/turns/{id}</td><td>返回所属会话、轮次、结果、完整度、交付、计时与用量覆盖、节点、关联、证据元数据及可证实的缺失原因，标识符按十进制字符串传输以避免 JS 精度损失</td></tr>
+</tbody>
+</table>
+<ul><li>每页默认 20 最多 50，默认最近 7 天，按时间筛选最多 31 天，精确编号可独立查归属。关键词只查脱敏短字段，限制 2 至 64 字符，参数绑定并使用 INSTR 字面匹配。限制查询时间和深分页范围，超界提示缩小时间窗。禁止从原始回答、模型报文或 detail_json 全表搜索。旧记录可按编号定位，缺安全摘要时不加入文本命中。</li><li>先选本人轮次再按会话聚合；用满足筛选的最新一轮定位，同时保留真实最近活动和总轮数。分页前设置 PageHelper，在 finally 清理。接口错误约定为参数错误 400、未认证 401、功能未授权 403、查无或他人对象统一 404、配额超限 429、共享授权依赖或审计故障 503。禁止返回数据库异常。</li><li>审计只记操作者受控标识、操作类型、目标标识、判定、时间、请求号，拒绝请求不记录原始非法参数。网关和应用访问日志均不记查询串、凭证和原文。详情关闭或撤权后不再提供敏感内容。原文权限不可验证时不显示标题等受限元数据。页面按共享额度节流，其他客户端占用额度出现 429 时仅在一个窗口后重试一次，选择变化时中止旧请求。</li><li>入采集器前按类型抽取安全字段，嵌套 JSON 先解析再逐字段脱敏，失败整段丢弃。过滤凭证、签名、手机号、证件号、地址和业务长号，结构键与展示文本分开处理。异常只允许分类与安全模板。持久化前和历史读取再审查。前端只用 textContent 等安全文本接口，不渲染未经处理的 HTML 或外部 URL。</li></ul>
+<h3 id="p1-a11">D6. 页面与交互</h3>
+<ul><li>桌面从 1024 px 起使用双栏，左宽约 280 至 340 px，会话栏与右侧独立滚动。首屏直接看最近一轮。左栏整行点击，展开本会话多轮问答。右侧顶部固定问题和轮次，下一行排总耗时、首段、调用、检索、用量与状态。重要提示最多先显示首项与剩余数，避免挤走树。</li><li>节点行按层次线、类型、中文标题、同轴时间条、耗时、文字状态和摘要排布。展开详情和折叠子树各有按钮。先展示可核实的首个失败，分支连带异常用同一来源关联，引用风险单列。点编号跳到当次检索和匹配块，返回恢复原句与焦点。无可靠时间不画条，过短条保留精确数值。</li><li>小于 1024 px 会话改为可返回的选择器，节点换行、限制深缩进，触屏按钮保留操作面积。原生按钮支持 Tab、回车、空格，弹层 Escape 返回，aria-expanded 标记展开状态。320 px 可阅读长中文、无空格工具名和多层并行。</li><li>从回答携带 turnId 进入，地址只允许安全标识。筛选词、展开集合及滚动位置仅留页面内存，返回按选择恢复，退出清除。AbortController 取消旧查询，响应再核对选择代次。权限过期立即清空，后台页返回重新校验。加载、空列表、未采集、已过期、失败及重试分别呈现。禁用入口不得影响聊天。</li></ul>
+<h3 id="p1-a12">D7. 容量、运行与故障矩阵</h3>
+<p>以下数值为本次提交确认的初始验收目标，尚未实测。均集中配置、启动检查正值及上下限，超限必须显式拒绝或标记裁剪。不能用降低目标掩盖测试失败。</p>
+<table>
+<thead>
+<tr><th>资源</th><th>初始预算与验收方法</th></tr>
+</thead>
+<tbody>
+<tr><td>单轮</td><td>160 节点，最终序列化含兼容键最多 48 KiB UTF-8。入站限制每个文本字段 512 字符、深度 12，轮内可变属性总计 96 KiB。先丢大字段，再丢次要成功叶子，优先保异常父链和引用，最后保最小合法摘要和裁剪计数，不切断 JSON</td></tr>
+<tr><td>快照</td><td>每实例最多 4 个写线程和 32 个排队项，隔离连接上限 4。主路径最多等 200 ms，含排队。池满立即告警并继续交付。独立设置获取连接、SQL、网络与事务超时，超时任务不能无界占用线程。本期写入使用同库的专用 Hikari 连接池，保留 MyBatis 租户拦截器。连接获取 300 ms，连接和网络读超时 1,500 ms，单条 SQL 和行锁 1 秒。后台可以继续完成已开始的提交，前台阻塞等待扣除封存耗时并为取消、唤醒和告警预留总预算的 10%。正常写入 p95 ≤ 50 ms、p99 ≤ 150 ms</td></tr>
+<tr><td>查询与留存</td><td>每实例查询并发 16，全局按租户限流 10 次/秒，单用户 3 次/秒，允许短突发 6 次。SQL 上限 1 秒。默认明细 14 天，每批 200 行，过期立即禁止读取。每千轮每天最多约 46.9 MiB JSON，14 天约 656.3 MiB，另计索引、进度、日志与备份</td></tr>
+<tr><td>双实例基准</td><td>真实隔离环境同版本、同路由模式、相同模型额度和输入集，每实例 50 并发上限，含至少两个租户。详情关闭与开启分别预热 5 分钟、稳态 15 分钟，各至少 1,000 个完成轮次，另加 20 查询/秒。区分上游错误与平台错误，报告原始分母。配额不足标未验证</td></tr>
+<tr><td>上线门槛</td><td>稳态平台错误率 ≤ 0.1%，诊断非预期缺失为零，重复业务执行与泄漏为零。启用后整轮 p95 增幅 ≤ 5%，吞吐下降 ≤ 5%。10 万真实历史轮次规模下列表和详情 p95 ≤ 300 ms，p99 ≤ 800 ms。记录堆、GC、池、队列与连接曲线，停压后队列清空，连接不超过上限。另施加 150% 负载确认拒绝与租户隔离</td></tr>
+</tbody>
+</table>
+<p>Micrometer 指标至少含写入结果及耗时、裁剪、遗失、迟到、接管、积压数量及最老年龄、查询耗时和拒绝。标签仅用通道、操作、受控结果及原因枚举。禁止用租户、问题、工具参数、轮次号作标签。已有 Prometheus 从受控网络抓取，匿名公网不可读。建议五分钟内丢失大于零或最老待交付超过 60 秒立即告警，裁剪率高于 1% 连续十分钟预警。用实际告警和恢复样本核对。</p>
+<table>
+<thead>
+<tr><th>故障</th><th>决策及多实例行为</th></tr>
+</thead>
+<tbody>
+<tr><td>必需配置、共享连接或迁移不满足启动约束</td><td>fail-fast，启动报安全错误，不以空模型、空工具顶替。存活只反映进程，就绪检查关键依赖</td></tr>
+<tr><td>MySQL 业务事务、授权或 Redis 租约不可用</td><td>fail-closed，拒绝相关操作并摘流，旧工作者停止，恢复后核实代次再收口。没有提交证据不能推送成功</td></tr>
+<tr><td>仅诊断写入故障、队列满、详情关闭</td><td>业务提交继续交付。写故障告警并补最小事实；主动关闭记 DISABLED，历史授权读独立受控</td></tr>
+<tr><td>Redis 发布订阅故障、Kafka 消费或通知故障</td><td>持久事件续读和既有渠道补偿，消费幂等，保留待处理进度。依赖该通道的入口摘流，禁止伪造回执。合并式不新增 Kafka 依赖</td></tr>
+<tr><td>模型、MCP、知识服务异常</td><td>继承原失败矩阵并记录尝试和最终判定，不增加重试。上游失败、权限拒绝、无命中分别统计</td></tr>
+<tr><td>SIGTERM 或进程丢失</td><td>先停止接流，Tomcat 结束接流后由 SmartLifecycle 在 Redis 连接关闭前排空本地轮次执行器，宽限期 30 秒。AgentScope 在停机检查点中断的轮次置为 INTERRUPTED，原因 SHUTDOWN，禁止发出未复检文本。释放租约再停消费者。强杀后按租约 TTL 和进度接管。验证无永久 RUNNING 或双重通知副作用</td></tr>
+</tbody>
+</table>
+<h3 id="p1-a13">D8. 故障与告警复验</h3>
+<ul><li>2026-12-31 用户暂缓容量压测，保留 D7 上线门槛。故障、告警与回退独立验收。使用原工程同一构建、隔离环境的两个临时副本。仅操作本次创建且带标签的依赖，不中断共用库、队列、监控和开发中的其他服务。</li><li>探针把 MySQL 和 Redis 纳入就绪，存活不依赖外部资源。Kafka 用有超时的元数据调用判断连通性，只有依赖 Kafka 的渠道受影响。抓取配置专用只读凭证，仅允许 GET /actuator/prometheus，不依赖 Redis。启用诊断但未配置抓取凭证时拒绝指标访问。数据库与缓存故障不在接口或指标泄漏异常细节。Agent 状态和清理任务的 Jedis 连接在借出时验证，避免就绪恢复后复用已断开的旧连接。共享删除作业租约失败时跳过，计数并仅记录错误类型。SSE 已断连时由原连接记录交付状态，容器异步异常不再次写响应。</li><li>监控按集群及实例区分就绪依赖、Kafka、目标失联、采集开关偏差与补偿停滞。共享进度按集群取最大值，分开统计明细缺失和未交付。写入未确认立即计数，补记不可还原的明细另外计数；原始故障计数保留五分钟窗口，裁剪比例超过 1% 连续十分钟预警。超期或耗尽触发后短暂丢样保留 30 秒，不以失联作为恢复证据。恢复类告警以最新观测为准。告警规则、处置与回退随原仓库版本化。仅连接本地隔离的 Alertmanager，不配置外发目的地。通知接收与外部人员已读分开判定。</li><li>演练以真实数据库锁或延迟制造提交后窗口，进程被终止前须先确认库内进度。两实例间核对业务结果、终态序号、快照、调用计量、重放和积压。故障恢复后停止临时副本，检查 7070 原应用。</li></ul>
+<h3 id="p1-a14">D9. 异常、迁移、隐私与静态检查</h3>
+<ul><li>继续暂缓容量压测与外部值班通知。故障使用当前真实端点、测试副本独立进程配置和脱敏样本。区分启动探活、运行请求、工具选择、授权拒绝、HTTP 失败与业务判定，不能从无命中推断拦截。</li><li>在本机专用数据库用旧版结构承载有来源的历史样本，经原 Flyway 序列升级。对照 V11 的 PASS 回填条件、实体主外键、唯一约束、业务状态与旧诊断差异。旧版未知字段不得由零值或当前模型补造。升级前备份仅存于受控临时目录。</li><li>服务端不得记录上游错误响应、凭证或未经筛选的异常文本。对历史失控输入按字段语义投影，拒绝不可信标识。跨层使用无真实身份的探针字符串，检查库、应用日志、DTO、浏览器、指标，报告只留计数。</li><li>PMD 保持原有十组阿里规则、失败门禁和全仓扫描范围。以单线程诊断定位分析失败文件，采用等价控制流修复。全仓重跑时同时核对进程状态、违规、解析错误及分析器内部错误，禁止忽略或过滤错误。</li></ul>
+<ul><li>调用按父节点序号与 SDK 调用号共同匹配。只有直调工具下同号的 MCP 节点继承其选择，跨领域子 Agent 不共用编号。外显调用号由选择序号生成，原始编号仅用于轮内关联。部分失败已有答复时显示部分答复。主链与领域子 Agent 汇总已报告的计量，守卫模型复核单独列示。</li><li>V1 读取只按路径和字段类型装配守卫判定、工具结果状态、检索判定和用量，不透传任意树或复核理由。V2 日志仅记录模型传输状态与异常类型、有限栈帧。旧诊断存储不原地改写。数据行意外丢失时不沿用已保存进度误报可读。</li><li>验收入口为 src/test/diagnostics 下的 verify_exceptions.py、verify_history.py 和 verify_privacy.py。前两项只读，后者提交一轮真实硬拦截输入。脚本所需环境及限制见各文件头。DiagnosticRecoveryIT 只允许在本机专用库中执行，按已保存轮次复制临时代次，验证后清理。tools/check-pmd.py 对本轮 Maven 输出和新生成的 XML 双重检查。</li></ul>
+<h2 id="p1-a15">Risks / Trade-offs</h2>
+<ul><li><strong>意图识别并行开发</strong>。2026-12-31 工作区的 intent-routing-v2 在单条 V2 路由内支持主 Agent 直调与领域子 Agent 委派。旧 OFF、SHADOW、ENFORCE、旧混合路由和备用接管已移除。两个入口均按当前 V2 验收，已移除路径不记为已测。旧数据有据才展示。诊断不改变动作校验、白名单、状态或提示词。</li><li><strong>协议名称差异</strong>。R1 中的 turn_finished 和当前 TurnEvent.TYPE_TERMINAL 的 terminal 命名存在差异。当前两个 HTTP 入口均实测 terminal，渠道仍以实际订阅方契约为准，保持线上事件名和既有序号，不能双发。混合分支步骤事件只沿用分离式约束。</li><li><strong>时钟与可见性</strong>。SDK 内部重试、下游内部步骤、跨实例时间、客户端实际阅读缺证据时均保持未知。强杀丢失的内存树不可恢复，保留最小事实比重新执行业务安全。</li><li><strong>扩容和回滚</strong>。短事务增加写放大，列表聚合和保留容量要用真实数据验证。新旧实例并行可能出现双写，分两阶段启用，禁止新旧写入方竞争。未来 OTel 导出另行评估脱敏、采样和费用。</li></ul>
+<h2 id="p1-a16">Migration Plan</h2>
+<ol><li>先确认需求、技术方案与预算。合并前盘点 V2 和治理变更，Flyway 取下一个空闲号，不占 V13，不改已发布脚本。在隔离库做空库和存量升级演练，记录锁时长、索引计划、备份恢复与兼容性。</li><li>全副本先发布兼容读与默认关闭的入口。排空旧写入者，统一启用新版终态路径，再按稳定租户配置启用明细和授权查看。分开控制新版写入、详情采集、面板读取；配置不一致拒绝启用。灰度期间对账业务、快照和终态事件。</li><li>异常先关读取或明细，保留在途进度处理。停流排空、补完待交付并核对后才能回退旧写入版本。保留兼容列和索引，不回滚已提交业务、不删历史、不自动降级路由模式。</li><li>验证以每个 AT 编号的断言、脱敏证据、提交号、配置摘要和复现命令为准。隔离环境使用真实模型、MCP、8083、数据库、缓存及消息系统。故障仅注入隔离副本，不停止共用服务。所有验收和横切检查通过后才生成自测报告，未完成只维护任务状态与具体缺口。</li></ol>
+<h3 id="p1-a17">运维及复验</h3>
+<ul><li>运维工件位于 ops/diagnostics，含规则、时序用例、采集示例和故障处置手册。启用诊断时只允许通过 AICS_DIAGNOSTICS_SCRAPETOKEN 抓取，未配置拒绝，格式不合规启动失败。未启用诊断且未配置专用凭证时保留原有认证方式。</li></ul>
+<ul><li>数据库先应用 V13 路由快照、V14 诊断、V15 首次写出时间与 V16 独立交付退避。已有库先核验迁移历史、索引空间和锁预算。项目内运行，参数由当前进程的环境变量提供。</li><li><code>AICS_DIAGNOSTICS_ENABLED</code> 默认 false，统一启用新终态协调和接管。<code>AICS_DIAGNOSTICS_CAPTURE</code> 默认 true，设为 false 可关新轮明细并保留进度。<code>AICS_DIAGNOSTICS_READABLE</code> 默认 false，控制查询和入口。所有副本一致配置并重启生效。授权由运维为现有 ACTIVE 内部账号写入 diagnostic_grant，按 tenant_id、account_id 精确匹配，enabled=1 且 expires_at 在数据库当前时间之后。撤销将 enabled 改为 0。迁移不预置任何授权。</li><li>回退先关读取和明细，继续消费存量进度。摘流后核对新版 PENDING、RUNNING 及 turn_completion 的非空 retry_at。未清零时先排查失败与积压，禁止停掉最后的补偿者。保留表和迁移历史，确认恢复后统一切换。多个实例各自采样同一积压，pending、oldest、exhausted 聚合取最大值。</li><li>SDK 2.0.4 的 DefaultToolResultConverter 将字符串编码为 JSON。按本轮校验通过的调用 ID、完整输出指纹及后续模型输入的 ToolResultBlock 复核，收到模型结束事件才确认。指纹仅在轮内使用。不能据此判断答案正确，也不推断供应商内部重试。MCP 的调用以注册和订阅边界为准，8083 以本地 HTTP 尝试为准。</li><li>真实回归使用本机两个相同应用副本，按 src/test/diagnostics/verify_live.py 的说明通过环境提供登录信息。先运行该脚本，再运行 verify_panel.py。测试中不写入账号或授权。浏览器截图保存在 target/diagnostic-e2e，使用后按测试环境策略清理。</li></ul>
+<h2 id="p1-a18">Open Questions</h2>
+<p>2026-12-31 用户确认首期本人权限范围、14 天留存、200 ms 写入等待上限和双实例容量预算。具体 SDK 可观测边界、真实数据量、配额与 V2 合入版本由开发前置核验给出证据，不能预设通过。</p>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">实施与验收任务</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/tasks.md</div></div>
+<h1 id="p2-a1">Agent 单轮追踪与诊断面板实施清单</h1>
+<p>本清单仅跟踪本变更。每组交付前都要重跑第 11 组及 R1 同组门禁。未通过保留未勾选，历史样本、方案评审、原型和基线测试均不能替代本次真实验收。验收证据记录提交、环境、脱敏轮次标识、命令和结果，区分端到端、局部与未验证。</p>
+<h2 id="p2-a2">1. 开发前置</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">1.1 确认需求及技术方案。判据为需求范围、权限、保留期、容量与故障预算有确认记录，本变更 OpenSpec 严格校验通过。2026-12-31 用户确认按此方案在原工程开发，含 D0 和 D7。</span></li><li class="task done"><span class="box"></span><span class="txt">1.2 锁定集成基线。判据为记录原工程当前提交和 V2 变更清单，共享路径改动逐项核对无覆盖，迁移版本无重复。</span></li><li class="task"><span class="box"></span><span class="txt">1.3 核对两种 SSE 协议。判据为现行服务、浏览器和渠道真实终态名称与序号样本一致，R1 差异已有明确处理记录。覆盖 AT-TR-06、AT-TR-07。</span></li><li class="task done"><span class="box"></span><span class="txt">1.4 核实可观测边界。判据为 SDK 模型订阅、MCP 实际端点与知识服务字段逐项列出可见性及未知值依据。覆盖 AT-EV-01、AT-EV-06。</span></li></ul>
+<h2 id="p2-a3">2. 采集基础</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">2.1 建立轮次采集器与作用域。判据为跨租户并发、异常、取消后父链唯一无环，线程上下文清空。覆盖 AT-TR-02。</span></li><li class="task done"><span class="box"></span><span class="txt">2.2 实现单调计时与区间统计。判据为重叠区间并集 900 ms、累计 1400 ms，父子不重复。覆盖 AT-TR-03。</span></li><li class="task done"><span class="box"></span><span class="txt">2.3 区分正文首段和用量。判据为空白与工具分片不触发首段，未上报字段为 null，重放无二次计量。覆盖 AT-TR-04。</span></li><li class="task done"><span class="box"></span><span class="txt">2.4 实现白名单、脱敏与裁剪。判据为多字节超限序列化仍是合法 JSON、节点及字节不超 D7，敏感扫描无命中。覆盖 AT-TR-10、AT-DQ-06。</span></li></ul>
+<h2 id="p2-a4">3. 持久化与终态</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">3.1 新增兼容迁移。判据为空库和存量 Flyway 校验通过，原行可读，V11 依赖键和唯一约束保留。覆盖 AT-DQ-04。</span></li><li class="task done"><span class="box"></span><span class="txt">3.2 实现执行代次与终态事务。判据为并发重复提交、中断和失权竞争只有一行胜出进度，未提交结果无终态事件。覆盖 AT-TR-01、AT-TR-09。</span></li><li class="task done"><span class="box"></span><span class="txt">3.3 合并诊断写入点。判据为旧 finally 不再增量覆盖，正常轮仅一次封存，快照单独故障时在预算内继续交付。覆盖 AT-TR-08。</span></li><li class="task done"><span class="box"></span><span class="txt">3.4 接通分离式通知。判据为收到终态即可查到已结束的检索节点，重连补读与实时交错无重漏。覆盖 AT-TR-06。</span></li><li class="task done"><span class="box"></span><span class="txt">3.5 接通合并式交付。判据为断连及幂等重放后结果唯一且相关事件表行数为零。覆盖 AT-TR-07。</span></li><li class="task done"><span class="box"></span><span class="txt">3.6 实现过期领取与恢复。判据为强杀窗口逐项恢复，迟到写入被拒，补记不改完整快照，不新增模型或工具调用。覆盖 AT-TR-09。</span></li><li class="task done"><span class="box"></span><span class="txt">3.7 实现到期清理。判据为双实例反复执行只清过期诊断，不删业务行和待交付任务。覆盖 AT-TR-10。</span></li></ul>
+<h2 id="p2-a5">4. 执行链采集</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">4.1 接入输入输出守卫与上下文。判据为同名小模型与主链可区分，早退无虚构节点，裁剪、注入及替换数据可核对。覆盖 AT-EV-01、AT-EV-03。</span></li><li class="task done"><span class="box"></span><span class="txt">4.2 接入模型尝试。判据为 V2 鉴权失败仅记录实际失败，旧版主备按证据区分，零成功计量、兜底、未检索一致。覆盖 AT-EV-02。</span></li><li class="task done"><span class="box"></span><span class="txt">4.3 接入路由与并行汇合。判据为同批动作超时后迟到不改快照，输出守卫执行一次，不补造影子或子 Agent。覆盖 AT-TR-05。</span></li><li class="task done"><span class="box"></span><span class="txt">4.4 关联工具选择、拒绝与 MCP。判据为拒绝前零远端请求，同名并行的执行结果与来源分别归属，身份参数无泄漏。覆盖 AT-EV-04、AT-EV-05。</span></li><li class="task done"><span class="box"></span><span class="txt">4.5 接入知识工具和 HTTP 尝试。判据为自主检索、无依据、策略阻断、重试耗尽及关闭的真实请求次数与判定相符。覆盖 AT-EV-06、AT-EV-07。</span></li><li class="task done"><span class="box"></span><span class="txt">4.6 实现证据与编号关联。判据为重复编号显式歧义，越界缺失，历史版本与原文权限不明时不返回内容，详情查询不重搜。覆盖 AT-EV-08、AT-EV-09。</span></li></ul>
+<h2 id="p2-a6">5. 查询与权限</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">5.1 实现授权和审计。判据为三个入口身份矩阵及撤权测试通过，依赖故障拒绝，审计不含关键词或凭证。覆盖 AT-DQ-01、AT-DQ-02。</span></li><li class="task done"><span class="box"></span><span class="txt">5.2 实现会话与轮次分页。判据为同秒排序和多页无重漏、历史命中正确、异常清页及 EXPLAIN 结果可查。覆盖 AT-DQ-03。</span></li><li class="task done"><span class="box"></span><span class="txt">5.3 实现详情投影和旧版读取。判据为旧 RUNNING 不覆盖终态，各种缺失状态有证据，重复 GET 不产生业务写入。覆盖 AT-DQ-04、AT-DQ-05。</span></li><li class="task done"><span class="box"></span><span class="txt">5.4 验证隐私边界。判据为嵌套敏感字段、异常与恶意标签在库、日志、接口、浏览器、指标五处检查通过。覆盖 AT-DQ-06。</span></li></ul>
+<h2 id="p2-a7">6. 正式控制台</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">6.1 接入回答直达和双栏选择。判据为多轮会话只占一行，历史命中直达正确轮，返回保留位置。覆盖 AT-UI-01、AT-UI-02。</span></li><li class="task done"><span class="box"></span><span class="txt">6.2 接入真实瀑布树。判据为父子、并行和未知时长与接口一致，原位多行展开和全收展可操作。覆盖 AT-UI-04。</span></li><li class="task done"><span class="box"></span><span class="txt">6.3 接入失败和引用定位。判据为优先展开首个有依据的失败，标号到证据再返回原句，歧义单列。覆盖 AT-UI-05。</span></li><li class="task done"><span class="box"></span><span class="txt">6.4 实现异步切换与禁用处理。判据为旧响应不覆盖，撤权清空详情，无权不显示入口且直接调用拒绝。覆盖 AT-UI-03、AT-UI-07。</span></li><li class="task done"><span class="box"></span><span class="txt">6.5 完成窄屏和键盘交互。判据为五档宽度无页面横向溢出，纯键盘可选择、展开、返回，截图与断言齐全。覆盖 AT-UI-06。</span></li></ul>
+<h2 id="p2-a8">7. 生产控制</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">7.1 实现容量与租户隔离。判据为配置越界启动失败，满载拒绝明确且不会拖垮第二租户。覆盖 AT-TR-12。</span></li><li class="task"><span class="box"></span><span class="txt">7.2 接入指标告警。判据为 Prometheus 实际抓取 D7 各指标，触发及恢复记录齐全，标签基数受控。覆盖 AT-TR-12。</span></li><li class="task"><span class="box"></span><span class="txt">7.3 实现排空与开关。判据为就绪先摘流，进度可接管，关明细不影响业务，回退不改变 V2 模式。覆盖 AT-TR-11、AT-TR-12。</span></li></ul>
+<h2 id="p2-a9">8. 真实 E2E</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">8.0 验证项目内模块交付。判据为同一应用包、同一 PID 和 7070 的聊天、诊断静态资源与接口访问证据齐全，无新增服务和部署单元。覆盖 AT-UI-08。</span></li><li class="task done"><span class="box"></span><span class="txt">8.1 两实例共享 MySQL、Redis、Kafka 跑两种 SSE。判据为跨实例提交、续读、取消、重放和用量逐轮对账一致。覆盖 AT-TR-01、AT-TR-06、AT-TR-07。</span></li><li class="task"><span class="box"></span><span class="txt">8.2 真实模型、MCP、8083 串联浏览器。判据为两入口按当前唯一 V2 路由运行，保存各自实际可达路径、检索和引用证据，工具授权与追踪关闭对照无差异。覆盖 AT-EV-04、AT-EV-06、AT-UI-05。</span></li><li class="task done"><span class="box"></span><span class="txt">8.3 完成浏览器和权限矩阵。判据为真实账号多轮、快速切换、历史记录、禁用、撤权、越界访问及五档视口逐项留证。覆盖 AT-DQ-01、AT-UI-01、AT-UI-03、AT-UI-06。</span></li><li class="task done"><span class="box"></span><span class="txt">8.4 注入隔离依赖故障。判据为逐一断开诊断写、业务库、Redis、Kafka，结果及恢复符合 D7，既有共用服务不受影响。覆盖 AT-TR-08、AT-TR-11。</span></li><li class="task done"><span class="box"></span><span class="txt">8.5 验证强杀和优雅停机。判据为提交前后及通知前强杀、SIGTERM 分别有证据，恢复后悬挂和重复执行为零。覆盖 AT-TR-09、AT-TR-11。</span></li><li class="task"><span class="box"></span><span class="txt">8.6 压测与回退演练（用户明确暂缓容量压测，回退仍单独执行）。判据为 D7 两组对照、超载、存量查询及回滚均达标，留存分位、分母、错误率、资源曲线和积压恢复记录。覆盖 AT-TR-12。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">8.7 依赖隔离及独立抓取。判据见 AT-TR-13，断开和恢复三类服务并核实端点权限。</span></li><li class="task done"><span class="box"></span><span class="txt">8.8 告警生命周期。判据见 AT-TR-14，规则静态与时序校验、真实故障告警、接收和恢复记录齐备。</span></li><li class="task done"><span class="box"></span><span class="txt">8.9 提交后强杀与回退。判据见 AT-TR-15，两个时点及明细开关实测，核实业务与计量不重做。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">8.10 真实模型与工具负向回归。按 AT-EV-02、AT-EV-04、AT-EV-05、AT-EV-07 分开核实证据，不用相似错误替代。</span></li><li class="task done"><span class="box"></span><span class="txt">8.11 存量迁移与历史读取。按 AT-DQ-03 至 AT-DQ-05 核对 Flyway 历史、原业务行、守卫上下文和唯一键。</span></li><li class="task done"><span class="box"></span><span class="txt">8.12 异常与隐私。按 AT-DQ-06 校验历史、当轮、日志、指标、页面、异常和序列化。无敏感原文的受控错误信息应可追溯。</span></li></ul>
+<h2 id="p2-a10">9. 缺陷收口</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">9.1 修复并回归。判据为失败场景有修复前后证据，最终版本全量回归通过，未验证、失败和阻断项为零。</span></li></ul>
+<h2 id="p2-a11">10. 最终交付</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">10.1 全部门禁通过后才输出自测报告。判据为逐 AT 编号列明命令、脱敏证据、验证层级、双实例语义、容量及降级实测，报告与最终提交一致。</span></li><li class="task"><span class="box"></span><span class="txt">10.2 核对交付包。判据为文档与 HTML 同步、变更审查完成，列出部署和回撤步骤，满足归档条件。</span></li></ul>
+<h2 id="p2-a12">11. 横切门禁（每一组交付前重跑）</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">11.1 检查类、方法与关键分支中文注释。判据为改动清单逐项复核无缺失。</span></li><li class="task done"><span class="box"></span><span class="txt">11.2 检查阿里 Java 规范。判据为 JDK 21 下 mvn -o -s tools/maven-settings.xml pmd:check 违规为零，存量违规仍记录为未通过。</span></li><li class="task done"><span class="box"></span><span class="txt">11.3 检查 Lombok。判据为敏感字段均有 @ToString.Exclude，输出断言无凭证。</span></li><li class="task done"><span class="box"></span><span class="txt">11.4 排查替身。判据为无模拟模型、假端点、伪数据库或占位分支，运行记录可核实真实依赖。</span></li><li class="task done"><span class="box"></span><span class="txt">11.5 检查全局状态。判据为无 JVM 内存跨请求一致性依赖，双实例接管断言通过。</span></li><li class="task done"><span class="box"></span><span class="txt">11.6 检查启动与故障。判据为错误配置和共享故障逐项符合 D7，无静默降级。</span></li><li class="task done"><span class="box"></span><span class="txt">11.7 检查幂等与唯一性。判据为同键并发无额外执行，终态、事件和扣额唯一。</span></li><li class="task done"><span class="box"></span><span class="txt">11.8 检查隐私。判据为源码、产物、日志及存储扫描无密钥或明文个人信息。</span></li><li class="task"><span class="box"></span><span class="txt">11.9 检查追溯。判据为场景与带 AT 编号的可执行测试双向无孤儿，mvn -o -s tools/maven-settings.xml test 和 openspec validate --all --strict 通过。</span></li><li class="task done"><span class="box"></span><span class="txt">11.10 检查文档同步。判据为 python3 tools/render-docs.py 后 python3 tools/render-docs.py --check 退出码为零，git diff --check 通过。</span></li></ul>
+<h2 id="p2-a13">工作区验收进度（2026-12-31）</h2>
+<p><strong>范围和环境</strong>。原 ai-cs-platform 目录，基线 b41df49 加当前工作区，尚未提交。保留并行开发的意图识别 V2、V13 和浏览器测试基座。共享改动重点为两个轮次入口、V2 校验和前驱收口、HarnessAgentRuntime、TracedTool、文档渲染器及 Maven 测试隔离。未恢复旧的多 Agent 与备用路由。追踪迁移为 V14、V15，无重号。仅本机隔离库实际应用 V1 至 V15。Redis 使用本次测试实例，Kafka、8081 和 8083 使用真实依赖。模型使用本机配置的 DeepSeek。诊断功能在 7070 的同一应用包内，17147 仅作同一程序的临时测试副本。</p>
+<p><strong>可复验入口</strong>。JDK 21，使用 tools/maven-settings.xml 及隔离库的 AICS_IT_DB_URL 等配置。可运行 <code>mvn -o -s tools/maven-settings.xml test pmd:check</code>、<code>python3 src/test/diagnostics/verify_live.py</code> 和 <code>python3 src/test/diagnostics/verify_panel.py</code>。HTTP 与浏览器脚本所需账号通过进程环境提供。以下编号都属于隔离测试库，原库 548 等历史轮不计作新版验收。分项记录仅说明已验证范围。</p>
+<table>
+<thead>
+<tr><th>任务</th><th>证据与缺口</th></tr>
+</thead>
+<tbody>
+<tr><td>1、2</td><td>AT-TR-02 至 AT-TR-05、AT-TR-10、AT-DQ-06、AT-EV-06、AT-EV-08 有 TurnTraceTest 断言。区间并集 900 ms、累计 1,400 ms，覆盖并发超限、空白正文、线程复用、封存迟到、歧义和越界编号、SDK 真实编码对照。仍需跨租户混合并发以及完整旁路计量对账。</td></tr>
+<tr><td>3、8</td><td>两副本共享存储，50 轮分离式同键重放、跨实例订阅及按序号续读，终态序号 3，业务行只有两次模型计量。55 轮同会话合并式和重放，WRITTEN，事件行数 0。59 轮跨实例取消后再次取消，INTERRUPTED、SAVED，单一终态。两个协议实际均为 terminal。合并式断连及全部渠道未验。</td></tr>
+<tr><td>3、7</td><td>14 轮单独拒绝隔离库诊断写入，业务仍成功，另一副本补记 RECOVERED，时长未知。25 轮提交前强杀后恢复为 INTERRUPTED、RECOVERED、PUBLISHED。26 轮提前到期，两个副本即时屏蔽，两个清理周期后明细与摘要为空，业务和进度仍在。尚缺写超时分位、提交后各强杀窗口与存量升级演练。</td></tr>
+<tr><td>4</td><td>50、55、60 轮真实 RAG，每轮返回 5 块，SDK 结果与后继模型输入核对一致，最终分别有 3、4、3 个编号。模型可见性与编号对应不代表回答事实正确。61 轮 MCP 结果未通过核验，关联选择 12，业务 SUCCEEDED、工具 FAILED、回答 UNVERIFIED。未判为 MCP 成功回执。鉴权失败、策略阻断、超时耗尽、同名并行等仍待覆盖。</td></tr>
+<tr><td>5</td><td>401、未授权 403、同租户他人、跨租户、伪造参数、撤权后复用凭证均验证。独立 Redis 暂停 3.3 秒时读取 503，恢复后可查。历史搜索和 size=1 两页核对，EXPLAIN 命中 idx_turn_owner_session。五处完整隐私检查、同秒分页与旧库样本未全部验证。</td></tr>
+<tr><td>6</td><td>37 轮复现快速回退触发限流，修复后 38、60 轮同源实测。60 轮 19 节点，引用跳转并返回原句，键盘展开、历史切换和回退，320、390、800、1024、1440 像素无横向溢出。61 轮首个失败自动展开，撤权刷新清空全部受限内容并隐藏聊天入口。截图仅保留在本机构建目录。</td></tr>
+<tr><td>7、8</td><td>SIGTERM 修复前 62 轮连接提前停止，业务 FAILED，依赖补发。修复后 63 轮原副本在 Redis 关闭前已提交 INTERRUPTED、SHUTDOWN、SAVED、PUBLISHED，终态一条，接管次数 0。已验证认证后的指标端点包含写入、查询、排队、积压、最老等待时间与耗尽数。尚未验证 Prometheus 采集与报警闭环。</td></tr>
+<tr><td>8.6</td><td>原库仅 117 轮，缺 10 万轮授权真实数据和独占压测环境。双副本各 50 并发、两组各至少 1,000 完成轮次及 150% 超载尚未执行。未破坏共享 MySQL 或 Kafka，未以生成数据、替身或小样本替代容量验收。</td></tr>
+</tbody>
+</table>
+<p><strong>首次交付前回归</strong>。补上独立连接池后，隔离库用 1.4 秒慢写验证。75 轮等待 210.56 ms 超标，重启期间轮询中断，后续由数据库核实已补记。预注册指标并扣除取消和唤醒余量后，76 轮等待 190.78 ms，业务先交付，随后补记为 RECOVERED，最终终态事件一条。故障触发器已移除。仅为故障样本，不能推算容量分位。</p>
+<ul><li>84 轮分离式、85 轮合并式、86 轮跨副本取消及原协议续读和重放已复验。85 轮无检索，未标为命中。87 轮暴露同账号跨客户端占用限流额度导致回退失败。88 轮使用第二个真实登录客户端主动触发 429，等待一个窗口后仅重试一次，恢复选中轮次，五档视口和键盘操作均通过。88 轮 2,004 ms，19 个节点，5 块对齐后继模型输入，3 个回答标号。临时副本停止后 7070 登录和面板页面返回 200，匿名详情 401，授权详情 SUCCEEDED、SAVED、PUBLISHED，待处理进度 0 行。</li><li>JDK 21 默认测试 299 项通过，无失败、错误及跳过。PMD 进程成功且规则违规为 0，但分析器输出 111 次 aktStatus 迭代上限错误，11.2 保留待核查。已去掉回归中发现的连接租约令牌日志，完整隐私验收仍未通过。诊断 OpenSpec 独立严格校验通过，13 条需求和 35 个场景与任务及两份 HTML 编号集合一致。全仓 6 项通过、1 项失败，r4-tool-side-effect-governance 缺规格增量。未代改其他变更，未将编号覆盖等同于场景通过。</li></ul>
+<p><strong>首轮回归时的发布限制（后续进度见下节）</strong>。不同副本开关一致性校验、诊断与交付故障的完整分类和退避、跨通道回执、告警、回滚与压测尚有缺口。快照写入有专用连接池，最大 4 连接。尚需在目标负载验证资源曲线。当前已实现的提交进度和终态事件分别持久化，依靠唯一序号与重投收敛，尚须覆盖中间崩溃窗口。全量门禁未通过前继续保留待验项目，不出具自测报告。</p>
+<h2 id="p2-a14">2026-12-31 故障与告警验收增量</h2>
+<p><strong>范围</strong>。用户暂缓容量压测，8.6 未通过。下列为任务过程证据，非全量发布结论。原工程 b41df49 加当前工作区，同一 Spring Boot 应用。时间为北京时间。临时双副本使用本次独占的 MySQL 8.4、Redis 7.2、Kafka 3.9.0、Prometheus 2.53.0 与 Alertmanager 0.28.1。测试副本补偿扫描周期为 2 秒，默认配置仍为 15 秒。轮次号 1 至 32 仅对应这次隔离库。未中断任何共用依赖，未向人员、企业微信或外部系统发送告警。</p>
+<h3 id="p2-a15">实际故障和修复证据</h3>
+<table>
+<thead>
+<tr><th>任务及场景</th><th>故障、修复与复测</th></tr>
+</thead>
+<tbody>
+<tr><td>3.3、8.4、AT-TR-08</td><td>第 4 轮仅拒绝快照插入。14:08:53 业务已成功并发布，快照 PENDING。14:08:56 两端确认写入未确认告警，14:09:26 两端确认补记。最终 RECOVERED，调用 2 次、用量 4700 不变，终态 1 行。</td></tr>
+<tr><td>3.1、3.4、AT-TR-06</td><td>第 5 轮在终态插入时注入唯一键冲突。正文与终态回滚，快照已保存，待交付仍在。14:09:42 接收重投告警，14:10:53 两端均只有一条集群超期告警。升级停机时目标失联，不能凭告警消失判断交付，增加保留期和正向探测。隔离库由 V15 升至 V16，原重试时间及次数 2 保留，第三次交付领取成功，快照次数未增加。14:11:46 重放原序号 1、2、3，快照摘要 a85f1cdcf43fcd4d 不变。另在 7070 测试库复核历史 88 轮。未覆盖 V11 存量升级。</td></tr>
+<tr><td>8.4、8.7、AT-TR-11、AT-TR-13</td><td>Redis 首次恢复时第 8 轮失败，第 9 轮仍在 SDK 读取状态时失败。Jedis 加入借出校验，清理作业抢锁失败时停止该轮。MySQL 故障初测提交 500，识别持久化外层包装的连接异常后返回 503。复测分别停止三个容器。两实例断库或缓存期间存活 200、就绪 503、抓取 200、授权详情 503、提交 503。恢复无需重启，13、14 轮和 15、16 轮分别是两实例首次新对话，全部成功。</td></tr>
+<tr><td>8.4、8.7、AT-TR-13</td><td>Kafka 失联时两实例存活、就绪、抓取和授权详情均为 200，第 17 轮真实模型和跨副本 SSE 正常。恢复后 18、19 轮均成功。元数据恢复不能替代真实企微发送和消费回执。匿名、普通会话抓取、专用抓取、专用 POST、抓取令牌访问业务，两个副本分别得到 401、401、200、401、401。短凭证和等待 201 ms 的两个独立启动均被拒绝。</td></tr>
+<tr><td>8.5、8.9、AT-TR-09、AT-TR-15</td><td>先核验隔离库进度，再终止已核对工程路径的 17147 测试进程。第 20 轮 14:17:12 业务提交、快照和交付均待处理，14:17:43 由对端补记并发布。第 21 轮 14:18:02 快照已完成、事件未提交，14:18:33 对端只补交付，快照哈希前缀 cfa2f4f518bd9632 不变。两轮重放均为 status 1、delta 2、terminal 3，正文与持久化回答逐字节相同，调用次数均为 2，用量分别为 4690、4738，不新增计量。提交前强杀和 SIGTERM 沿用上节第 25、63 轮证据。</td></tr>
+<tr><td>3.5、8.1、AT-TR-07</td><td>第 22、31 轮在 RUNNING 时关闭真实 HTTP 连接，原业务 SUCCEEDED、快照 SAVED、交付 DISCONNECTED。同键重放仍为原轮正文加终态，计量与快照不变，事件表均为零行。第二次已验证断连不再触发全局 500 日志。</td></tr>
+<tr><td>8.9、AT-TR-15</td><td>统一关闭明细后，第 23、24 轮 SUCCEEDED、DISABLED、PUBLISHED，未写详情，无额外领取。本人仍可查第 1 轮。重新启用后第 25、26 轮已保存。</td></tr>
+<tr><td>2.1、8.1、AT-TR-01、AT-TR-02、AT-TR-04</td><td>verify_resilience.py 在两个租户各向两副本同时提交同一键。租户内同一轮、租户间得到 25 和 26 两轮，父链均回到单根，跨租户 404。两轮各 2 次调用，诊断与业务分别对账 4691、4696。线程复用和封存迟到另见 TurnTraceTest。</td></tr>
+<tr><td>8.1、AT-TR-06、AT-TR-07、AT-EV-06</td><td>verify_live.py 复测 28 至 30 轮。真实 RAG 返回并对齐后继模型，回答 3 处引用。合并式 WRITTEN、2 次调用、6140 tokens。跨副本取消与重复取消成功，中断重放只有终态。已阻止通过业务查询、诊断和合并式重放回传未审核中断正文。</td></tr>
+<tr><td>5.4、AT-DQ-06</td><td>第 32 轮使用嵌套敏感字段及无执行能力的标签标记。核查快照、两实例应用日志、详情 JSON、Chrome 展开后的 DOM 和指标，未检出原标记或抓取凭证。异常报文全集及所有历史介质未验。</td></tr>
+</tbody>
+</table>
+<h3 id="p2-a16">告警和恢复记录</h3>
+<p>8.8、AT-TR-14。执行 ops/diagnostics 目录的 promtool check rules rules.yml 与 promtool test rules tests.yml，15 条规则、15 组时序断言通过。时序断言用于阈值边界，不算实际故障。下表为 Prometheus firing 与本机 Alertmanager active 的实测。可用 src/test/diagnostics/verify_alerts.py 复核，处置步骤见 ops/diagnostics/README.md。</p>
+<table>
+<thead>
+<tr><th>告警</th><th>接收与恢复证据</th></tr>
+</thead>
+<tbody>
+<tr><td>AicsDependencyDown</td><td>修复后 Redis 14:15:24 至 14:15:45、MySQL 14:16:01 至 14:16:19，两副本在两个系统均由 2 条变为 0 条，恢复后实际对话成功。</td></tr>
+<tr><td>AicsKafkaDown</td><td>14:16:38 至 14:16:46。两端 2 条变 0 条，Web 仍可用。</td></tr>
+<tr><td>AicsRecoveryStalled</td><td>首次断库持续超过补偿水位阈值。14:14:28 两端各两条，14:14:38 两端清零且新样本恢复。此次提交接口的 500 另行整改并复测。</td></tr>
+<tr><td>AicsTargetDown</td><td>14:11:31 两实例离线，两端各两条，14:11:46 两端清零。两次强杀又分别于 14:17:24、14:18:14 收到单实例告警。</td></tr>
+<tr><td>AicsModeMismatch</td><td>14:19:59 捕获不同副本开关偏差，14:20:15 配置恢复一致并通过健康检查。</td></tr>
+<tr><td>AicsWriteUnconfirmed、AicsDeliveryRetry、AicsOverdue、AicsRecovered</td><td>第 4、5、20 轮触发。五分钟计数窗口后检查两端，最后的补记告警 14:22:42 消退。14:22:47 两端无活动告警，独立再次验证双副本实际采样、依赖可用及两类积压均为零。</td></tr>
+<tr><td>覆盖边界</td><td>指标缺失、探针本身停滞、重试耗尽、孤儿告警、持续裁剪及迟到告警仅验证规则逻辑。实际值班渠道路由、接收人和恢复通知仍需在获授权的目标环境验收。</td></tr>
+</tbody>
+</table>
+<h3 id="p2-a17">14:22 回归与当时的未通过项</h3>
+<ul><li>14:22:47 终检。隔离库无遗留触发器，无 RUNNING 或 PENDING 业务行，两个领取时间非空的进度为零，分离式终态行数不为一的轮次为零，合并式事件行数为零。采集器和故障依赖仅用于本机测试。</li><li>7070 原工程本机隔离库已升级 V16，旧 88 和新 124 轮 SUCCEEDED、SAVED、PUBLISHED。第 124 轮真实浏览器实测 19 个节点、3 个引用，回跳、键盘、429 重试和五档视口验证通过。匿名详情及普通会话抓取均 401，专用抓取与就绪均 200。凭证仅经本机测试进程环境提供，不入库。</li><li>最终运行 JDK 21，mvn -o -s tools/maven-settings.xml test pmd:check。306 项测试，失败、错误、跳过均为零。PMD 违规为零，但 PMD 6.55.0 SequenceChecker 仍记录 111 次迭代上限错误。保留 11.2 风险，未过滤错误或降低规则。未把 Maven 中的局部测试当作真服务证据。</li><li>诊断 OpenSpec 13 条需求、38 个场景。全仓严格校验仍有另一变更 r4-tool-side-effect-governance 缺少规格增量，不改动其业务设计。保留未复核的历史迁移、迟到写竞争、模型及工具异常组合、同秒翻页、完整隐私扫描与渠道回执等未勾选项。暂缓容量测试，未出具最终自测报告。</li></ul>
+<h3 id="p2-a18">2026-12-31 异常、历史、隐私与 PMD 复验</h3>
+<p>在原工程 b41df49 加当前工作区执行，未提交。上节历史结论按时间保留。只使用同一应用的本机副本，历史库、备份恢复库及 7070 验收库彼此隔离。使用真实 DeepSeek、8081、8083、MySQL 和 Redis。业务编号没有发给外部模型。容量压测、外部值班通知暂缓。</p>
+<table>
+<thead>
+<tr><th>任务和场景</th><th>证据和核对范围</th></tr>
+</thead>
+<tbody>
+<tr><td>1.4、2.3、4.1、4.2、8.10，AT-EV-01、AT-EV-02、AT-EV-03、AT-TR-04</td><td>第 568 轮同一模型注入复核 289、内容复核 366，主链 2787 加 2531 等于账本 5318。工具事件不触发正文首段。563、580 主模型 401，只有一次可观测失败，零成功用量、兜底、无检索。583 旁路 401 后拦截，不生成主模型步骤。日志由 SDK 原始响应改为受控状态码。旧 548 缺少双失败逐次证据，按未知显示。不得推定供应商内部重试。历史裁剪、记忆与输出替换的完整组合仍归 4.1。</td></tr>
+<tr><td>4.3、4.4、4.5、8.10，AT-TR-05、AT-EV-04 至 AT-EV-07</td><td>562 的两个同名检索分别关联选择 13 和 12，命中一次、本地配额拒绝一次，HTTP 分别 1 和 0。564 两检索各两次 HTTP 超时。565 策略阻断无证据，567 无依据但有 5 个低置信候选，均无引用。566 关闭检索未发请求。589 两检索分别 32 ms 命中、352 ms 超时，部分答复及两个引用，单次输出守卫，两次主模型。跨副本复读明细和计量未变，封存后回调由 TurnTraceTest 独立验证。</td></tr>
+<tr><td>4.4、8.10，AT-EV-04、AT-EV-05</td><td>569、587 的五项提议批量拒绝，无执行或远端节点。584 两个领域子 Agent 分别推理，MCP 节点 23、24 关联 19、20，各走独立分支，均未取得有效回执。正向签名、真实回执、换号和重复调用拒绝用 RouteMcpIT 在本机独立验证，无真实订单号外发。编号匹配增加父节点作用域，直调继承只限同工具同调用号。未把独立回执验证当作浏览器内成功订单查询。</td></tr>
+<tr><td>3.1、5.3、8.11，AT-DQ-04、AT-DQ-05</td><td>空库迁至 V10 后使用 548 至 551 的 4 条真实历史行，备份，再由 Flyway 升至 V16 并校验。另库还原 V10 后重放 6 个迁移，分别 565、509 ms。verify_history.py 对账 4/4 不变，549、551 回填，失败与净化各一条未回填。核对轮次主键、幂等键、事件序号和明细唯一键。旧 RUNNING 不覆盖一条失败和三条成功，耗时未知，548 用量未知，另外三条为 13529、13403、13597。重复读取 DTO 相同。</td></tr>
+<tr><td>3.2、3.4、3.6、5.3、11.7，AT-TR-01、AT-TR-06、AT-TR-09、AT-DQ-05</td><td>沿用前面两实例并发、重连、取消和强杀证据。本轮 DiagnosticRecoveryIT 在真实 MySQL 上复制已封存轮次，错误执行代次登记失败，两线程领取仅一个胜出。旧写入者事务回滚后无残行。实际推进六次领取，核实 PENDING、WRITE_FAILED、RECOVERED、EXPIRED 和 MISSING。删除副本明细后不会沿用已保存进度，原轮未改。RUNNING、已保存及关闭采集见前述实测，部分裁剪由采集器测试验证。</td></tr>
+<tr><td>5.2、8.11，AT-DQ-03</td><td>同一秒 7 条记录，20 个会话每页 3 条与库中排序一致，无重漏。会话内每页 2 条得到 578、577、576、571，关键词仅命中 571，newerRounds 为 3。非法页数、大小和非数值分页均 400，后续第一页正常。EXPLAIN 使用 idx_turn_owner_session 倒序覆盖扫描。</td></tr>
+<tr><td>2.4、5.4、8.12、11.3、11.8，AT-DQ-06、AT-TR-10</td><td>第 581、590 轮硬拦截探针，诊断库、DTO、SSE、Chrome、应用日志和 Prometheus 均无泄漏。550 隔离副本注入旧版复核理由、嵌套参数、标题标签及伪造节点，页面和响应无原文，恢复后校验摘要相同。783 份源码及构建文件、13 份本轮日志扫描实际配置凭据，两个测试库 38 加 42 条新版明细扫描凭据、手机号模式和探针，命中均为零。范围不包括需保留原文的业务审计表，不声称识别所有自然语言隐私。DiagnosticPrivacyTest 验证凭据字符串化、未闭合输入、异常因果链和历史字段类型。</td></tr>
+<tr><td>4.6、6.2、6.3、6.4、8.3，AT-EV-08、AT-EV-09、AT-UI-03 至 AT-UI-07</td><td>Chrome 580 首个 401 自动展开，562 真实并行 21 节点全收展，快速切换到 568 无旧树覆盖。撤权刷新清空列表和明细，重新登录隐藏入口，直调 403，随后恢复。7070 第 146 轮 23 节点，两个检索各 5 块，一次超时重试，共三次 HTTP。旧测试假定编号唯一而失败。三处同号均标歧义，未默认链接第一项，复测两候选分别跳转和返回。154 轮 19 节点、两处唯一引用跳转并回原句。两轮均成功、已保存、已发布、主模型两次。仅展示当轮元数据。320、390、800、1024、1440 宽度、键盘、历史回退及真实 429 后一次重试通过。</td></tr>
+<tr><td>11.2、11.6</td><td>保留十组阿里规则及全仓范围。单线程定位 PMD 6.55.0 在四处 switch 表达式触发 111 次迭代上限，改用等价语句。并行路由更新的常量、注释和复杂条件一并修复。JDK 21 离线默认测试 310 项通过，意图识别并行更新后 14:57 复跑 312 项通过。专项 17 项通过，均零失败、零错误、零跳过，两组存在重叠。浏览器验收对应 14:53 启动的 7070 副本。python3 tools/check-pmd.py 报告问题 0、执行错误 0。启动和共享故障沿用上节双实例实测。</td></tr>
+</tbody>
+</table>
+<p>复验命令使用 JDK 21、mvn -o -s tools/maven-settings.xml test 及 tools/check-pmd.py。专项使用相同配置，指定 -Dtest=RouteMcpIT#registeredReadOnlyDetailIsBoundToTheApprovedObject+approvedTasksHaveSeparateDomainScopes,DiagnosticRecoveryIT,DiagnosticPrivacyTest,TurnTraceTest。src/test/diagnostics 目录的 verify_exceptions.py 按授权主体分别读取 auth、side_auth、reviews、parallel、mcp、reject、timeout、disabled、ESCALATE、BLOCKED_BY_POLICY、partial。verify_panel.py 的 AICS_TRACE_AMBIGUOUS 可指定本人真实同号轮次。历史比对与隐私探针按脚本头部准备专用库。轮次编号只在对应验收库有效。</p>
+<p>仍按清单保留未证实项，不出最终自测报告。渠道实际回执、完整上下文裁剪和替换组合、两入口带授权的真实业务工具正向浏览器对照、部分告警实触发与摘流顺序仍缺完整证据。容量与外部值班通知按用户要求暂缓。</p>
+<p>本轮结束前已移除临时副本、两个迁移隔离库、专用 Redis 16426 和临时历史备份，保留原工程 7070，本机就绪为 UP。诊断变更严格校验通过，13 条需求、38 个场景与两份 HTML 编号一致。全仓校验 6 项通过、1 项失败，r4-tool-side-effect-governance 仅有提案，缺少规格增量。该独立变更未代写，11.9 仍未通过。</p>
+</section>
+
+<div class="footer">
+生成时间：2026-12-31 14:57:38 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

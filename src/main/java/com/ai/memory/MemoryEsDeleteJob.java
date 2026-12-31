@@ -69,7 +69,15 @@ public class MemoryEsDeleteJob {
     public void run() {
         String token = UUID.randomUUID().toString();
         Duration ttl = Duration.ofSeconds(30);
-        Boolean acquired = redisTemplate.opsForValue().setIfAbsent(LOCK_KEY, token, ttl);
+        // Redis 故障期间不能无锁执行共享删除，也不能将连接异常中的地址和参数带入日志。
+        Boolean acquired;
+        try {
+            acquired = redisTemplate.opsForValue().setIfAbsent(LOCK_KEY, token, ttl);
+        } catch (org.springframework.dao.DataAccessException unavailable) {
+            failedCounter.increment();
+            log.warn("ES 删除队列未取得分布式锁，本轮跳过 type={}", unavailable.getClass().getSimpleName());
+            return;
+        }
         if (!Boolean.TRUE.equals(acquired)) {
             return;
         }
@@ -99,7 +107,8 @@ public class MemoryEsDeleteJob {
                 log.info("ES 删除队列扫描：due={} deleted={}", due.size(), ok);
             }
         } catch (Exception e) {
-            log.error("ES 删除队列扫描异常：{}", e.getMessage(), e);
+            failedCounter.increment();
+            log.error("ES 删除队列扫描失败，等待下次调度 type={}", e.getClass().getSimpleName());
         } finally {
             try {
                 redisTemplate.execute(RELEASE_SCRIPT, List.of(LOCK_KEY), token);

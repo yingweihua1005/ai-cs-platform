@@ -13,10 +13,8 @@ import com.ai.service.SseHeartbeat;
 import com.ai.service.TurnStreamService;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledFuture;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -34,8 +32,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * service 实现层出现。此前 SSE 订阅逻辑（含 turn / turn_event 直查）写在 Controller 里，
  * 属于分层违规，已整体下沉到本类——Controller 不得再依赖任何 repository。
  *
- * <p>流程：① 校验轮次归属 → ② 从 DB 读 after 之后已有事件补漏 →
- * ③ 订阅 Redis 频道收实时事件 → ④ seq 去重 → ⑤ 终态/超时清理订阅与 emitter。
+ * <p>流程：① 校验轮次归属 → ② 先订阅 Redis 频道缓冲实时事件 →
+ * ③ 从 DB 读 after 之后已有事件补漏 → ④ seq 去重 → ⑤ 终态/超时清理订阅与 emitter。
  *
  * @author ai-cs-platform
  */
@@ -43,6 +41,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Service
 @RequiredArgsConstructor
 public class TurnStreamServiceImpl implements TurnStreamService {
+    private static final String BOUND = "BOUND";
+    private static final int MAX_WINDOW = 512;
 
     private final TurnRepository turnRepository;
     private final TurnEventRepository turnEventRepository;
@@ -70,82 +70,89 @@ public class TurnStreamServiceImpl implements TurnStreamService {
      */
     @Override
     public SseEmitter subscribe(long turnId, long after) {
-        requireOwnedTurn(turnId);
-
-        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
-        List<Long> sentSeq = new CopyOnWriteArrayList<>();
-        long[] cursor = {after};
-
-        // ① 补漏：先读 DB 中 after 之后已落库的事件（断线重连场景）
-        try {
-            List<com.ai.entity.TurnEvent> persisted = loadEvents(turnId, after);
-            for (com.ai.entity.TurnEvent e : persisted) {
-                push(emitter, new TurnEvent(e.getTurnId(), e.getSeq(), e.getType(), e.getPayload()));
-                sentSeq.add(e.getSeq());
-                cursor[0] = Math.max(cursor[0], e.getSeq());
-            }
-        } catch (Exception e) {
-            log.warn("SSE 补漏读库失败（实时通道仍可用）：turnId={} err={}", turnId, e.getClass().getSimpleName());
+        Turn turn = requireOwnedTurn(turnId);
+        if (BOUND.equals(turn.getDeliveryMode())) {
+            throw new BizException(ErrorCode.NOT_FOUND);
         }
-
-        // ② 实时订阅：Redis Pub/Sub，跨实例可达
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         ChannelTopic topic = ChannelTopic.of(RedisKeys.turnEventChannel(turnId));
-        // 用单元素数组持有 listener 引用，解决匿名内部类在自身定义中引用自身变量的编译问题
-        MessageListener[] holder = new MessageListener[1];
-        MessageListener listener = new MessageListener() {
-            /**
-             * Redis Pub/Sub 实时事件回调：反序列化后按 seq 去重推送，收到 terminal 事件即完成 SSE；
-             * 单条消息异常只记日志不中断订阅，避免一个坏事件掐断整个流。
-             */
+        /** 注册期间到达的事件先缓冲，数据库补读结束再切换实时。每个订阅独占有界窗口。 */
+        class Subscription implements MessageListener {
+            private final java.util.TreeMap<Long, TurnEvent> pending = new java.util.TreeMap<>();
+            private long cursor = after;
+            private boolean live;
+            private boolean done;
+
             @Override
-            public void onMessage(Message message, byte[] pattern) {
+            public synchronized void onMessage(Message message, byte[] pattern) {
                 try {
-                    String json = new String(message.getBody(), StandardCharsets.UTF_8);
-                    TurnEvent event = objectMapper.readValue(json, TurnEvent.class);
-                    if (event.getSeq() <= cursor[0] || sentSeq.contains(event.getSeq())) {
-                        return; // 去重：补漏已推过或重复投递
-                    }
-                    push(emitter, event);
-                    sentSeq.add(event.getSeq());
-                    cursor[0] = event.getSeq();
-                    if (TurnEvent.TYPE_TERMINAL.equals(event.getType())) {
-                        emitter.complete();
-                        unsubscribe(topic, holder[0]);
-                    }
-                } catch (Exception e) {
-                    log.warn("SSE 事件推送失败：turnId={} err={}", turnId, e.getClass().getSimpleName());
+                    accept(objectMapper.readValue(message.getBody(), TurnEvent.class));
+                } catch (Exception error) {
+                    done = true;
+                    emitter.completeWithError(error);
                 }
             }
-        };
-        holder[0] = listener;
-        listenerContainer.addMessageListener(listener, topic);
 
-        // ③ 心跳（tasks 2.6）：连接建成即挂保活帧；订阅期模型思考/工具执行可能
-        //    静默十几秒，无心跳会被中间代理掐断，前端拿不到 terminal。
-        //    心跳不占业务 seq、不落库、不走 Pub/Sub（见 SseHeartbeat 类注释）。
-        ScheduledFuture<?> heartbeatFuture = sseHeartbeat.start(emitter, turnId);
-        // 收口点统一取消心跳：terminal 到达（onMessage 内）、正常完成、超时、异常四路均覆盖；
-        // cancel 幂等，多处调用安全
-        emitter.onCompletion(() -> {
-            sseHeartbeat.cancel(heartbeatFuture);
-            unsubscribe(topic, holder[0]);
-        });
-        emitter.onTimeout(() -> {
-            sseHeartbeat.cancel(heartbeatFuture);
-            unsubscribe(topic, holder[0]);
-        });
-        emitter.onError(e -> {
-            sseHeartbeat.cancel(heartbeatFuture);
-            unsubscribe(topic, holder[0]);
-        });
+            private synchronized void accept(TurnEvent event) {
+                if (done || event.getTurnId() != turnId || event.getSeq() <= cursor) {
+                    return;
+                }
+                pending.put(event.getSeq(), event);
+                if (pending.size() > MAX_WINDOW) {
+                    done = true;
+                    emitter.completeWithError(new IllegalStateException("续读窗口已满，请重连"));
+                    return;
+                }
+                if (live) {
+                    drain(false);
+                }
+            }
+
+            private synchronized void drain(boolean replay) {
+                live = true;
+                while (!done && !pending.isEmpty()) {
+                    // 补读结果已按序排列，实时线程乱序只消费连续前缀。
+                    if (!replay && pending.firstKey() != cursor + 1) {
+                        return;
+                    }
+                    TurnEvent event = pending.pollFirstEntry().getValue();
+                    push(emitter, event);
+                    cursor = event.getSeq();
+                    if (TurnEvent.TYPE_TERMINAL.equals(event.getType())) {
+                        done = true;
+                        emitter.complete();
+                    }
+                }
+            }
+        }
+        Subscription subscription = new Subscription();
+        listenerContainer.addMessageListener(subscription, topic);
+        ScheduledFuture<?> heartbeat = sseHeartbeat.start(emitter, turnId);
+        Runnable close = () -> {
+            sseHeartbeat.cancel(heartbeat);
+            unsubscribe(topic, subscription);
+        };
+        emitter.onCompletion(close);
+        emitter.onTimeout(close);
+        emitter.onError(error -> close.run());
+        try {
+            for (var event : loadEvents(turnId, after)) {
+                subscription.accept(new TurnEvent(turnId, event.getSeq(), event.getType(), event.getPayload()));
+            }
+            subscription.drain(true);
+        } catch (RuntimeException failure) {
+            close.run();
+            throw new BizException(ErrorCode.DEPENDENCY_UNAVAILABLE);
+        }
         return emitter;
     }
 
-    /** 归属校验：不存在或非本租户一律 404，避免泄漏资源存在性。 */
+    /** 同租户也必须复核用户归属，禁止通过事件接口绕过诊断授权。 */
     private Turn requireOwnedTurn(long turnId) {
         TenantContext.Identity identity = TenantContext.current();
         Optional<Turn> opt = turnRepository.getOneOpt(Wrappers.<Turn>lambdaQuery().eq(Turn::getId, turnId));
-        if (opt.isEmpty() || !identity.getTenantId().equals(opt.get().getTenantId())) {
+        if (opt.isEmpty() || !identity.getTenantId().equals(opt.get().getTenantId())
+                || !identity.getUserId().equals(opt.get().getUserId())) {
             throw new BizException(ErrorCode.NOT_FOUND);
         }
         return opt.get();
@@ -176,7 +183,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
         try {
             emitter.send(SseEmitter.event().name(event.getType()).data(event));
         } catch (Exception e) {
-            log.debug("SSE send failed: {}", e.getClass().getSimpleName());
+            throw new IllegalStateException("SSE 客户端断开", e);
         }
     }
 }

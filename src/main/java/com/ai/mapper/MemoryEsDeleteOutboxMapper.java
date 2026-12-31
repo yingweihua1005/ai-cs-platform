@@ -21,7 +21,11 @@ import org.apache.ibatis.annotations.Update;
 @Mapper
 public interface MemoryEsDeleteOutboxMapper extends BaseMapper<MemoryEsDeleteOutbox> {
 
-    /** 扫描到期任务（PENDING + next_retry_at 到期或为空），有界。 */
+    /**
+     * 扫描到期任务（PENDING + next_retry_at 到期或为空），有界。
+     * @param limit 扫描数量上限
+     * @return 按主键排序的到期任务
+     */
     @InterceptorIgnore(tenantLine = "true")
     @Select("SELECT id, tenant_id, user_id, memory_id, status, attempts, next_retry_at, "
             + "last_error, created_at, updated_at FROM memory_es_delete_outbox "
@@ -35,6 +39,12 @@ public interface MemoryEsDeleteOutboxMapper extends BaseMapper<MemoryEsDeleteOut
      * <p><b>绕过租户拦截器</b>：与 selectDue 同性质——后台 job 线程无请求身份，
      * 若不忽略则 UPDATE 被加 tenant_id IS NULL 条件导致 affected=0（实测缺陷）。
      * 任务归属由队列行的 tenant_id/user_id 字段承载，删除时按 memory_id 幂等。
+     * @param id 业务主键
+     * @param status 目标状态
+     * @param attempts 已尝试次数
+     * @param nextRetryAt 下次重试时间
+     * @param lastError 脱敏错误摘要
+     * @return 实际影响的行数，零表示未命中条件
      */
     @InterceptorIgnore(tenantLine = "true")
     @Update("UPDATE memory_es_delete_outbox SET status = #{status}, attempts = #{attempts}, "

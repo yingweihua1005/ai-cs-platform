@@ -37,6 +37,7 @@ public class TurnDiagnostic {
     private String userId;
 
     /** 打码后的提问摘要。 */
+    @lombok.ToString.Exclude
     private String userMessageMasked;
 
     /** 轮次终态。 */
@@ -46,6 +47,7 @@ public class TurnDiagnostic {
     private Long totalMs;
 
     /** 诊断详情 JSON。 */
+    @lombok.ToString.Exclude
     private String detailJson;
 
     /** 创建时间。 */

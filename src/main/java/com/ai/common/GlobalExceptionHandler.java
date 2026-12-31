@@ -29,6 +29,21 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    private static final int MAX_CAUSE_DEPTH = 16;
+
+    /**
+     * 共享存储不可用时明确拒绝，异常可能包含 SQL 参数，日志只记类型。
+     * @param failure 连接或事务资源异常
+     * @return 可重试的服务不可用响应
+     */
+    @ExceptionHandler({org.springframework.dao.DataAccessResourceFailureException.class,
+            org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.QueryTimeoutException.class})
+    public ResponseEntity<ApiResponse<Void>> unavailable(Exception failure) {
+        log.warn("共享存储暂不可用 type={}", failure.getClass().getSimpleName());
+        return ResponseEntity.status(ErrorCode.DEPENDENCY_UNAVAILABLE.getHttpStatus())
+                .body(ApiResponse.error(ErrorCode.DEPENDENCY_UNAVAILABLE, null));
+    }
 
     /**
      * 处理业务异常。
@@ -40,7 +55,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleBizException(BizException ex) {
         ErrorCode code = ex.getErrorCode();
         // 业务规则拒绝属于预期行为：用 warn 且不打堆栈，避免污染错误日志与告警
-        log.warn("业务规则拒绝 code={} message={}", code.getCode(), ex.getMessage());
+        log.warn("业务规则拒绝 code={}", code.getCode());
         return ResponseEntity.status(code.getHttpStatus()).body(ApiResponse.error(code, ex.getMessage()));
     }
 
@@ -69,9 +84,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleConstraintViolation(ConstraintViolationException ex) {
-        log.warn("约束校验失败：{}", ex.getMessage());
+        log.warn("约束校验失败 count={}", ex.getConstraintViolations().size());
         return ResponseEntity.status(ErrorCode.INVALID_ARGUMENT.getHttpStatus())
-                .body(ApiResponse.error(ErrorCode.INVALID_ARGUMENT, ex.getMessage()));
+                .body(ApiResponse.error(ErrorCode.INVALID_ARGUMENT, null));
     }
 
     /**
@@ -88,6 +103,15 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(ErrorCode.INVALID_ARGUMENT, "请求体格式不正确"));
     }
 
+    /** 路径编号或分页参数格式错误不回显转换异常，防止查询文本写入日志或返回体。 */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> invalidParameter(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException failure) {
+        log.warn("请求参数格式错误 parameter={}", failure.getName());
+        return ResponseEntity.status(ErrorCode.INVALID_ARGUMENT.getHttpStatus())
+                .body(ApiResponse.error(ErrorCode.INVALID_ARGUMENT, null));
+    }
+
     /**
      * 处理缺少必需请求头。
      *
@@ -102,6 +126,16 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * SSE 客户端断开后响应已不可写。交付结果由原连接的发送回调确认，
+     * 这里仅记类型，避免二次写出 JSON 以及将正常断连误报成服务内部错误。
+     * @param failure Servlet 容器确认的异步响应不可写异常
+     */
+    @ExceptionHandler(org.springframework.web.context.request.async.AsyncRequestNotUsableException.class)
+    public void disconnected(org.springframework.web.context.request.async.AsyncRequestNotUsableException failure) {
+        log.warn("异步响应已不可写 type={}", failure.getClass().getSimpleName());
+    }
+
+    /**
      * 兜底处理所有未预期异常。
      *
      * <p>这是最后一道防线：必须记完整堆栈（否则线上出问题无从查起），
@@ -112,6 +146,19 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(Throwable.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Throwable ex) {
+        // MyBatis 可能在连接异常外层再包装持久化异常。Spring 会先匹配外层 Throwable，
+        // 必须在输出完整堆栈前检查因果链，不能回显 SQL 或将不可用错误误报为内部缺陷。
+        Throwable cause = ex;
+        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++) {
+            boolean connectionFailure = cause instanceof org.springframework.dao.DataAccessResourceFailureException
+                    || cause instanceof java.sql.SQLTransientConnectionException;
+            boolean transactionFailure = cause instanceof org.springframework.transaction.CannotCreateTransactionException
+                    || cause instanceof org.springframework.dao.QueryTimeoutException;
+            if (connectionFailure || transactionFailure) {
+                return unavailable((Exception) cause);
+            }
+            cause = cause.getCause();
+        }
         log.error("未预期异常 traceId={}", TraceContext.currentTraceId(), ex);
         return ResponseEntity.status(ErrorCode.INTERNAL_ERROR.getHttpStatus())
                 .body(ApiResponse.error(ErrorCode.INTERNAL_ERROR, null));

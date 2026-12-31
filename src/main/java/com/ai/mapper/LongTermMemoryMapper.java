@@ -62,6 +62,12 @@ public interface LongTermMemoryMapper extends BaseMapper<LongTermMemory> {
      * <p>用户若在 embed 窗口内删除，delete 已把 status 置 DELETED 并把 version+1，本更新 affected=0；
      * 失败路径也走本方法（只写 attempts/next_retry_at/status=FAILED），不回写整条实体。
      *
+     * @param id 业务主键
+     * @param version 期望版本，冲突时禁止覆盖
+     * @param embeddingStatus 向量生成状态
+     * @param embeddingModel 向量模型
+     * @param embeddingAttempts 已尝试次数
+     * @param nextRetryAt 下次重试时间
      * @return 1=推进成功；0=并发删除/版本冲突，调用方不得视为成功
      */
     @Update("UPDATE long_term_memory SET embedding_status = #{embeddingStatus}, "
@@ -78,6 +84,10 @@ public interface LongTermMemoryMapper extends BaseMapper<LongTermMemory> {
      * CAS 软删：仅当仍处于非 DELETED 且版本匹配时置 DELETED；返回受影响行数。
      *
      * <p>并发两实例删除同一行时，只有一个拿到 affected=1，另一个 0（幂等返回，不重复审计）。
+     * @param id 业务主键
+     * @param version 期望版本，冲突时禁止覆盖
+     * @param now 当前时间
+     * @return 实际影响的行数，零表示未命中条件
      */
     @Update("UPDATE long_term_memory SET status = 'DELETED', deleted_at = #{now}, "
             + "version = version + 1, updated_at = NOW() "
@@ -92,6 +102,8 @@ public interface LongTermMemoryMapper extends BaseMapper<LongTermMemory> {
      * 只改 status 让回表过滤挡住它。带 version 守卫：并发更正/删除下只有一个生效。
      * ES 派生文档由 service 侧删除，失败也不影响正确性（回表复核 + 全量重建兜底）。
      *
+     * @param id 业务主键
+     * @param version 期望版本，冲突时禁止覆盖
      * @return 1=停用成功；0=已被并发更正/删除
      */
     @Update("UPDATE long_term_memory SET status = 'INACTIVE', version = version + 1, updated_at = NOW() "
@@ -103,6 +115,7 @@ public interface LongTermMemoryMapper extends BaseMapper<LongTermMemory> {
      *
      * <p>只动指定租户/用户的 FAILED 行；租户条件由拦截器注入（service 设 TenantContext）。
      *
+     * @param userId 记录所属用户
      * @return 重置条数
      */
     @Update("UPDATE long_term_memory SET embedding_status = 'PENDING', embedding_attempts = 0, "

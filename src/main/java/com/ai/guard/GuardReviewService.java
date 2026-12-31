@@ -116,7 +116,7 @@ public class GuardReviewService implements GuardReviewer {
             ModelCallResult result = modelGateway.callSmall(List.of(
                     ModelMessage.system(REVIEW_SYSTEM_PROMPT),
                     // 原文放 user 消息：复核对象就是这段话本身（已由调用方截断，防失控输入）
-                    ModelMessage.user(userText == null ? "" : userText)));
+                    ModelMessage.user(userText == null ? "" : userText)), "注入风险复核");
             if (result.getText() == null || result.getText().isBlank()) {
                 return ReviewOutcome.failure("复核输出为空", elapsed(start), model);
             }
@@ -206,7 +206,7 @@ public class GuardReviewService implements GuardReviewer {
             userMsg.append(text == null ? "" : text);
             ModelCallResult result = modelGateway.callSmall(List.of(
                     ModelMessage.system(CONTENT_REVIEW_SYSTEM_PROMPT),
-                    ModelMessage.user(userMsg.toString())));
+                    ModelMessage.user(userMsg.toString())), "内容安全复核");
             if (result.getText() == null || result.getText().isBlank()) {
                 return ReviewOutcome.failure("内容复核输出为空", elapsed(start), model,
                         ReviewOutcome.STAGE_CONTENT);

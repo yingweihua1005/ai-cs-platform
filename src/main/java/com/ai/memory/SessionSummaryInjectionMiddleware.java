@@ -100,9 +100,11 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
     @Override
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext ctx, ReasoningInput input,
                                         Function<ReasoningInput, Flux<AgentEvent>> next) {
+        var summary = com.ai.diagnostic.TurnTrace.from(ctx).child("SUMMARY", "跨会话摘要");
         AiCsProperties.Memory cfg = properties.getMemory();
         if (!Boolean.TRUE.equals(cfg.getEnabled())
                 || !Boolean.TRUE.equals(cfg.getSummaryInjectionEnabled())) {
+            summary.finish("OK", "未启用");
             return next.apply(input);
         }
         ToolIdentity identity;
@@ -110,6 +112,7 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
             identity = ToolIdentity.from(ctx);
         } catch (Exception e) {
             // 无有效身份：M2 召回同样依赖身份，这里静默放行（非异常场景，如 SDK 兜底上下文）
+            summary.finish("FAILED", "身份不可用");
             log.debug("摘要注入跳过：无法解析身份 {}", e.getMessage());
             return next.apply(input);
         }
@@ -120,10 +123,12 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
             Boolean first = redisTemplate.opsForValue().setIfAbsent(
                     dedupKey, "1", Duration.ofSeconds(cfg.getSummaryInjectionDedupTtlSeconds()));
             if (!Boolean.TRUE.equals(first)) {
+                summary.finish("OK", "本会话已处理");
                 return next.apply(input);
             }
         } catch (Exception e) {
             // Redis 不可用：不阻断对话；此时也无法去重，保守起见本轮不注入（避免重复风险）
+            summary.finish("FAILED", "本轮未注入");
             failedCounter.increment();
             log.warn("摘要注入去重键写入失败，本轮不注入：{}", e.getMessage());
             return next.apply(input);
@@ -131,6 +136,7 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
         try {
             List<SummaryItem> items = queryService.recentSummaryItems(identity.tenantId(), identity.userId());
             if (items.isEmpty()) {
+                summary.finish("OK", "无历史摘要");
                 return next.apply(input);
             }
             Msg reminder = Msg.builder()
@@ -142,6 +148,7 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
             List<Msg> messages = input.messages() != null
                     ? new ArrayList<>(input.messages()) : new ArrayList<>();
             messages.add(reminder);
+            summary.attr("count", items.size()).finish("OK", "已注入摘要");
             injectedCounter.increment();
             // 诊断：把实际注入的摘要 ID 记入 trace（与召回 trace 同表，按 createdAt 时序对齐）
             recordTrace(identity, items);
@@ -151,6 +158,7 @@ public class SessionSummaryInjectionMiddleware implements io.agentscope.core.mid
         } catch (Exception e) {
             // DB/解析故障降级：本轮不注入但对话照常。注意删掉去重键，让下一轮能重试注入，
             // 否则一次短暂 DB 故障会让整个会话都拿不到摘要（键在首轮已 SET NX）。
+            summary.finish("FAILED", "本轮未注入");
             failedCounter.increment();
             try {
                 redisTemplate.delete(dedupKey);

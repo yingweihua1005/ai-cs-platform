@@ -44,6 +44,7 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class LongTermMemoryService {
+    private static final String EMBEDDED = "DONE";
 
     private final LongTermMemoryRepository memoryRepository;
     private final EmbeddingClient embeddingClient;
@@ -204,7 +205,7 @@ public class LongTermMemoryService {
             esLtmStore.upsert(id, tenantId, userId, entity.getContent(), "ACTIVE", expiresAt,
                     cfg.getEmbeddingModel(), vector);
             // CAS 推进：带 version + ACTIVE + deleted_at IS NULL 守卫（V12 核心修复）。
-            if (!memoryRepository.casUpdateEmbedding(id, 0, "DONE", cfg.getEmbeddingModel(), 0, null)) {
+            if (!memoryRepository.casUpdateEmbedding(id, 0, EMBEDDED, cfg.getEmbeddingModel(), 0, null)) {
                 casConflictCounter.increment();
                 // 被并发删除：清理可能刚写入的 ES 派生文档，绝不让旧实体复活。
                 try {
@@ -247,7 +248,7 @@ public class LongTermMemoryService {
             esLtmStore.upsert(memory.getId(), memory.getTenantId(), memory.getUserId(),
                     memory.getContent(), memory.getStatus(), memory.getExpiresAt(),
                     cfg.getEmbeddingModel(), vector);
-            if (!memoryRepository.casUpdateEmbedding(memory.getId(), versionOf(memory), "DONE",
+            if (!memoryRepository.casUpdateEmbedding(memory.getId(), versionOf(memory), EMBEDDED,
                     cfg.getEmbeddingModel(), 0, null)) {
                 casConflictCounter.increment();
                 log.warn("补偿完成时记忆已被删除/版本变化，CAS 拒绝回写：id={}", memory.getId());
@@ -442,11 +443,17 @@ public class LongTermMemoryService {
 
     /** 写入结果枚举：不吞语义，调用方据此决定是否提示用户。 */
     public enum WriteResult {
+        /** 写入成功。 */
         OK,
+        /** 已保存，向量化待补偿。 */
         DEGRADED,
+        /** 拒绝个人信息。 */
         REJECTED_PII,
+        /** 忽略空内容。 */
         REJECTED_EMPTY,
+        /** 记忆已停用。 */
         REJECTED_DISABLED,
+        /** 被删除记录禁止复活。 */
         REJECTED_DELETED,
         /** 拒写：内容哈希命中唯一键，同内容已存在（V12 去重，防重复蒸馏） */
         REJECTED_DUPLICATE

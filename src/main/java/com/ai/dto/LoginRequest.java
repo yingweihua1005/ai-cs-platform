@@ -22,9 +22,11 @@ public class LoginRequest {
 
     /** 登录账号。 */
     @NotBlank(message = "账号不能为空")
+    @lombok.ToString.Exclude
     private String username;
 
     /** 明文口令，仅用于与 BCrypt 哈希比对，不落库、不进日志。 */
     @NotBlank(message = "口令不能为空")
+    @lombok.ToString.Exclude
     private String password;
 }

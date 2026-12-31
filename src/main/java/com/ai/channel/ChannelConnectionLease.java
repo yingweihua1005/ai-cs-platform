@@ -92,7 +92,7 @@ public class ChannelConnectionLease {
             // 获取失败：键已被其他实例持有（它是主），本实例保持待命
             return null;
         }
-        log.info("企微连接租约获取成功：botId={} token={} ttl={}ms", botId, token, ttl.toMillis());
+        log.info("企微连接租约获取成功：botId={} ttl={}ms", botId, ttl.toMillis());
         return token;
     }
 
@@ -120,7 +120,7 @@ public class ChannelConnectionLease {
         if (!renewed) {
             // 关键告警：失去主身份。上层回调 onLeaseLost 必须断开 WebSocket，
             // 否则会出现两个实例同时认为自己持连接的双主状态
-            log.warn("企微连接租约续期失败（已失去主身份）：botId={} token={}", botId, token);
+            log.warn("企微连接租约续期失败（已失去主身份）：botId={}", botId);
         }
         return renewed;
     }
@@ -145,7 +145,7 @@ public class ChannelConnectionLease {
             log.info("企微连接租约已主动释放：botId={}", botId);
         } else {
             // 释放未命中：租约已过期或已被备实例接管，此时无动作是正确行为
-            log.warn("企微连接租约释放未命中（可能已过期或被接管）：botId={} token={}", botId, token);
+            log.warn("企微连接租约释放未命中（可能已过期或被接管）：botId={}", botId);
         }
     }
 

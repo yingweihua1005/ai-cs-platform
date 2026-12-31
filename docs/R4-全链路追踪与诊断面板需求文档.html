@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全链路追踪与诊断面板 · 需求文档</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">交付范围</a></li>
+<li class="lv2"><a href="#p1-a2">Why</a></li>
+<li class="lv2"><a href="#p1-a3">What Changes</a></li>
+<li class="lv2"><a href="#p1-a4">Capabilities</a></li>
+<li class="lv3"><a href="#p1-a5">New Capabilities</a></li>
+<li class="lv3"><a href="#p1-a6">Modified Capabilities</a></li>
+<li class="lv2"><a href="#p1-a7">Impact</a></li>
+<li><a href="#part2">用户路径与排查实例</a></li>
+<li class="lv2"><a href="#p2-a2">默认工作路径</a></li>
+<li class="lv2"><a href="#p2-a3">用三条真实记录检验界面判断</a></li>
+<li class="lv2"><a href="#p2-a4">设计依据与边界</a></li>
+<li><a href="#part3">单轮追踪</a></li>
+<li class="lv2"><a href="#p3-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p3-a2">Requirement: 轮次边界与上下文传播</a></li>
+<li class="lv4"><a href="#p3-a3">Scenario: AT-TR-01 请求重试和断线续读</a></li>
+<li class="lv4"><a href="#p3-a4">Scenario: AT-TR-02 并发与异常后复用线程</a></li>
+<li class="lv3"><a href="#p3-a5">Requirement: 时间线和计量</a></li>
+<li class="lv4"><a href="#p3-a6">Scenario: AT-TR-03 并行区间统计</a></li>
+<li class="lv4"><a href="#p3-a7">Scenario: AT-TR-04 首段正文与失败请求</a></li>
+<li class="lv4"><a href="#p3-a8">Scenario: AT-TR-05 分支局部失败</a></li>
+<li class="lv3"><a href="#p3-a9">Requirement: 唯一终态与两种流式交付</a></li>
+<li class="lv4"><a href="#p3-a10">Scenario: AT-TR-06 分离式终态可查</a></li>
+<li class="lv4"><a href="#p3-a11">Scenario: AT-TR-07 合并式断开和重放</a></li>
+<li class="lv4"><a href="#p3-a12">Scenario: AT-TR-08 诊断单独不可写</a></li>
+<li class="lv4"><a href="#p3-a13">Scenario: AT-TR-09 租约失权与崩溃接管</a></li>
+<li class="lv3"><a href="#p3-a14">Requirement: 有界采集与生产运行</a></li>
+<li class="lv4"><a href="#p3-a15">Scenario: AT-TR-10 超限与过期</a></li>
+<li class="lv4"><a href="#p3-a16">Scenario: AT-TR-11 共享依赖故障与停机</a></li>
+<li class="lv4"><a href="#p3-a17">Scenario: AT-TR-12 容量、监控及回退</a></li>
+<li class="lv4"><a href="#p3-a18">Scenario: AT-TR-13 独立抓取和故障恢复</a></li>
+<li class="lv4"><a href="#p3-a19">Scenario: AT-TR-14 告警可操作且可消退</a></li>
+<li class="lv4"><a href="#p3-a20">Scenario: AT-TR-15 两个提交后窗口与回退</a></li>
+<li><a href="#part4">调用与引用证据</a></li>
+<li class="lv2"><a href="#p4-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p4-a2">Requirement: 阶段事实与模型角色</a></li>
+<li class="lv4"><a href="#p4-a3">Scenario: AT-EV-01 同模型不同职责</a></li>
+<li class="lv4"><a href="#p4-a4">Scenario: AT-EV-02 按实际模型拓扑记录鉴权失败</a></li>
+<li class="lv4"><a href="#p4-a5">Scenario: AT-EV-03 拦截与上下文裁剪</a></li>
+<li class="lv3"><a href="#p4-a6">Requirement: 模型选择与实际执行</a></li>
+<li class="lv4"><a href="#p4-a7">Scenario: AT-EV-04 授权前拒绝</a></li>
+<li class="lv4"><a href="#p4-a8">Scenario: AT-EV-05 并行同名工具</a></li>
+<li class="lv3"><a href="#p4-a9">Requirement: 知识检索和引用溯源</a></li>
+<li class="lv4"><a href="#p4-a10">Scenario: AT-EV-06 自主检索并引用</a></li>
+<li class="lv4"><a href="#p4-a11">Scenario: AT-EV-07 检索拒答与失败</a></li>
+<li class="lv4"><a href="#p4-a12">Scenario: AT-EV-08 多检索同号或越界</a></li>
+<li class="lv4"><a href="#p4-a13">Scenario: AT-EV-09 历史版本与证据权限</a></li>
+<li><a href="#part5">授权查询</a></li>
+<li class="lv2"><a href="#p5-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p5-a2">Requirement: 仅授权本人可读</a></li>
+<li class="lv4"><a href="#p5-a3">Scenario: AT-DQ-01 身份变化或伪造</a></li>
+<li class="lv4"><a href="#p5-a4">Scenario: AT-DQ-02 共享依赖与审计</a></li>
+<li class="lv3"><a href="#p5-a5">Requirement: 对话列表与按轮定位</a></li>
+<li class="lv4"><a href="#p5-a6">Scenario: AT-DQ-03 相同时间与多轮命中</a></li>
+<li class="lv4"><a href="#p5-a7">Scenario: AT-DQ-04 旧数据与当前业务记录矛盾</a></li>
+<li class="lv4"><a href="#p5-a8">Scenario: AT-DQ-05 诊断可用性与幂等读取</a></li>
+<li class="lv3"><a href="#p5-a9">Requirement: 数据最小化与隐私</a></li>
+<li class="lv4"><a href="#p5-a10">Scenario: AT-DQ-06 嵌套载荷与恶意标签</a></li>
+<li><a href="#part6">诊断面板</a></li>
+<li class="lv2"><a href="#p6-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p6-a2">Requirement: 同一应用内交付</a></li>
+<li class="lv4"><a href="#p6-a3">Scenario: AT-UI-08 仅部署现有应用</a></li>
+<li class="lv3"><a href="#p6-a4">Requirement: 会话在左、瀑布树在右</a></li>
+<li class="lv4"><a href="#p6-a5">Scenario: AT-UI-01 从对话列表切换</a></li>
+<li class="lv4"><a href="#p6-a6">Scenario: AT-UI-02 回答直达与筛选</a></li>
+<li class="lv4"><a href="#p6-a7">Scenario: AT-UI-03 快速切换与访问过期</a></li>
+<li class="lv3"><a href="#p6-a8">Requirement: 逐节点阅读和证据定位</a></li>
+<li class="lv4"><a href="#p6-a9">Scenario: AT-UI-04 折叠也能阅读</a></li>
+<li class="lv4"><a href="#p6-a10">Scenario: AT-UI-05 根因与引用是不同问题</a></li>
+<li class="lv4"><a href="#p6-a11">Scenario: AT-UI-06 手机、键盘与长内容</a></li>
+<li class="lv4"><a href="#p6-a12">Scenario: AT-UI-07 真实数据和禁用状态</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">全链路追踪与诊断面板 · 需求文档</h1>
+<p class="doc-meta">ai-cs-platform 内置模块 · 用户路径、范围与验收场景</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">交付范围</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/proposal.md</div></div>
+<h1 id="p1-a1">Agent 全链路追踪与诊断面板</h1>
+<h2 id="p1-a2">Why</h2>
+<p>研发从一条答复排查慢调用、兜底或错误引用时，目前要拼接日志、查库并回查知识服务。7070 的三轮实测中，业务已经结束，诊断却仍显示 RUNNING、耗时为零，直接画图会误导排查。</p>
+<h2 id="p1-a3">What Changes</h2>
+<p><strong>交付形态。</strong> 全链路诊断是现有 ai-cs-platform 的一个功能模块。采集、查询和面板都在原 Spring Boot 应用内实现，共用 7070、登录体系、数据库与发布流程。不新增独立服务、监听端口、前端站点、Maven 子工程或部署单元。双实例验证使用同一应用的两个副本。</p>
+<ul><li>在内部控制台提供回答下方的「查看链路」和独立诊断面板。桌面左侧按会话列出对话，右侧直接呈现选中轮的调用链瀑布树。点节点原位展开，一次可对照多步。</li><li>从平台受理到业务终态，统一采集排队、租约、守卫、路由、上下文、模型、工具、检索、分支汇合和输出。分别标识业务结果、答复类型、诊断完整度及交付状态。</li><li>两种 SSE 路径共享封存规则。成功、失败、中断和早退都保留实际发生的节点。诊断失败告警，已提交结果继续交付。客户端重连和同键重放不重复执行。</li><li>回答标号关联到当次检索的证据块。明确区分工具已返回、后续模型实际可见、答案已标注和内容经复核四种事实。</li><li>为内部授权账号增加只读查询，按租户和本人双重隔离。旧数据可读，缺证据明确提示。跨会话列表支持按脱敏内容、编号、状态筛选。</li><li>采集器仅在单轮内存在，跨实例恢复依赖共享存储。节点数、字节、查询和写入时间有界。用双实例、压测、故障注入、优雅停机与脱敏检查验证。</li></ul>
+<h2 id="p1-a4">Capabilities</h2>
+<h3 id="p1-a5">New Capabilities</h3>
+<ul><li><code>turn-tracing</code>：节点与关联、跨线程传播、时间与用量、分支归属、终态快照及恢复。</li><li><code>diagnostic-evidence</code>：守卫、模型、工具、MCP、RAG 和答案引用的可核对证据。</li><li><code>diagnostic-query</code>：本人权限、会话和轮次查询、历史兼容、审计与信息最小化。</li><li><code>diagnostic-panel</code>：对话列表、回答直达、逐节点瀑布树、异常定位与移动端操作。</li></ul>
+<h3 id="p1-a6">Modified Capabilities</h3>
+<p>无已归档主规格的替换或删除。四项均增量交付。实现 R1 未完成的可观测基线并遵守 R2 检索保密、R3 分支诊断约束；相关前置变更独立验收和归档。路由 V2 和工具副作用治理各自演进，本变更只观察其实际事件。</p>
+<h2 id="p1-a7">Impact</h2>
+<p><strong>产品与身份。</strong> 平台继续服务接入方后端及渠道。业务数据归相应租户和用户。内部控制台从既有登录凭证解析身份，权限由服务端授予；拥有对话访问权不自动拥有诊断权。普通用户无需知道诊断接口。</p>
+<p><strong>涉及范围。</strong> 两条轮次服务、AgentScope 回调、模型网关、MCP 包装、RAG 客户端、诊断存储与终态通知、受控查询及静态控制台。保留现有回答协议、工具发现与身份注入、额度账本和数据库历史行。新增字段、索引和交付进度的迁移须避开并行变更。</p>
+<p><strong>真实依赖。</strong> JDK 21、Spring Boot、AgentScope、平台独立 MySQL / Redis / Kafka、已配置的真实主模型与小模型、MCP、8083 知识服务、既有 Prometheus 和浏览器。主模型和守卫使用的小模型允许同名，测试记录角色与端点来源。受阻时写明失败点，禁止替身。既有 8080、8083 服务、库及键空间不做改动。</p>
+<p><strong>首期不交付。</strong> 不读取下游内部日志或数据库，不推测 8083 内部分段，不部署 Langfuse、Collector 或新追踪集群。不改变召回排序、模型指令、引用编号或审批策略。不开放跨用户质检、报文导出、模型内部推理查看、自动事实裁决、全局看板及评测回放。</p>
+<p><strong>完成定义。</strong> 四份规格全部场景有可追溯测试或真实运行证据；两条 SSE 和多实例的终态、故障、性能与隔离门槛均达到设计要求。每组重跑 R1 第 11 组、OpenSpec 严格校验与 HTML 同步检查。原型演示和历史样本仅为设计依据，不能用来勾选实现任务。</p>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">用户路径与排查实例</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/overview.md</div></div>
+<h1 id="p2-a1">从用户的一句话定位到具体调用</h1>
+<h2 id="p2-a2">默认工作路径</h2>
+<ol><li>从一条回答点「查看链路」，直接选中原会话与原轮。独立进入面板时，左侧展示本人有权查看的最近对话，右侧直接呈现最近一轮的提问和瀑布树。</li><li>左栏每个会话只占一条，展示问题、回答摘要、时间、轮数和文字状态。点整行切换，展开多轮问答后再选具体轮次。重复问题用会话、轮次和时间辨认。搜索命中历史轮时直接定位命中轮。</li><li>右栏保持原提问可见，紧接摘要、优先排查项和瀑布树。节点依次给出类型、中文名称、相对时段、耗时、状态和一句结论。不把运行趋势、原始报文或配置页放在这条路径之前。</li><li>点击节点在原位查看输入与输出摘要、原因、关联调用及来源。展开其他节点后保留原位置。手机把会话列表收为选择器，节点摘要与时长保持可见。</li><li>若有多个故障，先展开有直接证据的首个失败，提供跳转到下一项的入口。失败与引用疑点用不同文字标识。没有可靠因果时只说明观测到的现象。</li></ol>
+<h2 id="p2-a3">用三条真实记录检验界面判断</h2>
+<table>
+<thead>
+<tr><th>原始会话 / 轮次</th><th>观察结果</th><th>页面必须能解释</th></tr>
+</thead>
+<tbody>
+<tr><td>1956 / 548</td><td>输入通过，主备各返回 401，模型成功计量 0 次，用户收到兜底</td><td>模型鉴权失败，检索未发起。不能显示“知识库无命中”</td></tr>
+<tr><td>1957 / 549</td><td>两次模型调用，工具事件 69 ms，SDK 动作约 29 ms，内部检索 13 ms。返回 5 个块，答复有 3 个编号</td><td>三段相互包含。点 [2] 可核对测试文档与“实物类订单”这一额外适用范围</td></tr>
+<tr><td>1958 / 550</td><td>输入守卫 1,237 ms，两次复核 687、547 ms，检索 1,423 ms</td><td>即使主模型和小模型同名，也能区分两次复核和两次主链调用</td></tr>
+</tbody>
+</table>
+<p>上述案例来自 2026-12-31 的 R2 版本 b41df49。三条业务记录分别为失败、成功、成功，诊断表均为 RUNNING 且 total_ms 为 0。历史时长有的由日志估算，引用来源由同检索词回查，未保存原文版本。第 549 轮的风险是当时人工核对的结论；首期不自动判定政策适用性。三条会话各只有一轮，多轮交互另用真实连续提问验收。</p>
+<h2 id="p2-a4">设计依据与边界</h2>
+<p>原型位于 <code>notes/Agent单轮诊断-交互原型.html</code>。沿用 customer-service-agent 的逐节点摘要、层级与原位展开，吸收 agent-learning 的回答直达、尝试区分和权限校验。正式页面以本变更的验收契约为准，不读取原型内的样例数据。</p>
+<p>“全链路”覆盖平台侧受理、执行、业务提交和可观察的交付结果。诊断主树在终态通知前封存，随后发生的发送、断线和重连独立关联。服务端写入成功不等于用户已读。只看得到客户端耗时时，不展示下游内部瀑布。</p>
+</section>
+<section class="part" id="part3">
+<div class="part-head"><div class="part-name">单轮追踪</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/turn-tracing/spec.md</div></div>
+<h2 id="p3-a1">ADDED Requirements</h2>
+<h3 id="p3-a2" class="req">Requirement: 轮次边界与上下文传播</h3>
+<p>系统 SHALL 从受理新轮次起以 turnId 关联执行节点、日志和交付记录，区分请求 traceId、业务轮次、执行分支、节点和事件序号。跨线程、跨订阅必须显式传播并清理上下文。跨请求状态 MUST 仅存于共享存储。</p>
+<h4 id="p3-a3" class="scn">Scenario: AT-TR-01 请求重试和断线续读</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一身份同一幂等键在两实例重复提交，随后使用不同请求号重连</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">只有一个业务轮次、一次实际执行和一份最终诊断，重放及订阅请求能关联原轮次</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">客户端传入的追踪标识不改变身份、授权或幂等结果</span></li></ul>
+<h4 id="p3-a4" class="scn">Scenario: AT-TR-02 并发与异常后复用线程</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">不同租户并行执行，在调度切换、异常、取消后复用工作线程</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">守卫、模型、工具、分支和终态均能按本轮关联查询，父子不串轮，作用域退出恢复上层，线程无遗留身份或分页</span></li></ul>
+<h3 id="p3-a5" class="req">Requirement: 时间线和计量</h3>
+<p>系统 SHALL 保存同一执行时钟的起止偏移、父子关系、分支、事件链接和结果。计量必须区分整轮、首段正文、同类墙钟、累计耗时和用量覆盖率。未知值 MUST NOT 填为零。</p>
+<h4 id="p3-a6" class="scn">Scenario: AT-TR-03 并行区间统计</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一类别的两个并行调用分别占用 [0,800) 和 [300,900) 毫秒</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">该类墙钟为 900 ms、累计为 1,400 ms，整轮独立计时；父节点与子节点不重复累计</span></li></ul>
+<h4 id="p3-a7" class="scn">Scenario: AT-TR-04 首段正文与失败请求</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">先收到工具参数和空白，再收到正文，且部分模型请求未返回 usage</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">分别记录首次模型正文、首次非空对外正文写入及已知用量覆盖数；不能把工具参数当正文或把未计量请求抹去</span></li></ul>
+<h4 id="p3-a8" class="scn">Scenario: AT-TR-05 分支局部失败</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">V2 同批一项命中工具，另一项超时后迟到，汇总仍成功</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">ROUTE、批次动作、工具及汇总归属清楚，未执行的子 Agent 不生成 SUBTASK，保留超时和部分答复，迟到回调不改已封存结果，输出守卫只执行一次</span></li></ul>
+<h3 id="p3-a9" class="req">Requirement: 唯一终态与两种流式交付</h3>
+<p>系统 MUST 以 turn 条件更新的胜出结果为准，在业务提交后、发布终态前完成诊断封存和有界写入尝试。诊断失败 SHALL 告警并继续原业务交付。业务结果、答复类型、诊断完整度、交付状态独立表达。</p>
+<h4 id="p3-a10" class="scn">Scenario: AT-TR-06 分离式终态可查</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分离式成功、失败、守卫早退或主动中断后收到最后业务事件</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">正常存储下立即能读到匹配业务终态的快照，包含知识检索等已结束节点；按原序号续读不产生新终态</span></li></ul>
+<h4 id="p3-a11" class="scn">Scenario: AT-TR-07 合并式断开和重放</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">合并式在执行中取消、已提交后断连或同键重放</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">快照与胜出的业务结果一致，已提交结果不因发送失败回滚，无 turn_event 行、无分离式订阅、无额外模型请求</span></li></ul>
+<h4 id="p3-a12" class="scn">Scenario: AT-TR-08 诊断单独不可写</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">业务库提交成功，诊断表写入超时或被拒</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不超过配置的诊断等待上限即继续终态交付，产生分类告警及失败计数；明确缺失，不追加模型、工具调用或重复扣额</span></li></ul>
+<h4 id="p3-a13" class="scn">Scenario: AT-TR-09 租约失权与崩溃接管</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">原实例失权或在业务提交前、提交后封存前、已封存尚未通知时被强制终止</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">合格实例按共享进度条件领取，旧实例不能覆盖胜出结果。只补可证事实，保留已有完整快照，缺失部分标 RECOVERED</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">分离式恢复复用终态序号，重复通知可去重，合并式不伪造送达；恢复流程不重跑业务</span></li></ul>
+<h3 id="p3-a14" class="req">Requirement: 有界采集与生产运行</h3>
+<p>系统 SHALL 对节点、字节、查询、并发、等待和保留期限设置可验证上限，提供低基数指标、告警、独立降级及回滚能力。生产发布 MUST 通过多实例压测和故障演练。</p>
+<h4 id="p3-a15" class="scn">Scenario: AT-TR-10 超限与过期</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">并发生成超限的多字节数据，或多个实例同时执行到期清理</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">最终 JSON 合法且不超限，保留必要父链并报告裁剪，清理只影响到期诊断且可幂等接管，不删除业务记录</span></li></ul>
+<h4 id="p3-a16" class="scn">Scenario: AT-TR-11 共享依赖故障与停机</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别中断 MySQL、Redis、Kafka 或发起优雅停机</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">授权、租约与业务提交依赖不可用时拒绝相关操作；通知链路故障有可追溯的重投或告警；在途轮次收敛或由持久进度恢复</span></li></ul>
+<h4 id="p3-a17" class="scn">Scenario: AT-TR-12 容量、监控及回退</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">以同负载对照关开启用前后两实例的运行结果，再回退详情开关</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">满足设计的容量与增量门槛，真实采集器可抓取诊断写入、裁剪、丢失、恢复、耗时和积压指标</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">过载明确拒绝、资源有界，关详情不丢业务终态，已有数据可兼容读取</span></li></ul>
+<h4 id="p3-a18" class="scn">Scenario: AT-TR-13 独立抓取和故障恢复</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一集群两个副本运行，MySQL、Redis、Kafka 依次断开并恢复</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">存活继续正常；MySQL 或 Redis 不可用时就绪摘流、相应业务和授权读取拒绝。Kafka 故障单独告警，HTTP 聊天与 SSE 不因 Kafka 失联失败。专用凭证仍可抓取指标且不可读取业务数据。恢复后不重启应用即可再次受理</span></li></ul>
+<h4 id="p3-a19" class="scn">Scenario: AT-TR-14 告警可操作且可消退</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">真实抓取中出现依赖故障、写入未确认、待交付超期、补偿中断或目标失联</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">规则给出受控的集群与实例范围、严重度和处置指引。实际触发的故障有 Prometheus 与 Alertmanager 生效和恢复证据。关闭采集不产生虚假丢失，重复采样不叠加共享积压。外部通知单独验收</span></li></ul>
+<h4 id="p3-a20" class="scn">Scenario: AT-TR-15 两个提交后窗口与回退</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">业务提交后快照尚未写入，或已封存尚未持久化终态时实例丢失，或统一关闭明细后再启用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">存活实例只补未完成步骤，交付和快照可分别重试；已有快照内容不变。重放不再生成，事件序号唯一、已提交回答可续读。关闭期间业务正常，明确标记未采集。原授权历史可读</span></li></ul>
+</section>
+<section class="part" id="part4">
+<div class="part-head"><div class="part-name">调用与引用证据</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/diagnostic-evidence/spec.md</div></div>
+<h2 id="p4-a1">ADDED Requirements</h2>
+<h3 id="p4-a2" class="req">Requirement: 阶段事实与模型角色</h3>
+<p>系统 SHALL 记录实际发生的守卫、意图、路由、上下文、记忆、模型及输出处理。模型角色、逻辑调用、可观测尝试、降级和平台计量 MUST 可区分。</p>
+<h4 id="p4-a3" class="scn">Scenario: AT-EV-01 同模型不同职责</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一模型同时用于两次输入复核和主 Agent 的两轮生成</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">模型角色、阶段、分支、结果及各自可用的用量可区分，旁路调用不重复计入主链账本</span></li></ul>
+<h4 id="p4-a4" class="scn">Scenario: AT-EV-02 按实际模型拓扑记录鉴权失败</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">V2 主模型鉴权失败，或查看曾真实触发备用的旧版记录</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">展示实际可证实的失败尝试、首次已知失败、系统兜底、无成功计量及未发起检索。V2 不产生备用尝试。历史双失败有两次证据才展示两次，不显示令牌或错误原文</span></li></ul>
+<h4 id="p4-a5" class="scn">Scenario: AT-EV-03 拦截与上下文裁剪</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">输入被硬拦截，或另一轮发生历史裁剪、记忆筛选和输出替换</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">拦截轮无虚构主模型与工具；另一轮可区分候选、实际注入、裁剪原因与输出替换，引用按最终发布内容统计</span></li></ul>
+<h3 id="p4-a6" class="req">Requirement: 模型选择与实际执行</h3>
+<p>系统 MUST 按分支、模型步骤与工具调用编号关联选择、校验、执行、远端请求和结果。MCP 名称及来源 SHALL 取自真实注册结果。</p>
+<h4 id="p4-a7" class="scn">Scenario: AT-EV-04 授权前拒绝</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型已选择工具，但路由、参数或身份检查拒绝执行</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">选择存在、拒绝原因可见、实际远端调用数为零，未记录身份签名</span></li></ul>
+<h4 id="p4-a8" class="scn">Scenario: AT-EV-05 并行同名工具</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两个来源或分支同时执行同名工具，分片交错且一项失败</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">执行结果按调用编号分别归属，保留来源和完整工具名。工具事件、实际执行与远端耗时分开，单一故障不重复计数。不同分支同号不得串联，展示使用轮内选择编号，直调和委派按实际路径区分</span></li></ul>
+<h3 id="p4-a9" class="req">Requirement: 知识检索和引用溯源</h3>
+<p>系统 SHALL 区分未调用、无依据、策略拦截、不可用和有依据。记录每次检索、尝试、返回块、可观测的模型可见证据、答案编号和核对状态。诊断 MUST NOT 保存引用块全文，不得把重搜结果当历史原文。</p>
+<h4 id="p4-a10" class="scn">Scenario: AT-EV-06 自主检索并引用</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">普通政策咨询触发模型选择检索工具，返回证据后模型继续作答</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">查询词已脱敏，工具选择、执行、请求尝试、判定、置信、截断、块引用和最终编号可关联；无法确认进入请求的证据标未知</span></li></ul>
+<h4 id="p4-a11" class="scn">Scenario: AT-EV-07 检索拒答与失败</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别发生 ESCALATE、BLOCKED_BY_POLICY、超时重试耗尽和检索关闭</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">四种情况呈现不同结论；一次工具执行下的 HTTP 尝试分别可查，未发出的请求不计数。无依据可以有低置信候选，候选数、服务判定和最终引用分别验证</span></li></ul>
+<h4 id="p4-a12" class="scn">Scenario: AT-EV-08 多检索同号或越界</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">不同检索都返回 [1]，最终答复有 [1] 及无对应块的编号</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">无法消歧时列出授权范围内的候选并标歧义；越界编号标缺失，不按文档去重后重排或默认取第一条</span></li></ul>
+<h4 id="p4-a13" class="scn">Scenario: AT-EV-09 历史版本与证据权限</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">来源有新版、权限收回、仅有重搜结果或未绑定历史版本</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不返回无权数据。区分元数据、当轮版本、同词回查与人工复核，不能从命中或置信度直接推断回答正确</span></li></ul>
+</section>
+<section class="part" id="part5">
+<div class="part-head"><div class="part-name">授权查询</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/diagnostic-query/spec.md</div></div>
+<h2 id="p5-a1">ADDED Requirements</h2>
+<h3 id="p5-a2" class="req">Requirement: 仅授权本人可读</h3>
+<p>系统 MUST 在每次请求按可信登录凭证、当前诊断权限、租户和用户归属联合授权，默认关闭且拒绝跨用户、跨租户读取。诊断权限不隐含原文访问权。</p>
+<h4 id="p5-a3" class="scn">Scenario: AT-DQ-01 身份变化或伪造</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">凭证无效、无权限、被撤权、同租户他人、异租户或伪造请求参数访问三个查询入口</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">未认证返回 401，其余越界对象与不存在对象统一不可见，不泄漏数量、预览或标识；撤权对下次查询生效</span></li></ul>
+<h4 id="p5-a4" class="scn">Scenario: AT-DQ-02 共享依赖与审计</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">鉴权或租户数据源不可用，或一次敏感查询被允许或拒绝</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">依赖不可用时明确拒绝且不返回缓存数据；读操作有脱敏审计，详情响应禁止缓存，诊断读故障不改变原会话</span></li></ul>
+<h3 id="p5-a5" class="req">Requirement: 对话列表与按轮定位</h3>
+<p>系统 SHALL 提供有界的本人会话摘要、会话内轮次和指定轮次详情。列表 MUST 使用 PageHelper 和稳定排序，关键词只匹配授权的脱敏摘要。</p>
+<h4 id="p5-a6" class="scn">Scenario: AT-DQ-03 相同时间与多轮命中</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一用户多个会话同秒产生记录，关键词只命中某会话的早期回答</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">会话去重且含匹配轮次标识，静态数据翻页无重漏，按编号可定位，列表不返回节点正文，异常后下一请求不串页</span></li></ul>
+<h4 id="p5-a7" class="scn">Scenario: AT-DQ-04 旧数据与当前业务记录矛盾</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">业务已终结而旧诊断为 RUNNING 或缺节点、耗时、用量</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">摘要按业务终态，明确旧版或部分缺失；无可靠依据的耗时、用量为未知，保留可核实的旧节点。升级与备份还原后核对业务原文、诊断字节、回填条件及唯一约束，历史明细不得推导缺失的模型尝试</span></li></ul>
+<h4 id="p5-a8" class="scn">Scenario: AT-DQ-05 诊断可用性与幂等读取</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别读取执行中、封存中、完整、部分、补记、已过期、写入失败及无明细记录</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">响应区分有据可查的各状态，未知原因不凭空分类。不可读依赖返回服务错误；重复查询不触发重搜、模型调用或状态变更</span></li></ul>
+<h3 id="p5-a9" class="req">Requirement: 数据最小化与隐私</h3>
+<p>系统 MUST 在采集、持久化、查询和日志各边界控制敏感数据。不得输出密钥、签名、未脱敏个人信息、完整模型报文、内部推理和系统提示全文。</p>
+<h4 id="p5-a10" class="scn">Scenario: AT-DQ-06 嵌套载荷与恶意标签</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">标题、摘要、异常和嵌套 JSON 含敏感字段、手机号、长数字 ID、未闭合片段或 HTML</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅保留字段白名单，按树脱敏，不安全片段省略，结构标识类型不变，序列化合法，页面按文本展示，日志与指标无敏感内容。历史复核理由、未知报文及异常响应正文不下发，保留可证的阶段、状态和异常类型</span></li></ul>
+</section>
+<section class="part" id="part6">
+<div class="part-head"><div class="part-name">诊断面板</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/diagnostic-panel/spec.md</div></div>
+<h2 id="p6-a1">ADDED Requirements</h2>
+<h3 id="p6-a2" class="req">Requirement: 同一应用内交付</h3>
+<p>诊断模块 MUST 与聊天功能使用同一个 ai-cs-platform 构建产物、运行进程、认证体系和 Web 端口。不得依赖独立诊断服务或独立前端部署。</p>
+<h4 id="p6-a3" class="scn">Scenario: AT-UI-08 仅部署现有应用</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">在现有依赖环境启动一份 ai-cs-platform 并通过 7070 登录和发起对话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">同一进程提供聊天、诊断页和授权查询，浏览器访问同源路径即可查看本轮链路，无需启动额外服务或开放诊断端口</span></li></ul>
+<h3 id="p6-a4" class="req">Requirement: 会话在左、瀑布树在右</h3>
+<p>内部面板 SHALL 保留 customer-service-agent 风格的双栏。首屏直接呈现会话和所选轮次的问题、执行摘要、重点提示及调用链瀑布树。无需先在概览页挑执行记录。</p>
+<h4 id="p6-a5" class="scn">Scenario: AT-UI-01 从对话列表切换</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">打开面板后选择另一个多轮会话并点击其中一轮</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">左侧每个会话一行，含时间、脱敏问题与答复摘要、轮数和文字状态。整行可点，先呈现最近一轮，点历史轮时更换右侧树，左侧保留位置</span></li></ul>
+<h4 id="p6-a6" class="scn">Scenario: AT-UI-02 回答直达与筛选</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">从聊天中某条旧回答点查看链路，或搜索只匹配历史轮的词</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">一次操作选中对应会话和目标轮，展示该轮问题、状态、可核实时长、检索和 Token 信息；回退恢复先前选择及滚动位置</span></li></ul>
+<h4 id="p6-a7" class="scn">Scenario: AT-UI-03 快速切换与访问过期</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">旧请求迟于新选中轮返回、权限失效或检索无结果</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">旧响应不得覆盖新树，失效时清空受限详情；加载、未找到、无权限、暂无数据、数据缺失和依赖错误有可区分且不泄漏越权对象的提示</span></li></ul>
+<h3 id="p6-a8" class="req">Requirement: 逐节点阅读和证据定位</h3>
+<p>系统 SHALL 在同一时间轴展示节点父子、并行与耗时，点击本行原位展开，允许多行对照。标题、结论及异常来源由后端真实数据驱动。</p>
+<h4 id="p6-a9" class="scn">Scenario: AT-UI-04 折叠也能阅读</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同时查看模型、并行工具和知识检索</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">行内呈现类型、中文名称、缩进、时段、耗时、文字状态与一句结论；无起点不画伪时间条。展开多个节点可见脱敏输入输出、目标、原因及关联，支持全部收展</span></li></ul>
+<h4 id="p6-a10" class="scn">Scenario: AT-UI-05 根因与引用是不同问题</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型鉴权失败，或另一轮执行成功但存在引用歧义</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">优先展开首个有依据的失败，衍生错误不重复告警；引用风险单独提示，能从标号跳至来源再返回原句。无明确原因时不推断根因</span></li></ul>
+<h4 id="p6-a11" class="scn">Scenario: AT-UI-06 手机、键盘与长内容</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别在 320、390、800、1024、1440 像素宽和键盘环境打开长名称及多层分支</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">桌面双栏，窄屏用会话选择器和单列树；状态、结论与耗时无需横向滚动可读，焦点可见，键盘可选择、展开及返回，状态不只靠颜色</span></li></ul>
+<h4 id="p6-a12" class="scn">Scenario: AT-UI-07 真实数据和禁用状态</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">追踪详情关闭、未授予诊断权限或真实服务不可用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">正常聊天仍可用，未授权不显示入口且接口拒绝访问，未采集明确标记；页面无假数据、前端工具清单或模型业务映射</span></li></ul>
+</section>
+
+<div class="footer">
+生成时间：2026-12-31 14:56:35 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

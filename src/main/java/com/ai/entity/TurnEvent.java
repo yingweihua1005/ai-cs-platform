@@ -37,6 +37,7 @@ public class TurnEvent {
     private String type;
 
     /** 事件载荷 JSON。 */
+    @lombok.ToString.Exclude
     private String payload;
 
     /** 创建时间。 */

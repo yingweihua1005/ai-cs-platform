@@ -62,17 +62,26 @@ public class MemoryTools {
         WriteResult result = memoryService.save(
                 identity.tenantId(), identity.userId(), content, "MANUAL", null,
                 identity.sessionIdAsLong(), "MODEL_INFERRED", "GLOBAL", null);
-        return switch (result) {
-            case OK -> "已记住：" + content;
-            case DEGRADED -> "已记录（向量化待完成，稍后生效）：" + content;
-            case REJECTED_PII -> "无法记住该内容：包含订单号/金额/手机号等敏感或临时信息。";
-            case REJECTED_EMPTY -> "内容为空，未保存。";
-            case REJECTED_DISABLED -> "长期记忆功能当前未启用。";
+        switch (result) {
+            case OK:
+                return "已记住：" + content;
+            case DEGRADED:
+                return "已记录（向量化待完成，稍后生效）：" + content;
+            case REJECTED_PII:
+                return "无法记住该内容：包含订单号/金额/手机号等敏感或临时信息。";
+            case REJECTED_EMPTY:
+                return "内容为空，未保存。";
+            case REJECTED_DISABLED:
+                return "长期记忆功能当前未启用。";
             // 用户曾主动删除过该内容（墓碑）：尊重删除意愿，不提示可重试
-            case REJECTED_DELETED -> "该内容此前已被用户删除，不再保存。";
+            case REJECTED_DELETED:
+                return "该内容此前已被用户删除，不再保存。";
             // V12 去重：同内容已存在，不再新增一条（重复蒸馏/重复写入）
-            case REJECTED_DUPLICATE -> "该内容已记住，无需重复保存。";
-        };
+            case REJECTED_DUPLICATE:
+                return "该内容已记住，无需重复保存。";
+            default:
+                throw new IllegalStateException("未知的记忆保存状态");
+        }
     }
 
     /**

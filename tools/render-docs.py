@@ -731,6 +731,7 @@ def main():
     parser.add_argument("--check", action="store_true",
                         help="只校验 docs/ 下 HTML 是否已与 Markdown 同步，不写文件")
     args = parser.parse_args()
+    trace_root = "root:openspec/changes/r4-turn-tracing-diagnostics/"
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -792,6 +793,18 @@ def main():
          "R3 意图路由与多智能体编排（实现中 · E2E 已验证）",
          "确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义 · E2E 测试报告",
          R3_MULTI_AGENT_REQUIREMENT_PARTS + R3_MULTI_AGENT_DESIGN_PARTS),
+        ("R4-全链路追踪与诊断面板需求文档.html", "全链路追踪与诊断面板 · 需求文档",
+         "ai-cs-platform 内置模块 · 用户路径、范围与验收场景",
+         [(trace_root + "proposal.md", "交付范围"),
+          (trace_root + "overview.md", "用户路径与排查实例"),
+          (trace_root + "specs/turn-tracing/spec.md", "单轮追踪"),
+          (trace_root + "specs/diagnostic-evidence/spec.md", "调用与引用证据"),
+          (trace_root + "specs/diagnostic-query/spec.md", "授权查询"),
+          (trace_root + "specs/diagnostic-panel/spec.md", "诊断面板")]),
+        ("R4-全链路追踪与诊断面板技术实现方案.html", "全链路追踪与诊断面板 · 技术实现方案",
+         "同一应用内采集、封存、交付和查询 · 多实例验证与发布门槛",
+         [(trace_root + "design.md", "技术设计"),
+          (trace_root + "tasks.md", "实施与验收任务")]),
         ("工程宪法.html",
          "工程宪法（CONSTITUTION）",
          "项目级硬规则：商用标准 / 多实例 / 注释 / 阿里 Java 规范",

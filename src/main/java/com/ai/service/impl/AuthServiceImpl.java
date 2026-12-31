@@ -111,7 +111,7 @@ public class AuthServiceImpl implements AuthService {
         int sep = value.indexOf('|');
         if (sep <= 0) {
             // 凭证 value 格式异常：fail-closed，视为无效，不猜身份
-            log.error("凭证 value 格式异常，拒绝解析：key={}", tokenKey(token));
+            log.error("凭证格式异常，拒绝解析");
             return null;
         }
         try {

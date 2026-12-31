@@ -65,7 +65,13 @@ public class KnowledgeSearchService {
         long startNanos = System.nanoTime();
         int attempts = 0;
         // 配额：频率与并发两道闸门。必须 finally 释放并发槽位（成功/失败/异常三条路径）
-        rateLimiter.acquire(tenantId);
+        try {
+            rateLimiter.acquire(tenantId);
+        } catch (KnowledgeUnavailableException rejected) {
+            // 尚未获得槽位，不得释放其他请求的计数，也不得把本地拒绝计作 HTTP。
+            recordUnavailable(rejected, query, turnId, elapsedMs(startNanos), 0);
+            throw rejected;
+        }
         try {
             // 熔断：打开时直接抛 CallNotPermittedException，转成平台自己的 reason 枚举
             if (circuitBreaker.getState() == CircuitBreaker.State.OPEN) {
@@ -78,7 +84,17 @@ public class KnowledgeSearchService {
                 attempts = i;
                 try {
                     // 把单次尝试交给熔断器统计：成功/失败都会被记录，用于计算失败率
-                    KnowledgePackResult result = circuitBreaker.executeSupplier(() -> client.search(query));
+                    KnowledgePackResult result = circuitBreaker.executeSupplier(() -> {
+                        var http = com.ai.diagnostic.TurnTrace.current().child("HTTP", "知识服务 · context/pack");
+                        try {
+                            KnowledgePackResult pack = client.search(query);
+                            http.finish("OK", "知识服务已响应");
+                            return pack;
+                        } catch (KnowledgeUnavailableException failure) {
+                            http.finish("FAILED", failure.getReason().name());
+                            throw failure;
+                        }
+                    });
                     recordSuccess(result, query, turnId, elapsedMs(startNanos), attempts);
                     return result;
                 } catch (KnowledgeUnavailableException e) {
@@ -103,7 +119,8 @@ public class KnowledgeSearchService {
             // 让上层（工具层/诊断/指标）不需要知道 resilience4j 的存在
             KnowledgeUnavailableException wrapped =
                     new KnowledgeUnavailableException(Reason.CIRCUIT_OPEN, "circuit_open", e);
-            recordUnavailable(wrapped, query, turnId, elapsedMs(startNanos), attempts);
+            // executeSupplier 在执行前拒绝，最后一轮没有发出网络请求。
+            recordUnavailable(wrapped, query, turnId, elapsedMs(startNanos), Math.max(0, attempts - 1));
             throw wrapped;
         } finally {
             // 并发槽位必须在 finally 释放：成功、失败、异常三条路径都不能漏

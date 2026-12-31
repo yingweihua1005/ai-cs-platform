@@ -84,8 +84,6 @@ public class KnowledgeClient {
     /** 探活重试次数：瞬时抖动不应让服务起不来，持续失败才判依赖不可用。 */
     private static final int PROBE_MAX_ATTEMPTS = 3;
 
-    /** 上游响应体截断长度：日志只留摘要，防大段响应或敏感内容写进日志。 */
-    private static final int LOG_BODY_MAX = 200;
 
     /**
      * TCP 连接超时（毫秒），与请求超时解耦。
@@ -224,12 +222,11 @@ public class KnowledgeClient {
         }
         if (status == HTTP_TOO_MANY_REQUESTS) {
             // 8083 侧限流/配额耗尽：不重试（重试只会加剧限流），直接如实告知不可用
-            log.warn("8083 检索被限流：HTTP 429 retryAfter={}",
-                    response.headers().firstValue("Retry-After").orElse("n/a"));
+            log.warn("8083 检索被限流：HTTP 429");
             throw new KnowledgeUnavailableException(Reason.RATE_LIMITED, "http_429");
         }
         if (status >= HTTP_SERVER_ERROR_MIN) {
-            log.warn("8083 检索服务端故障：HTTP {} body={}", status, truncate(response.body()));
+            log.warn("8083 检索服务端故障：HTTP {}", status);
             throw new KnowledgeUnavailableException(Reason.HTTP_5XX, "http_" + status);
         }
         if (status < HTTP_OK_MIN || status >= HTTP_OK_MAX) {
@@ -240,7 +237,7 @@ public class KnowledgeClient {
         try {
             root = objectMapper.readTree(response.body());
         } catch (IOException e) {
-            log.warn("8083 响应体非合法 JSON：body={}", truncate(response.body()));
+            log.warn("8083 响应体非合法 JSON");
             throw new KnowledgeUnavailableException(Reason.MALFORMED_RESPONSE, "json_parse", e);
         }
 
@@ -251,7 +248,7 @@ public class KnowledgeClient {
                 log.error("8083 检索鉴权失败：业务码 {}（凭证错误或失效）", code);
                 throw new KnowledgeUnavailableException(Reason.AUTH, "biz_" + code);
             }
-            log.warn("8083 检索业务失败：code={} message={}", code, truncate(root.path("message").asText("")));
+            log.warn("8083 检索业务失败：code={}", code);
             throw new KnowledgeUnavailableException(Reason.BIZ_ERROR, "biz_" + code);
         }
 
@@ -260,7 +257,7 @@ public class KnowledgeClient {
         // 没有判定就喂证据块，模型会失去「能不能凭引用块作答」的依据。
         if (data.isMissingNode() || data.isNull()
                 || data.path(FIELD_DECISION).asText("").isBlank()) {
-            log.warn("8083 响应缺 data.decision（契约漂移）：body={}", truncate(response.body()));
+            log.warn("8083 响应缺 data.decision（契约漂移）");
             throw new KnowledgeUnavailableException(Reason.MALFORMED_RESPONSE, "missing_decision");
         }
 
@@ -405,13 +402,5 @@ public class KnowledgeClient {
     /** 去掉 baseUrl 结尾斜杠，避免拼出 "//api/v1/..."；null 原样返回。 */
     private static String trimTrailingSlash(String s) {
         return s != null && s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
-    }
-
-    /** 上游响应体截断到 200 字符：日志只留摘要，防大段响应或敏感内容写进日志。 */
-    private static String truncate(String s) {
-        if (s == null) {
-            return "";
-        }
-        return s.length() > LOG_BODY_MAX ? s.substring(0, LOG_BODY_MAX) + "…" : s;
     }
 }

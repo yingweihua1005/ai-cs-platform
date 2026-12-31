@@ -110,6 +110,11 @@ management:
       probes:
         enabled: true
       show-details: never
+      group:
+        readiness:
+          include: readinessState,db,redis
+        liveness:
+          include: livenessState
   health:
     livenessstate:
       enabled: true

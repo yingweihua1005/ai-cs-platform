@@ -1,0 +1,125 @@
+groups:
+  - name: aics.diagnostics
+    rules:
+      - alert: AicsTargetDown
+        expr: up{job="ai-cs-platform"} == 0
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: 检查进程、抓取路径和只读凭证
+          runbook: ops/diagnostics/README.md#targetdown
+      - alert: AicsMetricsMissing
+        expr: up{job="ai-cs-platform"} == 1 unless on(job,cluster,instance) aics_diagnostic_enabled{job="ai-cs-platform"}
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: 检查版本、指标注册与抓取配置
+          runbook: ops/diagnostics/README.md#metricsmissing
+      - alert: AicsDependencyDown
+        expr: aics_diagnostic_dependency_up{job="ai-cs-platform",dependency=~"mysql|redis"} == 0
+        for: 5s
+        labels:
+          severity: critical
+        annotations:
+          summary: 检查依赖连通性和就绪状态，禁止绕过鉴权
+          runbook: ops/diagnostics/README.md#dependencydown
+      - alert: AicsKafkaDown
+        expr: aics_diagnostic_dependency_up{job="ai-cs-platform",dependency="kafka"} == 0
+        for: 5s
+        labels:
+          severity: warning
+        annotations:
+          summary: 排查 Kafka 元数据请求及渠道消息积压
+          runbook: ops/diagnostics/README.md#kafkadown
+      - alert: AicsProbeStalled
+        expr: (time() - aics_diagnostic_probe_timestamp{job="ai-cs-platform"} > 30) and on(cluster,instance,job) (aics_diagnostic_enabled == 1)
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: 核查依赖采样线程和连接超时
+          runbook: ops/diagnostics/README.md#probestalled
+      - alert: AicsRecoveryStalled
+        expr: (time() - aics_diagnostic_recovery_timestamp{job="ai-cs-platform"} > 60) and on(cluster,instance,job) (aics_diagnostic_enabled == 1)
+        for: 20s
+        labels:
+          severity: critical
+        annotations:
+          summary: 核查补偿调度及数据库，恢复前不可认定积压清零
+          runbook: ops/diagnostics/README.md#recoverystalled
+      - alert: AicsModeMismatch
+        expr: (max by(cluster) (aics_diagnostic_enabled{job="ai-cs-platform"}) != min by(cluster) (aics_diagnostic_enabled{job="ai-cs-platform"})) or (max by(cluster) (aics_diagnostic_capture{job="ai-cs-platform"}) != min by(cluster) (aics_diagnostic_capture{job="ai-cs-platform"})) or (max by(cluster) (aics_diagnostic_readable{job="ai-cs-platform"}) != min by(cluster) (aics_diagnostic_readable{job="ai-cs-platform"}))
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: 对齐集群终态、明细和查询开关
+          runbook: ops/diagnostics/README.md#modemismatch
+      - alert: AicsOverdue
+        expr: max by(cluster) (aics_diagnostic_oldest_seconds{job="ai-cs-platform"}) > 60
+        for: 5s
+        keep_firing_for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: 检查待补记与待交付量，禁止重放业务
+          runbook: ops/diagnostics/README.md#overdue
+      - alert: AicsExhausted
+        expr: max by(cluster) (aics_diagnostic_exhausted{job="ai-cs-platform"}) > 0
+        for: 0s
+        keep_firing_for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: 人工核对重试耗尽进度及唯一事件
+          runbook: ops/diagnostics/README.md#exhausted
+      - alert: AicsWriteUnconfirmed
+        expr: increase(aics_diagnostic_write_total{job="ai-cs-platform",result="unconfirmed"}[5m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: 核对写入等待、队列及数据库异常
+          runbook: ops/diagnostics/README.md#writeunconfirmed
+      - alert: AicsRecovered
+        expr: increase(aics_diagnostic_recovered_total{job="ai-cs-platform"}[5m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: 核对补记原因，原始明细无法复原
+          runbook: ops/diagnostics/README.md#recovered
+      - alert: AicsDeliveryRetry
+        expr: increase(aics_diagnostic_delivery_retry_total{job="ai-cs-platform"}[5m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: 检查终态持久化及发布连接
+          runbook: ops/diagnostics/README.md#deliveryretry
+      - alert: AicsExecutionLost
+        expr: increase(aics_diagnostic_orphans_total{job="ai-cs-platform"}[5m]) > 0
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: 检查实例退出与会话租约，不重做工具调用
+          runbook: ops/diagnostics/README.md#executionlost
+      - alert: AicsTruncated
+        expr: sum by (cluster) (rate(aics_diagnostic_truncated_total{job="ai-cs-platform"}[5m])) / sum by (cluster) (rate(aics_diagnostic_write_total{job="ai-cs-platform"}[5m])) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 检查节点数与字节预算
+          runbook: ops/diagnostics/README.md#truncated
+      - alert: AicsLate
+        expr: increase(aics_diagnostic_late_total{job="ai-cs-platform"}[5m]) > 0
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: 检查异步分支超时及封存顺序
+          runbook: ops/diagnostics/README.md#late

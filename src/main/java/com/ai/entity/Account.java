@@ -28,9 +28,11 @@ public class Account {
     private Long tenantId;
 
     /** 登录账号。 */
+    @lombok.ToString.Exclude
     private String username;
 
     /** BCrypt 口令哈希。 */
+    @lombok.ToString.Exclude
     private String passwordHash;
 
     /** 状态：ACTIVE / DISABLED。 */

@@ -2,6 +2,7 @@ package com.ai.config;
 
 import java.util.concurrent.ThreadPoolExecutor;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
@@ -18,6 +19,9 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
  */
 @Configuration
 public class TurnExecutorConfig {
+
+    /** Tomcat 停止接流后、共享连接停止前先排空轮次。 */
+    private static final int DRAIN_PHASE = Integer.MAX_VALUE - 2048;
 
     /** 轮次执行器 Bean 名，供 TurnService 注入。 */
     public static final String TURN_EXECUTOR = "turnExecutor";
@@ -40,7 +44,41 @@ public class TurnExecutorConfig {
         // 优雅停机：容器 shutdown 时等待在途轮次收口（tasks 9.2）
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(30);
-        executor.initialize();
         return executor;
+    }
+
+    /**
+     * Spring 的线程池销毁回调晚于 Lettuce 停止，仅设置等待销毁不能保护在途轮次。
+     * 主动在生命周期停止阶段排空，超出执行池的等待窗口后由共享进度接管。
+     * @param executor 当前进程唯一轮次池
+     * @return 只影响本地接流和排空顺序的生命周期组件
+     */
+    @Bean
+    public SmartLifecycle turnDrain(
+            @org.springframework.beans.factory.annotation.Qualifier(TURN_EXECUTOR) ThreadPoolTaskExecutor executor) {
+        return new SmartLifecycle() {
+            private volatile boolean running;
+
+            @Override
+            public int getPhase() {
+                return DRAIN_PHASE;
+            }
+
+            @Override
+            public void start() {
+                running = true;
+            }
+
+            @Override
+            public boolean isRunning() {
+                return running;
+            }
+
+            @Override
+            public void stop() {
+                running = false;
+                executor.shutdown();
+            }
+        };
     }
 }
