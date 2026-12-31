@@ -45,6 +45,23 @@ def verify(page, options):
         page.click("#moreSessions")
         items.extend(get("?page=2")["items"])
         expect(buttons).to_have_count(len(items))
+    # 长列表滚动时新建入口仍应固定在品牌下方，不能跟随条目滚出视口。
+    create = page.get_by_role("button", name="新建会话", exact=True)
+    expect(create).to_be_in_viewport()
+    position = create.bounding_box()
+    page.locator(".nav").evaluate("nav => nav.scrollTop = nav.scrollHeight")
+    expect(create).to_be_in_viewport()
+    assert create.bounding_box() == position
+    # 底部操作必须各占一行，防止全宽按钮被父容器的 overflow:hidden 裁掉。
+    sidebar = page.locator("#sidebar").bounding_box()
+    previous_bottom = position["y"] + position["height"]
+    expect(page.locator("#logoutBtn")).to_be_in_viewport()
+    for button in page.locator(".sidebar-foot button:visible").all():
+        box = button.bounding_box()
+        assert box["x"] >= sidebar["x"] and box["x"] + box["width"] <= sidebar["x"] + sidebar["width"]
+        assert box["y"] >= previous_bottom
+        previous_bottom = box["y"] + box["height"]
+        assert previous_bottom <= sidebar["y"] + sidebar["height"]
     ids = [s["sessionId"] for s in items]
     assert len(ids) >= 2 and len(set(ids)) == len(ids)
     assert ids == buttons.evaluate_all("nodes => nodes.map(n=>n.dataset.session)")
@@ -83,6 +100,13 @@ def verify(page, options):
     choose(target)
     page.reload(wait_until="networkidle")
     check_history(target, rows)
+    if latest["status"] == "CLOSED":
+        create.click()
+        expect(page.locator("#sessionHint")).to_have_text("新会话")
+        expect(page.locator("#messages")).to_be_empty()
+        expect(page.locator("#question")).to_be_enabled()
+        choose(target)
+        check_history(target, rows)
     assert not posts
     print("PASS 列表、身份检查、切换、刷新", len(items), "会话，目标", target, len(rows), "轮", flush=True)
     if options.live:

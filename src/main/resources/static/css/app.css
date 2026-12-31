@@ -57,8 +57,8 @@ a:hover { text-decoration: underline; }
   padding: 2px 6px; background: #e8f3ff; border-radius: 4px;
 }
 .brand .ver:hover { text-decoration: underline; }
-.nav { flex: 1; padding: 12px; overflow-y: auto; }
-.nav .section { font-size: 11px; color: #86909c; margin: 10px 4px 6px; }
+.nav { flex: 1; min-height: 0; padding: 4px 10px 12px; overflow-y: auto; }
+.nav .section { margin: 6px 8px 8px; font-size: 12px; color: #646f80; }
 .session-item {
   padding: 8px 10px; border-radius: 6px; font-size: 13px; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -167,10 +167,8 @@ a:hover { text-decoration: underline; }
 .release ul { margin: 12px 0 0 20px; font-size: 14px; line-height: 1.9; color: #4e5969; }
 
 /* 会话在固定的品牌区与账号区之间独立滚动，长标题不挤占操作区。 */
-#newSessionBtn { margin: 14px 14px 0; padding: 10px; color: #245fce; background: #f2f7ff; border-color: #d6e5ff; font-weight: 600; }
-#newSessionBtn:hover { background: #e8f3ff; }
-.nav { min-height: 0; padding: 4px 10px 12px; }
-.nav .section { margin: 14px 8px 8px; font-size: 12px; color: #646f80; }
+#newSessionBtn { margin: 12px 12px 8px; padding: 10px; background: #2864dc; border-color: #2864dc; font-size: 14px; font-weight: 600; white-space: nowrap; }
+#newSessionBtn:hover { background: #1e54bf; }
 .session-item { display: block; width: 100%; border: 0; text-align: left; margin: 2px 0; padding: 10px; }
 .session-item span { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
 .session-item small { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11px; color: #657284; }

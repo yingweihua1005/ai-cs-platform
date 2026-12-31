@@ -408,24 +408,25 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p12-a28">Scenario: 刷新恢复历史和在途轮次</a></li>
 <li class="lv4"><a href="#p12-a29">Scenario: 已关闭的会话只读</a></li>
 <li class="lv4"><a href="#p12-a30">Scenario: 非本人或历史读取失败</a></li>
-<li class="lv4"><a href="#p12-a31">Scenario: 新建会话</a></li>
-<li class="lv4"><a href="#p12-a32">Scenario: 会话列表不含其他租户数据</a></li>
-<li class="lv3"><a href="#p12-a33">Requirement: 侧栏可收缩</a></li>
-<li class="lv4"><a href="#p12-a34">Scenario: 收起侧栏</a></li>
-<li class="lv4"><a href="#p12-a35">Scenario: 展开侧栏</a></li>
-<li class="lv4"><a href="#p12-a36">Scenario: 刷新后保持收缩状态</a></li>
-<li class="lv4"><a href="#p12-a37">Scenario: 键盘可达</a></li>
-<li class="lv3"><a href="#p12-a38">Requirement: 版本号与版本更新记录</a></li>
-<li class="lv4"><a href="#p12-a39">Scenario: 版本号可见且可点击</a></li>
-<li class="lv4"><a href="#p12-a40">Scenario: 版本记录页展示历史</a></li>
-<li class="lv4"><a href="#p12-a41">Scenario: 新增版本只需改一处</a></li>
-<li class="lv4"><a href="#p12-a42">Scenario: 记录页可返回</a></li>
-<li class="lv3"><a href="#p12-a43">Requirement: 前端不持有业务事实</a></li>
-<li class="lv4"><a href="#p12-a44">Scenario: 工具名不写死在前端</a></li>
-<li class="lv4"><a href="#p12-a45">Scenario: 错误提示来自稳定错误码</a></li>
-<li class="lv3"><a href="#p12-a46">Requirement: 前端无跨请求进程内状态依赖</a></li>
-<li class="lv4"><a href="#p12-a47">Scenario: 多实例下会话连续</a></li>
-<li class="lv4"><a href="#p12-a48">Scenario: 事件流跨实例续读</a></li>
+<li class="lv4"><a href="#p12-a31">Scenario: 历史列表滚动时保留操作入口</a></li>
+<li class="lv4"><a href="#p12-a32">Scenario: 新建会话</a></li>
+<li class="lv4"><a href="#p12-a33">Scenario: 会话列表不含其他租户数据</a></li>
+<li class="lv3"><a href="#p12-a34">Requirement: 侧栏可收缩</a></li>
+<li class="lv4"><a href="#p12-a35">Scenario: 收起侧栏</a></li>
+<li class="lv4"><a href="#p12-a36">Scenario: 展开侧栏</a></li>
+<li class="lv4"><a href="#p12-a37">Scenario: 刷新后保持收缩状态</a></li>
+<li class="lv4"><a href="#p12-a38">Scenario: 键盘可达</a></li>
+<li class="lv3"><a href="#p12-a39">Requirement: 版本号与版本更新记录</a></li>
+<li class="lv4"><a href="#p12-a40">Scenario: 版本号可见且可点击</a></li>
+<li class="lv4"><a href="#p12-a41">Scenario: 版本记录页展示历史</a></li>
+<li class="lv4"><a href="#p12-a42">Scenario: 新增版本只需改一处</a></li>
+<li class="lv4"><a href="#p12-a43">Scenario: 记录页可返回</a></li>
+<li class="lv3"><a href="#p12-a44">Requirement: 前端不持有业务事实</a></li>
+<li class="lv4"><a href="#p12-a45">Scenario: 工具名不写死在前端</a></li>
+<li class="lv4"><a href="#p12-a46">Scenario: 错误提示来自稳定错误码</a></li>
+<li class="lv3"><a href="#p12-a47">Requirement: 前端无跨请求进程内状态依赖</a></li>
+<li class="lv4"><a href="#p12-a48">Scenario: 多实例下会话连续</a></li>
+<li class="lv4"><a href="#p12-a49">Scenario: 事件流跨实例续读</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -996,46 +997,48 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户打开已关闭会话或从旧窗口继续向它提交新轮次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">可查阅历史，输入区禁用，服务端拒绝新轮次；仍可新建会话</span></li></ul>
 <h4 id="p12-a30" class="scn">Scenario: 非本人或历史读取失败</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户尝试恢复其他账号、其他租户的会话或查询发生故障</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">越权统一返回 404 且无内容；故障明确提示并允许重试，不把读取失败当作空历史</span></li></ul>
-<h4 id="p12-a31" class="scn">Scenario: 新建会话</h4>
-<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于任意会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">点击「新对话」</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主区域清空为空白对话态，后续提交将创建新会话</span></li></ul>
-<h4 id="p12-a32" class="scn">Scenario: 会话列表不含其他租户数据</h4>
+<h4 id="p12-a31" class="scn">Scenario: 历史列表滚动时保留操作入口</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户在展开的侧栏滚动历史会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">品牌区下方的「新建会话」保持可见，底部可用操作逐行显示且不被侧栏裁切</span></li></ul>
+<h4 id="p12-a32" class="scn">Scenario: 新建会话</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于任意会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">点击「新建会话」</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主区域清空为空白对话态，后续提交将创建新会话</span></li></ul>
+<h4 id="p12-a33" class="scn">Scenario: 会话列表不含其他租户数据</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">数据库中存在多个租户的会话</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户登录后查看侧栏</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">列表仅显示当前租户当前用户的会话</span></li></ul>
-<h3 id="p12-a33" class="req">Requirement: 侧栏可收缩</h3>
+<h3 id="p12-a34" class="req">Requirement: 侧栏可收缩</h3>
 <p>系统 SHALL 支持侧栏收起与展开，收起后 MUST 有可见的展开入口；收缩状态在页面刷新后 MUST 保持。</p>
-<h4 id="p12-a34" class="scn">Scenario: 收起侧栏</h4>
+<h4 id="p12-a35" class="scn">Scenario: 收起侧栏</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">侧栏处于展开状态</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户点击收起按钮</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏隐藏、主区域占满可用宽度，页面出现展开按钮</span></li></ul>
-<h4 id="p12-a35" class="scn">Scenario: 展开侧栏</h4>
+<h4 id="p12-a36" class="scn">Scenario: 展开侧栏</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">侧栏处于收起状态</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户点击展开按钮</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏重新显示，主区域宽度相应收窄</span></li></ul>
-<h4 id="p12-a36" class="scn">Scenario: 刷新后保持收缩状态</h4>
+<h4 id="p12-a37" class="scn">Scenario: 刷新后保持收缩状态</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户已将侧栏收起</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">刷新页面</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏仍为收起状态</span></li></ul>
-<h4 id="p12-a37" class="scn">Scenario: 键盘可达</h4>
+<h4 id="p12-a38" class="scn">Scenario: 键盘可达</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户使用键盘操作</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">焦点移到收起/展开按钮并按下回车或空格</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏状态切换，且焦点不丢失到不可见元素</span></li></ul>
-<h3 id="p12-a38" class="req">Requirement: 版本号与版本更新记录</h3>
+<h3 id="p12-a39" class="req">Requirement: 版本号与版本更新记录</h3>
 <p>系统 SHALL 在界面项目名后显示当前版本号，点击版本号 MUST 进入版本更新记录页；版本数据 MUST 单一来源，侧栏与记录页显示的当前版本 MUST 一致。</p>
-<h4 id="p12-a39" class="scn">Scenario: 版本号可见且可点击</h4>
+<h4 id="p12-a40" class="scn">Scenario: 版本号可见且可点击</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于对话页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">查看侧栏项目名区域</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">项目名后显示当前版本号，点击后进入版本更新记录页</span></li></ul>
-<h4 id="p12-a40" class="scn">Scenario: 版本记录页展示历史</h4>
+<h4 id="p12-a41" class="scn">Scenario: 版本记录页展示历史</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户进入版本更新记录页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面加载完成</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">按版本倒序展示各版本号、日期与更新内容，当前版本与侧栏显示一致</span></li></ul>
-<h4 id="p12-a41" class="scn">Scenario: 新增版本只需改一处</h4>
+<h4 id="p12-a42" class="scn">Scenario: 新增版本只需改一处</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">需要发布新版本</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">在版本数据源中新增一条记录并置于首位</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">侧栏版本号与版本记录页同时显示新版本，无需修改页面结构或样式</span></li></ul>
-<h4 id="p12-a42" class="scn">Scenario: 记录页可返回</h4>
+<h4 id="p12-a43" class="scn">Scenario: 记录页可返回</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户位于版本更新记录页</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">点击返回入口</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">回到对话页</span></li></ul>
-<h3 id="p12-a43" class="req">Requirement: 前端不持有业务事实</h3>
+<h3 id="p12-a44" class="req">Requirement: 前端不持有业务事实</h3>
 <p>前端 MUST NOT 维护工具名清单、模型名清单或任何业务映射；前端 SHALL 只按后端返回的稳定契约渲染，契约变更 MUST 由后端单方面决定。</p>
-<h4 id="p12-a44" class="scn">Scenario: 工具名不写死在前端</h4>
+<h4 id="p12-a45" class="scn">Scenario: 工具名不写死在前端</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">页面需要展示某轮次调用过的工具</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面渲染该信息</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">工具名称来自后端事件或诊断数据，前端代码中不存在工具名常量表</span></li></ul>
-<h4 id="p12-a45" class="scn">Scenario: 错误提示来自稳定错误码</h4>
+<h4 id="p12-a46" class="scn">Scenario: 错误提示来自稳定错误码</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">后端返回业务失败</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">页面展示错误提示</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">提示文案来自后端返回的稳定错误码对应消息，前端不自行推断失败原因</span></li></ul>
-<h3 id="p12-a46" class="req">Requirement: 前端无跨请求进程内状态依赖</h3>
+<h3 id="p12-a47" class="req">Requirement: 前端无跨请求进程内状态依赖</h3>
 <p>前端 MUST NOT 依赖后端单实例内存状态；同一用户连续请求落到不同实例时，页面功能 MUST 一致。</p>
-<h4 id="p12-a47" class="scn">Scenario: 多实例下会话连续</h4>
+<h4 id="p12-a48" class="scn">Scenario: 多实例下会话连续</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">服务以 2 个实例运行，前端请求被负载均衡分发</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户登录、提交提问、订阅事件、切换会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">全部功能正常，凭证与会话状态由共享存储承载，不出现「换实例就丢登录」或「换实例事件流中断」</span></li></ul>
-<h4 id="p12-a48" class="scn">Scenario: 事件流跨实例续读</h4>
+<h4 id="p12-a49" class="scn">Scenario: 事件流跨实例续读</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户在实例 1 提交提问并开始订阅</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">后续事件由实例 2 产生</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面仍能收到完整事件流直至终态</span></li></ul>
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 18:21:11 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2026-12-31 18:22:51 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
