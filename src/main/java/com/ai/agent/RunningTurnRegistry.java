@@ -39,15 +39,20 @@ public class RunningTurnRegistry {
      * 各自持有自己的 target，取消时精确中断到对应执行。
      *
      * @param turnId     轮次 ID
-     * @param sessionKey 会话键（主轮=String.valueOf(sessionId)；混合分支=sessionId:mix:tag）
+     * @param sessionKey 会话键（主轮=String.valueOf(sessionId)；混合分支=sessionId:turnId:分支序号）
      * @param target     正在执行该分支的 agent 实例
      * @param userKey    SDK 中断键的用户段（tenantId:userId）
      */
     public void register(long turnId, String sessionKey, HarnessAgent target, String userKey) {
+        registerInterrupt(turnId, sessionKey, () -> target.interrupt(userKey, sessionKey));
+    }
+
+    /** 将独立专员的协作式中断绑定到本轮，分支结束时调用 unregister。 */
+    public void registerInterrupt(long turnId, String sessionKey, Runnable interrupt) {
         // 容量 4：单轮分支数上限（主轮 + 最多 3 混合分支），避免运行期 rehash
         running.compute(turnId, (id, branches) -> {
             Map<String, ExecutionHandle> handles = branches == null ? new ConcurrentHashMap<>(4) : branches;
-            handles.put(sessionKey, new ExecutionHandle(target, userKey, sessionKey));
+            handles.put(sessionKey, new ExecutionHandle(interrupt, sessionKey));
             return handles;
         });
     }
@@ -89,7 +94,7 @@ public class RunningTurnRegistry {
         boolean hit = false;
         for (ExecutionHandle handle : branches.values()) {
             try {
-                handle.target().interrupt(handle.userKey(), handle.sessionKey());
+                handle.interrupt().run();
                 hit = true;
                 log.info("SDK 中断信号已触发：turnId={} sessionKey={}", turnId, handle.sessionKey());
             } catch (Exception e) {
@@ -103,6 +108,6 @@ public class RunningTurnRegistry {
     }
 
     /** 执行句柄：持有一个分支中断所需的全部本地引用。 */
-    private record ExecutionHandle(HarnessAgent target, String userKey, String sessionKey) {
+    private record ExecutionHandle(Runnable interrupt, String sessionKey) {
     }
 }

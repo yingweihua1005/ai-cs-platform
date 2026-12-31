@@ -623,6 +623,17 @@ def resolve_part(rel_path):
     return os.path.join(CHANGE_DIR, rel_path), rel_path
 
 
+def _source_paths(parts):
+    """以工件所在变更为事实源，跨目录组合稿另列设计来源。"""
+    sources = {path.split("/")[2] for path, _ in parts
+               if path.startswith("root:openspec/changes/")}
+    if len(sources) == 1 and all(path.startswith("root:openspec/changes/") for path, _ in parts):
+        return "openspec/changes/%s/" % html.escape(sources.pop())
+    if "intent-routing-v2" in sources:
+        return "openspec/changes/intent-routing-v2/ + openspec/designs/"
+    return "openspec/changes/r1-core-agent-loop/"
+
+
 def build_page(page_title, subtitle, parts, generated_at):
     """parts: [(相对路径, 段落说明)]，返回完整 HTML 字符串。"""
     sections = []
@@ -694,7 +705,7 @@ def build_page(page_title, subtitle, parts, generated_at):
 </div>
 %(body)s
 <div class="footer">
-生成时间：%(generated_at)s ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：%(generated_at)s ｜ 事实源：<code>%(source)s</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
@@ -708,6 +719,7 @@ def build_page(page_title, subtitle, parts, generated_at):
         "toc": "\n".join(toc_html),
         "body": "".join(sections),
         "generated_at": generated_at,
+        "source": _source_paths(parts),
     }
 
 
@@ -723,6 +735,13 @@ def main():
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     targets = [
+        ("R3-意图识别与任务路由V2技术方案.html", "意图识别与任务路由 V2",
+         "主 Agent 首次决策 · 工具校验 · 紧邻轮次快照",
+         [("root:openspec/changes/intent-routing-v2/design.md", "当前实现与部署"),
+          ("root:openspec/changes/intent-routing-v2/tasks.md", "验证记录与待验收项"),
+          ("root:openspec/designs/intent-routing-v2.md", "目标架构与评审依据"),
+          ("root:openspec/changes/intent-routing-v2/specs/intent-routing/spec.md", "验收场景"),
+          ("root:openspec/changes/intent-routing-v2/specs/agent-orchestration/spec.md", "主 Agent 批次契约")]),
         ("短期记忆实现-团队分享.html", "短期记忆是怎么实现的？ · ai-cs-platform", "",
          [("short-term-memory-sharing.md", "短期记忆源码走读")]),
         ("R1-导读.html",
@@ -796,6 +815,11 @@ def main():
             if _strip_timestamp(old) != _strip_timestamp(page):
                 stale.append(filename)
         else:
+            # 未改变内容的工件保留原生成时间，避免修改其他章节。
+            if os.path.exists(out_path):
+                with open(out_path, "r", encoding="utf-8") as fh:
+                    if _strip_timestamp(fh.read()) == _strip_timestamp(page):
+                        continue
             with open(out_path, "w", encoding="utf-8") as fh:
                 fh.write(page)
             print("已生成 docs/%s  (%d 字符)" % (filename, len(page)))

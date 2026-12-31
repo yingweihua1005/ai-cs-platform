@@ -166,7 +166,7 @@ class KnowledgeUnitTest {
         AiCsProperties props = propsWithKnowledge();
         props.getKnowledge().setEnabled(Boolean.FALSE);
         Toolkit toolkit = new Toolkit();
-        // 与 HarnessAgentRuntime / DomainAgentRegistry 装配点同一判定口径
+        // 与 HarnessAgentRuntime 装配点同一判定口径
         if (Boolean.TRUE.equals(props.getKnowledge().getEnabled())) {
             toolkit.registerTool(new KnowledgeTools(mock(KnowledgeSearchService.class), props));
         }
@@ -199,27 +199,13 @@ class KnowledgeUnitTest {
         assertFalse(off.contains("search_knowledge"), "关闭时不得出现任何工具名提示");
     }
 
-    /**
-     * 主 Agent 与领域 Agent 的约定段必须<b>逐字节同源</b>——两处各写一份必然漂移，
-     * 漂移后同一问题在主 Agent 与领域 Agent 上会得到不同的检索纪律。
-     *
-     * <p>本用例直接断言两个装配类都引用 {@link KnowledgePrompt#SEGMENT} 常量，
-     * 而不是各自内联字符串（编译期同源，运行期不可能漂移）。
-     */
+    /** 结构化动作提示与条件启用的知识约定均在主 Agent 装配。 */
     @Test
-    void bothAgentAssembliesShareSinglePromptSource() throws Exception {
-        String mainPrompt = readSource("src/main/java/com/ai/agent/HarnessAgentRuntime.java");
-        String domainPrompt = readSource("src/main/java/com/ai/agent/DomainAgentRegistry.java");
-
-        assertTrue(mainPrompt.contains("KnowledgePrompt.SEGMENT"),
-                "主 Agent 必须引用共享常量，不得内联约定段文本");
-        assertTrue(domainPrompt.contains("KnowledgePrompt.SEGMENT"),
-                "领域 Agent 必须引用共享常量，不得内联约定段文本");
-        // 反向判据：约定段的特征文案不得在任一装配类里出现内联副本
-        for (String src : List.of(mainPrompt, domainPrompt)) {
-            assertFalse(src.contains("【知识检索使用约定】"),
-                    "约定段文案不得内联在装配类里（否则两处会漂移）");
-        }
+    void mainAgentUsesSharedPromptSource() throws Exception {
+        String source = readSource("src/main/java/com/ai/agent/HarnessAgentRuntime.java");
+        assertTrue(source.contains("RouteMiddleware.PROMPT"));
+        assertTrue(source.contains("knowledgeEnabled ? com.ai.knowledge.KnowledgePrompt.SEGMENT"));
+        assertFalse(source.contains("【知识检索使用约定】"));
     }
 
     /**

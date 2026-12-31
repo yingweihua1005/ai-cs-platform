@@ -15,6 +15,8 @@ server:
   shutdown: graceful
 
 spring:
+  config:
+    import: classpath:domain-agents.yml
   application:
     name: ai-cs-platform
   main:
@@ -147,8 +149,6 @@ ai:
         reasoning-effort: none
       # 小模型：守卫语义复核 / 会话摘要 / 记忆蒸馏等同步旁路。
       # 旁路预算必须显著短于主链路，否则守卫会把整轮拖慢。
-      # 注意：本段 timeout-ms/max-retries 只管同步短旁路（自建 ModelGateway.callSmall）；
-      # 小模型作为 fallbackModel 降级替答的预算在下方 fallback-* 两项。
       small:
         base-url: ${AICS_SMALL_BASE_URL:https://your-ai-gateway.example.com/v1}
         model-id: ${AICS_SMALL_MODEL_ID:agnes-2.5-flash}
@@ -158,13 +158,7 @@ ai:
         max-retries: 1
         max-completion-tokens: 512
 
-      # 主模型全部耗尽时的兜底话术与降级开关（tasks 3.2）
-      degrade-to-small: true
-      # 降级接管预算（tasks 3.2/3.3 拍板 D3）：小模型作为 fallbackModel 替答用户时的
-      # 单次调用预算——替答是端到端的一轮回答，1.5s 不够生成；但用户此时已等完主链路
-      # 全程，不再叠重试，8s 单次/0 重试，失败立即走兜底话术收口。
-      fallback-timeout-ms: 8000
-      fallback-max-retries: 0
+      # 主模型重试耗尽时仅返回失败话术，禁止切换模型重派工具。
       fallback-text: "抱歉，智能服务暂时不可用，请稍后再试。"
 
     # token 计量与用户日限额（tasks 3.4，用户 2026-12-09 拍板）。
@@ -196,7 +190,7 @@ ai:
       # 只在启动握手/发现时重试，含首次最多 4 次，默认间隔 1、2、4 秒。
       startup-max-attempts: ${AICS_MCP_STARTUP_MAX_ATTEMPTS:4}
       startup-backoff-ms: ${AICS_MCP_STARTUP_BACKOFF_MS:1000}
-      # R3 多 server 形态（D-R3-1）：领域 Agent 按 client id 绑定 server，工具集从所绑
+      # 按 client id 识别受信来源，工具集从各个
       # server 的 tools/list 动态全量注册。id 作为模型工具名前缀，跨实例保持稳定。
       # clients 列表优先；留空时回退下方 R1 单数兼容字段（effectiveClients() 归一化）。
       clients:
@@ -269,8 +263,6 @@ ai:
       # 实测分布（2026-12-31，同一 query 连续 8 次）：热态 394~433ms；**冷启动首调 4791ms**
       # （8083 侧 ES/模型首次加载）。默认值 8000：冷启动首调不能被平台超时打掉——
       # 那一调正好是最需要知识的第一问，打掉等于「首问必无依据」。
-      # 上界依据：混合轮分支超时 15s（multi-agent.subtask-timeout-seconds），
-      # 一次检索最多 max-attempts=2 次尝试 + 退避 200ms，8000*2+200 仍远小于 15s。
       timeout-ms: ${AICS_KNOWLEDGE_TIMEOUT_MS:8000}
       # 最大尝试次数（含首次）：仅对暂时性故障重试；401/4100/429 不重试
       max-attempts: ${AICS_KNOWLEDGE_MAX_ATTEMPTS:2}
@@ -442,58 +434,11 @@ ai:
       sse-heartbeat-ms: 15000
 
     agent:
-      # R3 意图路由与多智能体编排（design.md §11）。总开关默认 false：关闭时轮次完全
-      # 跳过意图识别与编排，行为与 R1 单 Agent 逐字节一致（灰度回退语义）。
-      multi-agent:
-        enabled: ${AICS_MULTI_AGENT_ENABLED:false}
-        # 混合并行编排子开关：false=多标签轮由主 Agent 单循环串行；true=并行编排。
-        mixed-intent-enabled: ${AICS_MIXED_INTENT_ENABLED:false}
-        # 单轮并行子任务上限（防一句话无限放大）
+      routing:
+        # V2 为唯一入口，工具由受信来源的 tools/list 动态发现。
+        suspend-reads: ${AICS_ROUTING_SUSPEND_READS:false}
         max-subtasks: 3
-        # 子任务独立超时（秒）：超时分支以降级话术参与汇总
-        subtask-timeout-seconds: 15
-      intent:
-        # 意图关键词规则表（运营资产）：按序匹配，一句可命中多条；零命中归 GENERAL。
-        # enabled=true 时至少一条（StartupConfigValidator 校验）。
-        rules:
-          - tag: ORDER
-            keywords: [订单, 下单, 买了, 购买, 发货, 到哪了, 到哪儿了, 物流, 快递, 运单, 签收, 收到货]
-          - tag: TICKET
-            keywords: [工单, 投诉, 反馈, 售后, 退换, 退款, 退货, 维修]
-          - tag: GEO
-            keywords: [城市, 地区, 经纬度, 海拔, 地形]
-          - tag: WEATHER
-            keywords: [天气, 下雨, 气温, 温度, 空气质量, AQI, PM2.5, 风速]
-          # 注意：不配置 CHITCHAT 标签规则行。寒暄句必须规则零命中归 GENERAL，
-          # 寒暄短路安全线（仅 GENERAL + 无槽位）才能生效（spec「无槽位寒暄短路」场景）。
-          # 若配了 CHITCHAT 关键词行，「你好」会命中 CHITCHAT 而非 GENERAL，短路永不触发。
-        # 小模型上下文补判超时：超时退让规则结果，不阻断主链路
-        context-resolve-timeout-ms: 2500
-        # 弱格式槽位 LLM 抽取开关与超时
-        slot-llm-enabled: true
-        slot-llm-timeout-ms: 2500
-        # 会话上文订单号兜底：读最近 N 轮用户消息（每轮查 turn 表，多实例一致）
-        context-order-window: 5
-        # 订单号正则（强格式槽位唯一权威）。对齐旧平台 OrderNoPatterns 实测口径，兼容四种
-        # 真实格式：ORD-202611-0038 / WSF2026091001 / N234455 / A100、C846（恰好 3 位短单号）
-        order-no-pattern: '[A-Za-z]\d{3}(?!\d)|[A-Za-z]{1,4}-?\d{6,12}(?:-\d{2,6})?'
-        # 寒暄短路话术与判定句长上限（安全线：仅 GENERAL 且无关键槽位才短路）
-        chitchat-text: "您好，很高兴为您服务～请问有什么可以帮您？"
-        chitchat-max-chars: 10
-        # 缺订单号时订单/物流分支的澄清话术（{tag} 会替换为意图标签）
-        order-clarify-text: "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。"
-      # 领域路由映射（D-R3-1：绑 server 连接，不绑工具名；工具集=所绑 server tools/list 动态全量）
-      # exclude-tools：clientId__原名排除指定来源，旧原名排除全部匹配；未命中只告警。
-      domains:
-        - id: order
-          tags: [ORDER]
-          mcp-clients: [main-mcp]
-          max-iters: 6
-        - id: ticket
-          tags: [TICKET]
-          mcp-clients: [main-mcp]
-          max-iters: 6
-        - id: geo
-          tags: [GEO, WEATHER]
-          mcp-clients: [main-mcp]
-          max-iters: 6
+        max-delegations: ${AICS_ROUTING_MAX_DELEGATIONS:3}
+        # 单笔和并行查询各自计时，最后一次推理保留给专员答复。
+        branch-max-iters: ${AICS_ROUTING_BRANCH_MAX_ITERS:4}
+        branch-timeout-seconds: ${AICS_ROUTING_BRANCH_TIMEOUT_SECONDS:15}

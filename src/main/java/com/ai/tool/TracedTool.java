@@ -1,5 +1,6 @@
 package com.ai.tool;
 
+import com.ai.agent.intent.v2.DomainScope;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.tool.AgentTool;
@@ -68,6 +69,12 @@ public final class TracedTool implements AgentTool {
     @Override
     public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
         RuntimeContext ctx = param.getRuntimeContext();
+        // V2 在身份及 trace 注入之前复核模型实参，防止对同一授权换号或二次派发。
+        com.ai.agent.intent.v2.RouteRun route = com.ai.agent.intent.v2.RouteRun.current(ctx);
+        DomainScope scope = route == null ? null : DomainScope.require(ctx);
+        if (scope != null) {
+            scope.beforeRemote(getName(), param);
+        }
         Object turnId = ctx == null ? null : ctx.get("turnId");
         if (turnId == null || String.valueOf(turnId).isBlank()
                 || "null".equals(String.valueOf(turnId))) {
@@ -78,6 +85,24 @@ public final class TracedTool implements AgentTool {
                 param.getInput() == null ? Map.of() : param.getInput());
         // 覆盖注入：模型看到的 traceId 只是提示，真实轮次归属以平台注入为准
         merged.put("traceId", String.valueOf(turnId));
-        return delegate.callAsync(ToolCallParam.builder(param).input(merged).build());
+        var remote = com.ai.diagnostic.TurnTrace.from(ctx).child("MCP", getName());
+        if (param.getToolUseBlock() != null) {
+            remote.linkCall(param.getToolUseBlock().getId());
+        }
+        try {
+            Mono<ToolResultBlock> response = delegate.callAsync(ToolCallParam.builder(param).input(merged).build());
+            Mono<ToolResultBlock> verified = scope == null ? response
+                    : response.map(result -> scope.verifyReceipt(param, result));
+            return verified.doOnSuccess(result -> {
+                String state = result == null ? "EMPTY" : String.valueOf(result.getState());
+                boolean error = "ERROR".equals(state) || result == null;
+                remote.attr("state", state).finish(error ? "FAILED" : "OK",
+                        error ? "未取得可核验的工具结果" : "工具已返回");
+            }).doOnError(error -> remote.finish("FAILED", "工具请求失败"))
+                    .doOnCancel(() -> remote.finish("INTERRUPTED", "调用取消"));
+        } catch (RuntimeException failure) {
+            remote.finish("FAILED", "工具未完成");
+            throw failure;
+        }
     }
 }

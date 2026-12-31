@@ -1,6 +1,5 @@
 package com.ai.tool;
 
-import com.ai.config.AiCsProperties;
 import com.ai.config.McpClientRegistry;
 import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.Toolkit;
@@ -15,7 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 主 Agent 与领域 Agent 的统一装配入口。只在启动期向尚未发布的 Toolkit 写入工具，
+ * MCP 客户端工具的统一装配入口。只在启动期向尚未发布的 Toolkit 写入工具，
  * 冲突检查和身份包装均基于同一份 SDK 注册结果，不额外访问远端。
  *
  * @author ai-cs-platform
@@ -27,6 +26,11 @@ public class McpToolRegistrar {
 
     private final McpClientRegistry registry;
 
+    /** @return V2 按来源核对的只读能力，不重新请求发现端点。 */
+    public com.ai.agent.intent.v2.RouteTools routeTools(com.ai.agent.intent.v2.DomainCatalog catalog, boolean knowledge) {
+        return new com.ai.agent.intent.v2.RouteTools(registry.all(), catalog, knowledge);
+    }
+
     /**
      * 主 Agent 使用全部配置端点，保留原有本地记忆工具。
      * @param target 当前 Agent 独占的工具集
@@ -35,17 +39,10 @@ public class McpToolRegistrar {
         register(target, registry.all().keySet());
     }
 
-    /**
-     * 领域排除仅修改当前 Agent 的工具集。完整名精确匹配，旧的原始名对每个绑定来源都生效，
-     * 避免升级后被禁用的工具重新开放。按已知前缀构造候选名，工具名本身可以含双下划线。
-     * @param target 领域独占的空工具集
-     * @param domain 当前领域与所绑客户端
-     * @return 实际排除的完整名称，便于核对生效范围
-     */
-    public Set<String> registerDomain(Toolkit target, AiCsProperties.Agent.Domain domain) {
-        register(target, domain.getMcpClients());
+    /** 按来源注册工具并应用排除清单，原名匹配所选来源，带前缀的名称仅匹配单个来源。 */
+    public Set<String> registerFiltered(Toolkit target, List<String> clients, List<String> rules) {
+        register(target, clients);
         Set<String> excluded = new LinkedHashSet<>();
-        List<String> rules = domain.getExcludeTools();
         if (rules == null || rules.isEmpty()) {
             return excluded;
         }
@@ -54,7 +51,7 @@ public class McpToolRegistrar {
             if (matched) {
                 excluded.add(rule);
             }
-            for (String id : domain.getMcpClients()) {
+            for (String id : clients) {
                 String name = registry.all().get(id).client().toolPrefix() + rule;
                 if (target.getTool(name) != null) {
                     matched = true;
@@ -62,7 +59,7 @@ public class McpToolRegistrar {
                 }
             }
             if (!matched) {
-                log.warn("领域 {} exclude-tools 引用不存在的工具 {}", domain.getId(), rule);
+                log.warn("exclude-tools 引用不存在的工具 {}", rule);
             }
         }
         excluded.forEach(target::removeTool);

@@ -18,6 +18,7 @@ import lombok.Data;
  */
 @Data
 public class TurnView {
+    private static final String INTERRUPTED = "INTERRUPTED";
 
     /** 轮次 ID。 */
     private Long id;
@@ -26,9 +27,11 @@ public class TurnView {
     private String status;
 
     /** 本轮完整答复（终态后可从此读回，连接断开时的兜底取回路径）。 */
+    @lombok.ToString.Exclude
     private String answer;
 
     /** 失败原因（终态 FAILED/INTERRUPTED 时有值，前端错误提示用）。 */
+    @lombok.ToString.Exclude
     private String errorReason;
 
     /** 输入 token 汇总（tasks 3.4）。 */
@@ -59,7 +62,8 @@ public class TurnView {
         TurnView v = new TurnView();
         v.setId(t.getId());
         v.setStatus(t.getStatus());
-        v.setAnswer(t.getAnswer());
+        // 中断时尚未通过输出复检，原始审计片段不可通过轮次查询回传。
+        v.setAnswer(INTERRUPTED.equals(t.getStatus()) ? null : t.getAnswer());
         v.setErrorReason(t.getErrorReason());
         v.setInputTokens(t.getInputTokens());
         v.setOutputTokens(t.getOutputTokens());

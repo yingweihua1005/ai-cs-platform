@@ -58,8 +58,8 @@ public class KnowledgeTools {
             "检索平台知识库（政策、流程、规则）。涉及平台政策/流程/规则类问题时先调用本工具拿依据再作答。"
                     + "返回带 [n] 引用编号的证据块与判定：decision=ANSWER_FROM_EVIDENCE 时可依据引用块作答并标注编号；"
                     + "decision=ESCALATE 表示知识库无足够依据，此时不要编造，如实告知或建议转人工。"
-                    + "query 用用户的原问题或核心关键词，不要改写。", readOnly = true)
-    public String search(@ToolParam(name = "query", description = "检索词，用用户原问题或核心关键词")
+                    + "query 只截取一个不含业务编号的原文连续片段，禁止拼接或改写。", readOnly = true)
+    public String search(@ToolParam(name = "query", description = "检索词，原文中的一个连续片段，排除业务编号")
                          String query,
                          RuntimeContext ctx) {
         if (query == null || query.isBlank()) {
@@ -75,8 +75,22 @@ public class KnowledgeTools {
 
         // 失败直接抛出：SDK 会把异常转成 ToolResultState.ERROR，模型能区分「检索挂了」与「没检索到」。
         // 这里**不做 catch 转文本**——那正是 spec Req 4 禁止的「把不可用伪装成无命中」。
-        KnowledgePackResult result = searchService.search(query, turnId, tenantId);
-        return format(result);
+        var retrieval = com.ai.diagnostic.TurnTrace.from(ctx).child("RAG", "知识库检索");
+        retrieval.linkQuery(query);
+        retrieval.attr("query", query);
+        try (var scope = retrieval.enter()) {
+            KnowledgePackResult result = searchService.search(query, turnId, tenantId);
+            retrieval.attr("confidence", KnowledgeMetrics.confidenceLabel(result.confidence())).attr("blockCount", result.blockCount())
+                    .attr("truncated", result.truncated()).attr("droppedBlocks", result.droppedBlocks());
+            retrieval.blocks(result.blocks());
+            retrieval.finish("OK", KnowledgeMetrics.decisionLabel(result.decision()));
+            String formatted = format(result);
+            retrieval.returned(formatted);
+            return formatted;
+        } catch (KnowledgeUnavailableException failure) {
+            retrieval.finish("FAILED", failure.getReason().name());
+            throw failure;
+        }
     }
 
     /**
@@ -163,7 +177,7 @@ public class KnowledgeTools {
             return ToolIdentity.from(ctx).tenantId();
         } catch (RuntimeException e) {
             // 配额键退化为 0：所有身份缺失的检索共用一个配额桶，仍受频率与并发上限保护
-            log.warn("检索工具无法解析租户身份，配额键退化为 0：{}", e.getMessage());
+            log.warn("检索工具无法解析租户身份，配额键退化为 0：{}", e.getClass().getSimpleName());
             return 0L;
         }
     }

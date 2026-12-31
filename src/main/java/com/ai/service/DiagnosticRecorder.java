@@ -1,6 +1,6 @@
 package com.ai.service;
 
-import com.ai.common.PiiPatterns;
+import com.ai.diagnostic.SafeSummary;
 import com.ai.entity.TurnDiagnostic;
 import com.ai.guard.GuardAction;
 import com.ai.guard.GuardDecision;
@@ -16,11 +16,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
- * 轮次诊断记录器：turn_diagnostic 表的最小写入方（tasks §5.6，spec 5.1/5.2 判据载体）。
- *
- * <p><b>与 §8 可观测组的关系</b>：本类只建「读-合并-写 guard 节点」的最小入口；
- * §8 将来扩展为全链路采集器（模型 span、工具 span、耗时）时复用同一入口与同一张表，
- * 不改表结构。guard 节点是这张表目前的唯一写入内容。
+ * 守卫、工具、检索与用量的诊断记录入口。新轮次仅向本轮采集器合并白名单字段，
+ * 由终态流程统一封存。兼容路径按相同投影规则写入单行诊断。
  *
  * <p><b>归属说明</b>：放在 service 层是因为 ArchUnit 门禁只允许 service 依赖 repository
  * （D-G-4）；守卫纯逻辑（com.ai.guard）不带任何存储依赖，由本类在 service 层落库。
@@ -34,9 +31,55 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class DiagnosticRecorder {
+    private static final String REVIEW = "review";
+    private static final String CONTENT_REVIEW = "content_review";
+
+    private static final java.util.List<String> USAGE_TEXT = java.util.List.of("stage", "model");
+    private static final java.util.List<String> USAGE_NUMBERS = java.util.List.of("input", "output", "total", "cached");
 
     private final TurnDiagnosticRepository diagnosticRepository;
     private final ObjectMapper objectMapper;
+
+    /** 旧模式和新模式只写工具名、状态与耗时。即使上游增加字段也不收原参数和结果。 */
+    private void writeTools(ObjectNode root, java.util.List<java.util.Map<String, Object>> nodes) {
+        ArrayNode tools = root.putArray("tools");
+        nodes.stream().limit(64).forEach(n -> tools.addObject()
+                .put("tool", SafeSummary.of(String.valueOf(n.get("tool"))))
+                .put("state", SafeSummary.of(String.valueOf(n.get("state"))))
+                .put("elapsed_ms", n.get("elapsed_ms") instanceof Number v ? v.longValue() : null));
+    }
+
+    /** 逐个验证计量字段的类型。坏报文只标记不完整，绝不放入 raw 兜底字段。 */
+    private void writeUsage(ObjectNode root, int input, int output, int total, java.util.List<String> calls) {
+        ObjectNode usage = root.putObject("usage");
+        usage.putObject("total").put("input", input).put("output", output).put("total", total);
+        ArrayNode items = usage.putArray("calls");
+        if (calls == null) {
+            return;
+        }
+        calls.stream().limit(64).forEach(raw -> {
+            try {
+                JsonNode parsed = objectMapper.readTree(raw);
+                if (!parsed.isObject()) {
+                    usage.put("incomplete", true);
+                    return;
+                }
+                ObjectNode entry = items.addObject();
+                for (String key : USAGE_TEXT) {
+                    if (parsed.path(key).isTextual()) {
+                        entry.put(key, SafeSummary.of(parsed.path(key).textValue()));
+                    }
+                }
+                for (String key : USAGE_NUMBERS) {
+                    if (parsed.path(key).isIntegralNumber() && parsed.path(key).canConvertToLong()) {
+                        entry.put(key, parsed.path(key).longValue());
+                    }
+                }
+            } catch (Exception ignored) {
+                usage.put("incomplete", true);
+            }
+        });
+    }
 
     /**
      * 记录守卫判定节点（每轮一次，PASS/SANITIZE/BLOCK 都记——判定分布本身是观测数据）。
@@ -56,6 +99,12 @@ public class DiagnosticRecorder {
     public boolean recordGuardNode(long turnId, Long tenantId, Long sessionId, String userId,
                                    String userMessageRaw, GuardDecision guard) {
         try {
+            var trace = com.ai.diagnostic.TurnTrace.current().trace();
+            if (trace != null) {
+                return trace.merge(turnId, root -> {
+                    root.set("guard", buildGuardNode(guard));
+                });
+            }
             LocalDateTime now = LocalDateTime.now();
             // 1) 读现有行（按 turn_id 列查——实体主键是自增 id，turn_id 是唯一键；
             //    E2E 实测：getById(turnId) 会错把 turnId 当主键查导致重复插入）
@@ -120,30 +169,28 @@ public class DiagnosticRecorder {
         }
         // 复核结论：未进复核时为 null（前端/排障语义："没有复核"而非"复核失败"）
         if (guard.getReview() != null) {
-            ObjectNode review = node.putObject("review");
+            ObjectNode review = node.putObject(REVIEW);
             review.put("verdict", guard.getReview().getVerdict());
-            review.put("reason", guard.getReview().getReason());
             review.put("parsed", guard.getReview().isParsed());
             review.put("latencyMs", guard.getReview().getLatencyMs());
             review.put("model", guard.getReview().getModel());
             review.put("stage", guard.getReview().getStage());
         } else {
-            node.putNull("review");
+            node.putNull(REVIEW);
         }
         // 第二段·内容复核结论（D-GM-2）：null = 未发生；类目数组进 categories
         if (guard.getContentReview() != null) {
-            ObjectNode contentReview = node.putObject("content_review");
+            ObjectNode contentReview = node.putObject(CONTENT_REVIEW);
             contentReview.put("verdict", guard.getContentReview().getVerdict());
-            contentReview.put("reason", guard.getContentReview().getReason());
             contentReview.put("parsed", guard.getContentReview().isParsed());
             contentReview.put("latencyMs", guard.getContentReview().getLatencyMs());
             contentReview.put("model", guard.getContentReview().getModel());
             ArrayNode categories = contentReview.putArray("categories");
             for (String category : guard.getContentReview().getCategories()) {
-                categories.add(category);
+                categories.add(SafeSummary.of(category));
             }
         } else {
-            node.putNull("content_review");
+            node.putNull(CONTENT_REVIEW);
         }
         // 多轮复核窗口轮数（D-GM-4）：E2E 判据「诊断含 review_context_turns」的载体
         node.put("review_context_turns", guard.getReviewContextTurns());
@@ -170,6 +217,12 @@ public class DiagnosticRecorder {
     public boolean recordOutputNode(long turnId, Long tenantId, Long sessionId, String userId,
                                     GuardDecision outputDecision, String answerPreview) {
         try {
+            var trace = com.ai.diagnostic.TurnTrace.current().trace();
+            if (trace != null) {
+                return trace.merge(turnId, root -> root.withObject("/guard").putObject("output_recheck")
+                        .put("action", outputDecision.getAction().name())
+                        .put("latencyMs", outputDecision.getTotalMs()));
+            }
             LocalDateTime now = LocalDateTime.now();
             // 按 turn_id 列回查（同 recordGuardNode 的教训：主键是自增 id，不能 getById(turnId)）
             TurnDiagnostic d = findByTurnId(turnId);
@@ -232,9 +285,7 @@ public class DiagnosticRecorder {
      * 记录工具调用诊断节点（tasks 6.5）：把本轮所有 MCP 工具调用（含失败/被中断的）
      * 合并进 detail_json 的 {@code tools} 数组，与 guard 节点同一棵 JSON 树。
      *
-     * <p>节点由 {@code ToolCallCollector} 从事件流采集（工具名/状态/耗时/入参/返回摘要），
-     * 入参返回摘要已在采集侧截断；本方法对字符串字段再过一遍 PII 打码（spec 6.5 判据：
-     * 落库的入参返回必须已脱敏——采集侧截断不等于打码）。
+     * <p>对事件流采集的工具节点仅保留名称、状态和耗时，丢弃原始参数及结果。
      *
      * <p>幂等语义：重复调用以最后一次为准（tools 数组整体覆盖），轮次收口只调一次，
      * 属防御性重入保护。
@@ -248,6 +299,10 @@ public class DiagnosticRecorder {
             return true;
         }
         try {
+            var trace = com.ai.diagnostic.TurnTrace.current().trace();
+            if (trace != null) {
+                return trace.merge(turnId, root -> writeTools(root, nodes));
+            }
             LocalDateTime now = LocalDateTime.now();
             // 按 turn_id 列回查（同 recordGuardNode 的教训：主键是自增 id，不能 getById(turnId)）
             TurnDiagnostic d = findByTurnId(turnId);
@@ -260,27 +315,7 @@ public class DiagnosticRecorder {
                 isNew = true;
             }
             ObjectNode root = parseRoot(d.getDetailJson());
-            ArrayNode tools = root.putArray("tools");
-            for (java.util.Map<String, Object> node : nodes) {
-                ObjectNode t = tools.addObject();
-                for (java.util.Map.Entry<String, Object> e : node.entrySet()) {
-                    Object v = e.getValue();
-                    if (v == null) {
-                        t.putNull(e.getKey());
-                    } else if (v instanceof Integer i) {
-                        t.put(e.getKey(), i.intValue());
-                    } else if (v instanceof Long l) {
-                        t.put(e.getKey(), l.longValue());
-                    } else if (v instanceof Double db) {
-                        t.put(e.getKey(), db.doubleValue());
-                    } else if (v instanceof Float f) {
-                        t.put(e.getKey(), f.floatValue());
-                    } else {
-                        // 字符串字段（args/result/tool/state）统一打码：工具入参/返回可能含手机号等 PII
-                        t.put(e.getKey(), PiiPatterns.mask(String.valueOf(v)));
-                    }
-                }
-            }
+            writeTools(root, nodes);
             // 同 recordGuardNode 第 83 行口径：改写后的 root 必须显式回写 detail_json
             d.setDetailJson(objectMapper.writeValueAsString(root));
             d.setUpdatedAt(now);
@@ -299,122 +334,7 @@ public class DiagnosticRecorder {
     }
 
     /**
-     * 混合轮 SUBTASK 诊断层级落库（R3 tasks 5.5，spec「诊断树 SHALL 包含 ROUTE 节点
-     * 与 SUBTASK 父子节点，工具调用 SHALL 挂在所属 SUBTASK 下」）。
-     *
-     * <p><b>写入口串行化（无竞态设计）</b>：本方法只在轮次执行线程（join 汇合后）调用，
-     * 不在分支线程并发写——分支线程只攒内存结果（SubtaskOutcome + 工具节点列表），
-     * 诊断写入由主执行线程收口。detail_json 是单行 JSON，读-合并-写非原子，
-     * 并行分支各写会互相覆盖（{@link #recordToolNodes} 的 putArray 是替换语义）。
-     *
-     * <p>JSON 结构（spec design §7）：
-     * <pre>
-     * "subtasks": [
-     *   { "tag": "ORDER", "label": "订单查询", "status": "success",
-     *     "elapsedMs": 3200, "failure": null,
-     *     "tools": [ { 工具节点字段（name/state/elapsedMs/args/result…） } ] }
-     * ]
-     * </pre>
-     *
-     * <p>PII 口径：工具节点字符串字段在 {@link #recordToolNodes} 同一截断+打码规则下由
-     * 本方法再过一遍 {@code PiiPatterns.mask}（recordToolNodes 的打码循环复用到此处）
-     * ——观察数据先脱敏再落库是全表红线。
-     *
-     * <p><b>并行阶段时间口径（spec observability-baseline）</b>：{@code wallClockMs} 是各分支
-     * 墙钟区间的并集（用户实际等待），写入 {@code total_ms} 列；{@code cumulativeMs} 是各分支
-     * 区间长度之和（总计算量），写入 detail_json 的 {@code timing} 节点。两者由
-     * {@link com.ai.agent.IntervalUnion} 在编排器收口时算好传入——本方法只负责落库，
-     * 不重复计算（单一口径，避免两处算法漂移）。观测字段写失败不影响轮次终态。
-     *
-     * @param turnId       轮次 ID
-     * @param tenantId     租户 ID
-     * @param sessionId    会话 ID
-     * @param userId       用户 ID
-     * @param branches     分支结果列表（与标签同序；每个分支含状态/答复/工具节点）
-     * @param wallClockMs  分支墙钟区间并集（毫秒，写 total_ms）
-     * @param cumulativeMs 分支区间累计和（毫秒，写 timing 节点）
-     * @return true 写入成功
-     */
-    public boolean recordSubtasks(long turnId, Long tenantId, Long sessionId, String userId,
-                                  java.util.List<com.ai.agent.MixedIntentOrchestrator.BranchRecord> branches,
-                                  long wallClockMs, long cumulativeMs) {
-        try {
-            LocalDateTime now = LocalDateTime.now();
-            TurnDiagnostic d = findByTurnId(turnId);
-            boolean isNew = false;
-            if (d == null) {
-                d = new TurnDiagnostic();
-                d.setTurnId(turnId);
-                d.setTenantId(tenantId);
-                d.setSessionId(sessionId);
-                d.setUserId(userId);
-                d.setStatus("RUNNING");
-                d.setCreatedAt(now);
-                isNew = true;
-            }
-            ObjectNode root = parseRoot(d.getDetailJson());
-            // 时间口径落库（spec 并行阶段）：墙钟并集进 total_ms 列（DDL 注释即此语义），
-            // 累计和进 detail_json.timing——两者并存，排障时可对照"等待多久 / 烧了多少计算"
-            d.setTotalMs(wallClockMs);
-            ObjectNode timing = root.putObject("timing");
-            timing.put("wallClockMs", wallClockMs);
-            timing.put("cumulativeMs", cumulativeMs);
-
-            ArrayNode subtasks = root.putArray("subtasks");
-            for (com.ai.agent.MixedIntentOrchestrator.BranchRecord branch : branches) {
-                ObjectNode st = subtasks.addObject();
-                st.put("tag", branch.tag());
-                st.put("label", com.ai.agent.MixedIntentOrchestrator.labelFor(branch.tag()));
-                st.put("status", branch.status());
-                st.put("elapsedMs", branch.elapsedMs());
-                st.put("answerPreview", maskAndTruncate(branch.answer() == null ? "" : branch.answer()));
-                if (branch.failure() != null) {
-                    st.put("failure", branch.failure());
-                }
-                // 该分支的工具节点挂在 SUBTASK 下（spec：TOOL 挂所属 SUBTASK）
-                if (branch.tools() != null && !branch.tools().isEmpty()) {
-                    ArrayNode tools = st.putArray("tools");
-                    for (java.util.Map<String, Object> node : branch.tools()) {
-                        ObjectNode t = tools.addObject();
-                        for (java.util.Map.Entry<String, Object> e : node.entrySet()) {
-                            Object v = e.getValue();
-                            if (v == null) {
-                                t.putNull(e.getKey());
-                            } else if (v instanceof Integer i) {
-                                t.put(e.getKey(), i.intValue());
-                            } else if (v instanceof Long l) {
-                                t.put(e.getKey(), l.longValue());
-                            } else if (v instanceof Double db) {
-                                t.put(e.getKey(), db.doubleValue());
-                            } else if (v instanceof Float f) {
-                                t.put(e.getKey(), f.floatValue());
-                            } else {
-                                // 字符串字段（args/result/tool/state）统一打码（同 recordToolNodes 口径）
-                                t.put(e.getKey(), PiiPatterns.mask(String.valueOf(v)));
-                            }
-                        }
-                    }
-                }
-            }
-            // 同 recordGuardNode 第 83 行口径：改写后的 root 必须显式回写 detail_json
-            d.setDetailJson(objectMapper.writeValueAsString(root));
-            d.setUpdatedAt(now);
-            if (isNew) {
-                diagnosticRepository.save(d);
-            } else {
-                diagnosticRepository.updateById(d);
-            }
-            return true;
-        } catch (Exception e) {
-            // 观测降级：不抛异常、不影响轮次终态，只留证据
-            log.error("SUBTASK 诊断层级落库失败（不影响轮次）：turnId={} err={}",
-                    turnId, e.getClass().getSimpleName());
-            return false;
-        }
-    }
-
-    /**
-     * 通用诊断节点写入（R3 意图路由 INTENT / INTENT_CTX 节点载体）。
+     * 通用诊断节点写入，包含 V2 决策摘要。
      *
      * <p>与 {@link #recordGuardNode} 同一棵 detail_json 树、同一套读-合并-写语义；
      * 节点内容由调用方通过 mutator 构建（意图层只关心字段，不重复 JSON 样板）。
@@ -430,6 +350,10 @@ public class DiagnosticRecorder {
     public boolean recordNode(long turnId, Long tenantId, Long sessionId, String userId,
                               java.util.function.Consumer<ObjectNode> mutator) {
         try {
+            var trace = com.ai.diagnostic.TurnTrace.current().trace();
+            if (trace != null) {
+                return trace.merge(turnId, mutator);
+            }
             LocalDateTime now = LocalDateTime.now();
             // 按 turn_id 列回查（同 recordGuardNode 的教训：主键是自增 id，不能 getById(turnId)）
             TurnDiagnostic d = findByTurnId(turnId);
@@ -486,6 +410,10 @@ public class DiagnosticRecorder {
     public boolean recordUsage(long turnId, int input, int output, int total,
                                java.util.List<String> calls) {
         try {
+            var trace = com.ai.diagnostic.TurnTrace.current().trace();
+            if (trace != null) {
+                return trace.merge(turnId, root -> writeUsage(root, input, output, total, calls));
+            }
             LocalDateTime now = LocalDateTime.now();
             TurnDiagnostic d = findByTurnId(turnId);
             boolean isNew = false;
@@ -497,26 +425,7 @@ public class DiagnosticRecorder {
                 isNew = true;
             }
             ObjectNode root = parseRoot(d.getDetailJson());
-            ObjectNode usage = root.putObject("usage");
-            ObjectNode totals = usage.putObject("total");
-            totals.put("input", input);
-            totals.put("output", output);
-            totals.put("total", total);
-            ArrayNode callArray = usage.putArray("calls");
-            if (calls != null) {
-                for (String detail : calls) {
-                    // 明细由采集侧拼成固定结构（无 PII），坏 JSON 按原始字符串落，不让单条脏数据毁整棵树
-                    if (detail == null || detail.isBlank()) {
-                        continue;
-                    }
-                    try {
-                        callArray.add(objectMapper.readTree(detail));
-                    } catch (Exception parseErr) {
-                        ObjectNode bad = callArray.addObject();
-                        bad.put("raw", PiiPatterns.mask(detail));
-                    }
-                }
-            }
+            writeUsage(root, input, output, total, calls);
             d.setDetailJson(objectMapper.writeValueAsString(root));
             d.setUpdatedAt(now);
             if (isNew) {
@@ -569,18 +478,8 @@ public class DiagnosticRecorder {
         return objectMapper.createObjectNode();
     }
 
-    /**
-     * 诊断表用打码 + 截断：PII 掩码在前、截断在后（掩码后的形态固定短于原文，先掩码不会超列）。
-     *
-     * @param raw 用户原文
-     * @return 打码且 ≤500 字符的摘要（500 + 省略号 ≤ 512 列宽）
-     */
+    /** 所有模式使用同一摘要规则，先判敏再按安全的字符边界裁剪。 */
     private String maskAndTruncate(String raw) {
-        if (raw == null || raw.isEmpty()) {
-            return "";
-        }
-        // 先打码再截断：保证手机号等不会因为截断恰好完整出现在列里
-        String masked = PiiPatterns.mask(raw);
-        return masked.length() > 500 ? masked.substring(0, 500) + "…" : masked;
+        return SafeSummary.of(raw);
     }
 }

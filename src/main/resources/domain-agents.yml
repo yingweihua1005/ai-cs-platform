@@ -1,0 +1,28 @@
+# 领域代码独立于领域子 Agent ID。增加同级键并重启即可注册。工具以指定来源实际发现的只读契约为准。
+ai:
+  cs:
+    agent:
+      domains:
+        order:
+          enabled: true
+          agent-id: order-agent
+          label: 订单
+          description: 查询订单详情、配送和物流进度
+          prompt: 你是订单与物流领域子 Agent。简明说明订单状态、物流进度和可核实的下一步。
+          client: ${AICS_ROUTING_TRUSTED_CLIENT:main-mcp}
+          field: orderId
+          # 编号必须唯一归属。显式排除其他已注册的编号空间。
+          id-pattern: '(?i)(?!TKT-?\d{6,12}(?:-\d{2,6})?$)(?:[A-Z]\d{3}|[A-Z]{1,4}-?\d{6,12}(?:-\d{2,6})?)'
+          receipt-id: orderNo
+          receipt-status: orderStatus
+        ticket:
+          enabled: true
+          agent-id: ticket-agent
+          label: 工单
+          description: 查询投诉工单、售后工单的办理状态
+          prompt: 你是投诉工单领域子 Agent。简明说明工单状态、办理进展与可核实的下一步。
+          client: ${AICS_ROUTING_TRUSTED_CLIENT:main-mcp}
+          field: ticketNo
+          id-pattern: '(?i)TKT(?:-\d{13}|-?\d{6,12}(?:-\d{2,6})?)'
+          receipt-id: ticketNo
+          receipt-status: status

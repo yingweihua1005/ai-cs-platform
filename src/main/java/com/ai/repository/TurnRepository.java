@@ -69,6 +69,25 @@ public class TurnRepository extends BaseRepository<Turn> {
         return recent;
     }
 
+    /** @return 同主体的紧邻行；不能先筛选成功或非空，否则会越过取消和换题。 */
+    public Turn previousRoute(long tenant, String user, long session, long before) {
+        return ((TurnMapper) getBaseMapper()).previousRoute(tenant, user, session, before);
+    }
+
+    /** @return 在新租约和会话行锁保护下，是否已将超期前驱收口。 */
+    public boolean expireRoute(long id, long ttlMs) {
+        return ((TurnMapper) getBaseMapper()).expireRoute(id, Math.multiplyExact(ttlMs, 1000L)) == 1;
+    }
+
+    /** @return 仅从当前主体已成功的指定来源轮读取守卫放行的输入，禁止回查审计原文。 */
+    public String approvedSource(long tenant, String user, long session, long origin) {
+        Turn source = getBaseMapper().selectOne(new LambdaQueryWrapper<Turn>()
+                .select(Turn::getModelUserMessage)
+                .eq(Turn::getTenantId, tenant).eq(Turn::getUserId, user)
+                .eq(Turn::getSessionId, session).eq(Turn::getId, origin).eq(Turn::getStatus, "SUCCEEDED"));
+        return source == null ? null : source.getModelUserMessage();
+    }
+
     /** 只为正在执行且已通过输入守卫的模型轮次记录可恢复的提问。 */
     public boolean recordModelUserMessage(long turnId, String modelUserMessage) {
         return getBaseMapper().update(null, new LambdaUpdateWrapper<Turn>()
@@ -145,12 +164,22 @@ public class TurnRepository extends BaseRepository<Turn> {
                                     Integer inputTokens, Integer outputTokens,
                                     Integer totalTokens, Integer modelCalls,
                                     String recalledMemoryIds) {
+        return finishWithResult(turnId, expectStatus, targetStatus, answer, errorReason, intent,
+                routedAgent, slotOrderNo, inputTokens, outputTokens, totalTokens, modelCalls, recalledMemoryIds, null);
+    }
+
+    /** @param routeSnapshot 审核后的紧邻接续状态，与终态在同一 CAS 中原子提交 @return 是否唯一提交者 */
+    public boolean finishWithResult(long turnId, String expectStatus, String targetStatus,
+                                    String answer, String errorReason, String intent, String routedAgent,
+                                    String slotOrderNo, Integer inputTokens, Integer outputTokens,
+                                    Integer totalTokens, Integer modelCalls, String recalledMemoryIds, String routeSnapshot) {
         LocalDateTime now = LocalDateTime.now();
         LambdaUpdateWrapper<Turn> wrapper = new LambdaUpdateWrapper<Turn>()
                 .eq(Turn::getId, turnId)
                 .eq(Turn::getStatus, expectStatus)
                 .set(Turn::getStatus, targetStatus)
                 .set(Turn::getAnswer, answer)
+                .set(Turn::getRouteSnapshot, routeSnapshot)
                 // DDL：error_reason NOT NULL DEFAULT ''——null 归一空串，成功场景免传
                 .set(Turn::getErrorReason, errorReason == null ? "" : errorReason)
                 .set(Turn::getIntent, intent)
@@ -165,28 +194,5 @@ public class TurnRepository extends BaseRepository<Turn> {
                 .set(Turn::getFinishedAt, now)
                 .set(Turn::getUpdatedAt, now);
         return update(wrapper);
-    }
-
-    /**
-     * 非终态字段补充落库（意图/槽位，路由层判定后写 turn 行）。
-     *
-     * <p>与终态方法分开的原因：意图落库发生在 RUNNING 中途（路由决策完成后），
-     * 此时不写 status/answer/finished_at——用终态方法会把未完成的字段写成 null。
-     * 本方法不携带状态条件（轮次此刻必然 RUNNING，无并发迁移风险——租约保证
-     * 同会话单执行流）。
-     *
-     * @param turnId      轮次 ID
-     * @param intent      意图标签（多标签逗号分隔）
-     * @param routedAgent 路由目标
-     * @param slotOrderNo 订单号槽位
-     */
-    public void annotateRouting(long turnId, String intent, String routedAgent, String slotOrderNo) {
-        LambdaUpdateWrapper<Turn> wrapper = new LambdaUpdateWrapper<Turn>()
-                .eq(Turn::getId, turnId)
-                .set(Turn::getIntent, intent)
-                .set(Turn::getRoutedAgent, routedAgent)
-                .set(Turn::getSlotOrderNo, slotOrderNo)
-                .set(Turn::getUpdatedAt, LocalDateTime.now());
-        update(wrapper);
     }
 }

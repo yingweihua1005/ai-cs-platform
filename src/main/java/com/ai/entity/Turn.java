@@ -33,13 +33,22 @@ public class Turn {
     /** 提问用户 ID。 */
     private String userId;
 
+    /** 业务受理生成的执行代次，旧记录为空。 */
+    private String executionId;
+
+    /** 本次应答通道，断线恢复时禁止跨通道补发。 */
+    private String deliveryMode;
+
     /** 幂等键。 */
+    @lombok.ToString.Exclude
     private String idempotencyKey;
 
     /** 用户原始提问。 */
+    @lombok.ToString.Exclude
     private String userMessage;
 
     /** 实际通过输入守卫的原文或净化文本，用于冷恢复；未获准进入 Agent 时保持空值。 */
+    @lombok.ToString.Exclude
     private String modelUserMessage;
 
     /** 意图标签（多标签逗号分隔，R3 路由层写入；NULL=多智能体层未启用）。 */
@@ -49,18 +58,26 @@ public class Turn {
     private String routedAgent;
 
     /** 订单号槽位（当前句或会话上文解析，回写进轮次供排障与审计）。 */
+    @lombok.ToString.Exclude
     private String slotOrderNo;
+
+    /** 仅存经核验的待补或来源引用，和终态一起提交，禁止写入模型原文。 */
+    @lombok.ToString.Exclude
+    private String routeSnapshot;
 
     /** 状态：PENDING/RUNNING/SUCCEEDED/FAILED/INTERRUPTED。 */
     private String status;
 
     /** 最终答复。 */
+    @lombok.ToString.Exclude
     private String answer;
 
     /** 失败原因（脱敏）。 */
+    @lombok.ToString.Exclude
     private String errorReason;
 
     /** 本轮召回命中的长期记忆 ID 列表（JSON 数组，M2 可观测）。 */
+    @lombok.ToString.Exclude
     private String recalledMemoryIds;
 
     /*

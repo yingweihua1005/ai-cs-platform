@@ -41,7 +41,20 @@ public class KnowledgeMetrics {
     /** decision 缺失时的标签值（不可用场景没有判定）。 */
     public static final String DECISION_NA = "NA";
 
+    private static final java.util.Set<String> DECISIONS =
+            java.util.Set.of("ANSWER_FROM_EVIDENCE", "ESCALATE", "BLOCKED_BY_POLICY");
+    private static final java.util.Set<String> LEVELS = java.util.Set.of("HIGH", "MEDIUM", "LOW");
     private final MeterRegistry meterRegistry;
+
+    /** 外部协议扩展不能无界增加标签，也不得把异常报文当判定存储。 */
+    static String decisionLabel(String value) {
+        return value != null && DECISIONS.contains(value) ? value : DECISION_NA;
+    }
+
+    /** 未识别的置信度统一记为未知。 */
+    static String confidenceLabel(String value) {
+        return value != null && LEVELS.contains(value) ? value : DECISION_NA;
+    }
 
     /** 计数缓存：键为 {@code outcome|decision} 或 {@code outcome|decision|reason}。 */
     private final ConcurrentHashMap<String, Counter> counters = new ConcurrentHashMap<>();
@@ -62,7 +75,7 @@ public class KnowledgeMetrics {
         String outcome = "ANSWER_FROM_EVIDENCE".equals(decision) ? OUTCOME_HIT : OUTCOME_EMPTY;
         // confidence 也进标签：它是有界枚举（HIGH/MEDIUM/LOW），且是判断「召回质量下滑」
         // 的关键维度（同样的 decision，置信度从 HIGH 掉到 LOW 说明知识库在退化）
-        counter(outcome, decision, "none", confidence).increment();
+        counter(outcome, decisionLabel(decision), "none", confidenceLabel(confidence)).increment();
         timer(outcome).record(Math.max(0L, elapsedMs), TimeUnit.MILLISECONDS);
     }
 

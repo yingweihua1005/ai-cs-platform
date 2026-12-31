@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
  * 再从 OpenAIChatModel 私有字段 configuredOptions 读回 executionConfig 断言——
  * 断言的是<b>最终生效配置</b>，不是构建参数，链路真实。
  *
- * <p>降级链路预算（拍板 D3）一并断言：fallback 小模型应使用 fallbackTimeoutMs/fallbackMaxRetries。
  *
  * @author ai-cs-platform
  */
@@ -43,38 +42,25 @@ class ModelExecutionConfigTest {
         return ep;
     }
 
-    /** 最小模型配置：primary 45s/2 重试、small 1.5s/1 重试、fallback 8s/0 重试（拍板 D1/D3）。 */
     private AiCsProperties props() {
         AiCsProperties p = new AiCsProperties();
         AiCsProperties.Model model = new AiCsProperties.Model();
         model.setPrimary(endpoint(45_000, 2));
-        model.setSmall(endpoint(1_500, 1));
-        model.setFallbackTimeoutMs(8_000);
-        model.setFallbackMaxRetries(0);
-        model.setDegradeToSmall(true);
         model.setFallbackText("测试兜底");
         p.setModel(model);
         return p;
     }
 
-    /**
-     * 调 HarnessAgentRuntime 的私有 buildModel 并读回 OpenAIChatModel 的
-     * configuredOptions（SDK 在 build() 里 merge 入的最终生效配置）。
-     *
-     * <p>HarnessAgentRuntime 是 @RequiredArgsConstructor（21 个 final 字段，R2 新增
-     * knowledgeTools），buildModel 只用 properties 一个字段，其余传 null——@PostConstruct
-     * 不触发，不建 Redis/MCP 连接，测试可独立运行。字段数量随装配需求变化，
-     * 此处按当前构造器补齐 null。
-     */
-    private GenerateOptions buildOptions(AiCsProperties props, boolean shortBudget) throws Exception {
+    /** 读取主模型经 SDK 合并后的最终预算，无须启动外部服务。 */
+    private GenerateOptions buildOptions(AiCsProperties props) throws Exception {
         HarnessAgentRuntime runtime = new HarnessAgentRuntime(
                 props, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
         java.lang.reflect.Method m = HarnessAgentRuntime.class
-                .getDeclaredMethod("buildModel", AiCsProperties.Endpoint.class, boolean.class);
+                .getDeclaredMethod("buildModel", AiCsProperties.Endpoint.class);
         m.setAccessible(true);
         OpenAIChatModel model = (OpenAIChatModel) m.invoke(runtime,
-                shortBudget ? props.getModel().getSmall() : props.getModel().getPrimary(), shortBudget);
+                props.getModel().getPrimary());
         Field f = OpenAIChatModel.class.getDeclaredField("configuredOptions");
         f.setAccessible(true);
         return (GenerateOptions) f.get(model);
@@ -83,7 +69,7 @@ class ModelExecutionConfigTest {
     @Test
     void primaryShouldCarryEndpointTimeoutAndRetry() throws Exception {
         // 主链路（拍板 D1）：45s 超时、maxRetries=2 → maxAttempts=3（首次 + 2 次重试）
-        GenerateOptions options = buildOptions(props(), false);
+        GenerateOptions options = buildOptions(props());
         ExecutionConfig exec = options.getExecutionConfig();
         assertNotNull(exec, "主链路必须显式携带 ExecutionConfig，不能落 SDK 默认 5 分钟/3 次");
         assertEquals(Duration.ofMillis(45_000), exec.getTimeout());
@@ -92,19 +78,9 @@ class ModelExecutionConfigTest {
     }
 
     @Test
-    void fallbackShouldCarryShortBudgetZeroRetry() throws Exception {
-        // 降级接管（拍板 D3）：8s 单次、0 重试——用户已等完主链路全程，不再叠重试
-        GenerateOptions options = buildOptions(props(), true);
-        ExecutionConfig exec = options.getExecutionConfig();
-        assertNotNull(exec);
-        assertEquals(Duration.ofMillis(8_000), exec.getTimeout());
-        assertEquals(1, exec.getMaxAttempts());
-    }
-
-    @Test
     void backoffShouldBeBounded() throws Exception {
         // 退避写死 1s 起 / 8s 封顶（拍板 D4）：断言上界防止误配成 SDK 默认的 30s
-        GenerateOptions options = buildOptions(props(), false);
+        GenerateOptions options = buildOptions(props());
         ExecutionConfig exec = options.getExecutionConfig();
         assertEquals(Duration.ofSeconds(1), exec.getInitialBackoff());
         assertEquals(Duration.ofSeconds(8), exec.getMaxBackoff());

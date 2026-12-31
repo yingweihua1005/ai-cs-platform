@@ -6,7 +6,6 @@ import com.ai.common.RedisKeys;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
-import io.agentscope.core.message.Msg;
 import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.middleware.ReasoningInput;
 import io.agentscope.core.state.AgentState;
@@ -31,6 +30,7 @@ import reactor.core.publisher.Flux;
 /**
  * 为 SDK 的 AgentState 写回增加会话租约校验。SDK 自身的版本 CAS 继续防止版本覆盖，
  * 租约令牌与写入在同一个 Redis 脚本校验，即使旧模型调用比新租约晚返回也无法提交。
+ * @author ai-cs-platform
  */
 @Component
 @RequiredArgsConstructor
@@ -59,20 +59,6 @@ public class LeaseFencedStateStore implements MiddlewareBase {
     /** 在既有 SDK 状态存储外包裹业务写入约束，同时保留 SDK 的读、索引及历史键兼容能力。 */
     public AgentStateStore protect(AgentStateStore delegate) {
         return new ProtectedStore(delegate);
-    }
-
-    /** 主会话有热快照时追加已完成轮次；没有快照时由下轮从 MySQL 恢复完整窗口。 */
-    public void appendToHotSession(AgentStateStore store, String userId, String sessionId,
-                                   String leaseToken, List<Msg> messages) {
-        VersionedState<AgentState> current = store.getVersioned(userId, sessionId, AGENT_STATE, AgentState.class);
-        if (!current.isPresent()) {
-            return;
-        }
-        try (Permit permit = new Permit(leaseToken)) {
-            permit.bind(current.value());
-            current.value().contextMutable().addAll(messages);
-            store.saveIfVersion(userId, sessionId, AGENT_STATE, current.value(), current.version());
-        }
     }
 
     /** 先于恢复绑定当前 SDK 正在操作的状态对象，避免恢复或压缩更改消息列表影响持有者识别。 */
@@ -159,7 +145,7 @@ public class LeaseFencedStateStore implements MiddlewareBase {
             if (result == null || result == LEASE_LOST || result == UNVERSIONED) {
                 throw new BizException(ErrorCode.SESSION_BUSY);
             }
-            return result;
+            return result.longValue();
         }
 
         /** 业务会话 ID 为数字，混合分支可带后缀；其他 SDK 内部会话保持框架原有语义。 */

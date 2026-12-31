@@ -23,29 +23,9 @@ import org.springframework.stereotype.Component;
  *       {@code ctx.put} 无法回传轮次线程）。</li>
  * </ol>
  * 因此工具方法内既不能靠 {@code ctx.put} 把诊断数据传回轮次线程，也不能直接写 DB——
- * 混合轮的并行分支会并发写同一行 {@code detail_json}，而
- * {@code DiagnosticRecorder.putArray} 是<b>替换语义</b>、并发写会互相覆盖
- * （{@code DiagnosticRecorder.recordToolNodes} 的注释已明确该风险）。
- *
- * <p><b>决策：生命周期由链路层独占，分支零触碰</b>
- * <ul>
- *   <li><b>写入侧（工具线程）</b>：{@link #record} 只把记录入队到 per-turn 的
- *       {@link ConcurrentLinkedQueue}，不做任何 IO；</li>
- *   <li><b>收口侧（轮次执行线程）</b>：{@link #flushTurn} 一次性<b>取走并清空</b>该 turn 的全部
- *       记录交给 {@link DiagnosticRecorder} 写入；{@link #unregister} 兜底清理。</li>
- *   <li><b>分支执行体（{@code streamAgent}）既不注册也不注销</b>——它不知道一轮什么时候真正结束
- *       （混合轮并行分支各自结束时 join 还没发生）。</li>
- * </ul>
- *
- * <p><b>为什么收口点统一放在链路层</b>（本类最关键的调用契约）：
- * 单标签轮与混合轮都只在链路层收口一次（分别在 {@code streamPrimary/streamDomain} 返回后、
- * {@code recordSubtasks} 同一位置），<b>分支内禁止调用 flush</b>——混合轮分支跑在编排器线程池上，
- * 分支内 flush 会并发写同一行 {@code detail_json}。{@code turnId} 天然跨分支汇聚，
- * 所以一次 flush 就能收齐全部分支的检索记录，不需要按分支归属
- * （代价是混合轮的检索节点不区分来自哪个分支，与 {@code tools} 节点挂 SUBTASK 下的粒度不同——
- * 检索记录本身带 query 与 docIds，排障定位不依赖分支归属）。
- *
- * <p><b>残留条目的有界自愈</b>：混合轮分支超时被编排器降级后，底层任务可能仍在跑并<b>迟到入队</b>
+ * 同轮工具可能同时写入同一行诊断数据，导致互相覆盖。
+ * 因此工具线程只按轮次入队，轮次服务在 finally 中调用 {@link #flushTurn} 收口，
+ * 再用 {@link #unregister} 兜底清理。工具超时后仍可能迟到入队
  * （此时链路层已 flush + unregister）。迟到的记录会重新建出一个没人清理的条目，因此本表用
  * {@link ConcurrentSkipListMap} 按 turnId 有序存放，并在超过 {@link #MAX_TRACKED_TURNS}
  * 时<b>淘汰最小（最老）的 turnId</b>——turnId 自增，最小即最老，淘汰它不会误伤在途轮次。
@@ -128,10 +108,6 @@ public class KnowledgeDiagnostics {
     /**
      * 轮次执行线程收口：把该 turn 的全部检索记录一次性写入诊断节点。
      *
-     * <p><b>调用点</b>：只在链路层的轮次收口处（单标签轮在 {@code streamPrimary/streamDomain}
-     * 返回后、混合轮在 join 汇合后与 {@code recordSubtasks} 同一位置）。
-     * <b>分支执行体内禁止调用</b>——见类注释「为什么收口点统一放在链路层」。
-     *
      * <p>取走语义：本方法把队列<b>原子取走</b>（{@code remove} + 遍历副本），重复调用不会把
      * 同一批记录写两遍——{@code recordNode} 的 {@code putArray} 是替换语义，重复写不会产生
      * 重复节点，但会白跑一次 DB 往返。
@@ -167,18 +143,20 @@ public class KnowledgeDiagnostics {
                         node.putNull("decision");
                         node.putNull("confidence");
                     } else {
-                        node.put("decision", r.decision());
-                        node.put("confidence", r.confidence());
+                        node.put("decision", KnowledgeMetrics.decisionLabel(r.decision()));
+                        node.put("confidence", KnowledgeMetrics.confidenceLabel(r.confidence()));
                     }
                     node.put("blockCount", r.blockCount());
-                    node.put("docIds", r.docIds() == null ? "" : String.join(",", r.docIds()));
+                    node.put("docIds", r.docIds() == null ? "" : r.docIds().stream()
+                            .map(com.ai.diagnostic.SafeSummary::identifier).filter(java.util.Objects::nonNull)
+                            .limit(32).collect(java.util.stream.Collectors.joining(",")));
                     node.put("totalChars", r.totalChars());
                     node.put("truncated", r.truncated());
                     node.put("droppedBlocks", r.droppedBlocks());
                     node.put("elapsedMs", r.elapsedMs());
                     node.put("attempts", r.attempts());
                     // query 写入前打码：诊断落库是持久化行为，不能留未脱敏 PII
-                    node.put("query", PiiPatterns.mask(r.query()));
+                    node.put("query", com.ai.diagnostic.SafeSummary.of(r.query()));
                 }
             });
         } catch (Exception e) {

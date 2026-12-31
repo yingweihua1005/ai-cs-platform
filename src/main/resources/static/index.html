@@ -74,6 +74,8 @@
   }
 
   // 当前会话 ID：null 表示下一轮新建会话；多轮记忆靠它复用同一会话槽。
+  // 只引用本页实际收到成功终态的轮次，后端仍校验用户、会话和紧邻关系。
+  var receivedTurn = null;
   var sessionId = sessionStorage.getItem('aics_session') || null;
   // tasks 2.10：当前在途轮次 ID（null=无在途）。停止按钮据此广播取消。
   var activeTurnId = null;
@@ -208,6 +210,7 @@
                 $('#sendBtn').prop('disabled', false);
                 try {
                   var payload = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload;
+                  receivedTurn = payload && payload.status === 'SUCCEEDED' ? turnId : null;
                   if (payload && payload.status === 'INTERRUPTED') {
                     $('<div class="msg-meta cancelled"></div>').text('已取消').insertAfter(
                       answer.content.closest('.msg').find('.bubble'));
@@ -249,7 +252,7 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       // 只传业务字段；身份由 Bearer 凭证确定，伪造 userId/tenantId 无效（tasks 10.11）。
-      body: JSON.stringify({ sessionId: sessionId, message: q, idempotencyKey: idem })
+      body: JSON.stringify({ sessionId: sessionId, message: q, idempotencyKey: idem, replyToTurnId: receivedTurn })
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, j: j }; });
     }).then(function (res) {

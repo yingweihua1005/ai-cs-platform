@@ -143,7 +143,7 @@ public final class IdentityGuardedTool implements AgentTool {
      * 做键隔离），但 MCP 侧身份契约是<strong>纯数字</strong>（server 端 Long.parseLong）。
      * 直接拿复合值签名会让 server 解析失败、一律判为身份校验不通过——表现为
      * 「所有订单都查不到」而非越权，属于静默失效。故优先取上下文中单独存放的纯净
-     * userId（streamPrimary 在同一 RuntimeContext 里 put），取不到再从复合值剥离租户前缀。
+     * userId（routed 在同一 RuntimeContext 里 put），取不到再从复合值剥离租户前缀。
      *
      * @param ctx 当前工具执行的运行时上下文
      * @return 纯数字用户 ID；无法取得时返回 null（调用方 fail-closed）

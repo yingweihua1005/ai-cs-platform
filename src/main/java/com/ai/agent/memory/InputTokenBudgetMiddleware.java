@@ -81,6 +81,9 @@ public class InputTokenBudgetMiddleware implements MiddlewareBase {
         int messageTokens = TokenCounterUtil.calculateToken(input.messages());
         int toolTokens = estimateToolTokens(input.tools());
         int total = messageTokens + toolTokens;
+        com.ai.diagnostic.TurnTrace.from(context).child("BUDGET", "模型输入预算")
+                .attr("input", total).attr("limit", max)
+                .finish(total > max ? "FAILED" : "OK", total > max ? "超过输入上限" : "预算内");
         if (total > max) {
             String sessionId = context != null ? context.getSessionId() : "default";
             rejectedCounter.increment();

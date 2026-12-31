@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>意图识别与任务路由 V2</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">当前实现与部署</a></li>
+<li class="lv2"><a href="#p1-a2">使用范围</a></li>
+<li class="lv2"><a href="#p1-a3">主 Agent 独立理解语义</a></li>
+<li class="lv2"><a href="#p1-a4">模型输出与执行许可</a></li>
+<li class="lv3"><a href="#p1-a5">控制与直接答复</a></li>
+<li class="lv2"><a href="#p1-a6">状态、失败与多实例</a></li>
+<li class="lv2"><a href="#p1-a7">配置式领域目录</a></li>
+<li class="lv3"><a href="#p1-a8">新增领域子 Agent 的操作步骤</a></li>
+<li class="lv2"><a href="#p1-a9">多智能体编排</a></li>
+<li class="lv3"><a href="#p1-a10">编排回归测试</a></li>
+<li class="lv2"><a href="#p1-a11">语义边界</a></li>
+<li><a href="#part2">验证记录与待验收项</a></li>
+<li class="lv2"><a href="#p2-a2">双入口与领域子 Agent 验收</a></li>
+<li class="lv2"><a href="#p2-a3">主 Agent 独立语义决策验收（升级领域子 Agent 前）</a></li>
+<li class="lv2"><a href="#p2-a4">配置式领域接入验证（历史）</a></li>
+<li class="lv2"><a href="#p2-a5">多智能体编排验证</a></li>
+<li class="lv2"><a href="#p2-a6">删除旧实现后的默认启动验收（历史）</a></li>
+<li class="lv2"><a href="#p2-a7">历史样本与早期验证</a></li>
+<li class="lv2"><a href="#p2-a8">横切检查</a></li>
+<li class="lv2"><a href="#p2-a9">早期版本复查</a></li>
+<li><a href="#part3">目标架构与评审依据</a></li>
+<li class="lv2"><a href="#p3-a2">1. 先看一笔应该怎样处理的请求</a></li>
+<li class="lv3"><a href="#p3-a3">1.1 为什么要改</a></li>
+<li class="lv3"><a href="#p3-a4">1.2 为什么选主 Agent 首次决策</a></li>
+<li class="lv2"><a href="#p3-a5">2. 一次推理如何同时识别意图和选择动作</a></li>
+<li class="lv3"><a href="#p3-a6">2.1 请求从哪里进入</a></li>
+<li class="lv3"><a href="#p3-a7">2.2 六个典型请求</a></li>
+<li class="lv3"><a href="#p3-a8">2.3 AgentScope 2.0.4 接入依据</a></li>
+<li class="lv2"><a href="#p3-a9">3. 结构化动作契约与校验</a></li>
+<li class="lv3"><a href="#p3-a10">3.1 任务由动作和对象定义</a></li>
+<li class="lv3"><a href="#p3-a11">3.2 工具调用怎样带上意图</a></li>
+<li class="lv3"><a href="#p3-a12">3.3 平台校验顺序</a></li>
+<li class="lv3"><a href="#p3-a13">3.4 执行计划如何消除歧义</a></li>
+<li class="lv2"><a href="#p3-a14">4. 多轮状态、纠正与澄清</a></li>
+<li class="lv3"><a href="#p3-a15">4.1 短期焦点的边界</a></li>
+<li class="lv3"><a href="#p3-a16">4.2 只保存下一轮可继承的最小状态</a></li>
+<li class="lv3"><a href="#p3-a17">4.3 读写协议、租约与并发</a></li>
+<li class="lv3"><a href="#p3-a18">4.4 流式和终态一致性</a></li>
+<li class="lv2"><a href="#p3-a19">5. 任务编排和工具边界</a></li>
+<li class="lv3"><a href="#p3-a20">5.1 每个任务只处理自己的对象</a></li>
+<li class="lv3"><a href="#p3-a21">5.2 工具调用的最后一道检查</a></li>
+<li class="lv2"><a href="#p3-a22">6. 时延、容量与失败策略</a></li>
+<li class="lv3"><a href="#p3-a23">6.1 调用预算</a></li>
+<li class="lv3"><a href="#p3-a24">6.2 失败矩阵</a></li>
+<li class="lv2"><a href="#p3-a25">7. 评测与发布门槛</a></li>
+<li class="lv3"><a href="#p3-a26">7.1 一条样例必须验证到工具边界</a></li>
+<li class="lv3"><a href="#p3-a27">7.2 数据、指标和证据等级</a></li>
+<li class="lv2"><a href="#p3-a28">8. 诊断与验收</a></li>
+<li class="lv3"><a href="#p3-a29">8.1 从错误现象定位到决策</a></li>
+<li class="lv3"><a href="#p3-a30">8.2 默认启用与验收</a></li>
+<li class="lv2"><a href="#p3-a31">9. 实施顺序与评审结论</a></li>
+<li class="lv3"><a href="#p3-a32">9.1 规格变更清单</a></li>
+<li class="lv3"><a href="#p3-a33">9.2 未来实施的工作包</a></li>
+<li><a href="#part4">验收场景</a></li>
+<li class="lv2"><a href="#p4-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p4-a2">Requirement: V2 首次推理与跨轮接续</a></li>
+<li class="lv4"><a href="#p4-a3">Scenario: AT-IR-01 否定订单并切换到工单</a></li>
+<li class="lv4"><a href="#p4-a4">Scenario: AT-IR-02 反向否定与并列查询</a></li>
+<li class="lv4"><a href="#p4-a5">Scenario: AT-IR-03 咨询不触发查单</a></li>
+<li class="lv4"><a href="#p4-a6">Scenario: AT-IR-04 纠正对象后不可回退</a></li>
+<li class="lv4"><a href="#p4-a7">Scenario: AT-IR-05 裸号与有效回复</a></li>
+<li class="lv4"><a href="#p4-a8">Scenario: AT-IR-06 唯一焦点与歧义</a></li>
+<li class="lv4"><a href="#p4-a9">Scenario: AT-IR-07 区分投诉、停止和业务取消</a></li>
+<li class="lv4"><a href="#p4-a10">Scenario: AT-IR-08 双重否定与引用</a></li>
+<li class="lv4"><a href="#p4-a11">Scenario: AT-IR-09 独立任务隔离</a></li>
+<li class="lv4"><a href="#p4-a12">Scenario: AT-IR-10 来源归属与有效期</a></li>
+<li class="lv3"><a href="#p4-a13">Requirement: V2 执行隔离与提交</a></li>
+<li class="lv4"><a href="#p4-a14">Scenario: AT-IR-11 无效输出安全拒绝</a></li>
+<li class="lv4"><a href="#p4-a15">Scenario: AT-IR-12 跨实例续接与失租</a></li>
+<li class="lv4"><a href="#p4-a16">Scenario: AT-IR-13 不明确能力拒绝执行</a></li>
+<li class="lv4"><a href="#p4-a17">Scenario: AT-IR-14 渠道一致性</a></li>
+<li class="lv4"><a href="#p4-a18">Scenario: AT-IR-15 默认唯一链路</a></li>
+<li class="lv4"><a href="#p4-a19">Scenario: AT-IR-24 来源配置错误</a></li>
+<li class="lv4"><a href="#p4-a20">Scenario: AT-IR-16 首轮调用预算</a></li>
+<li class="lv4"><a href="#p4-a21">Scenario: AT-IR-17 控制回执与混合批次</a></li>
+<li class="lv4"><a href="#p4-a22">Scenario: AT-IR-18 前驱不可跳过</a></li>
+<li class="lv4"><a href="#p4-a23">Scenario: AT-IR-19 并发受理与重放</a></li>
+<li class="lv4"><a href="#p4-a24">Scenario: AT-IR-20 增量与整批校验</a></li>
+<li class="lv4"><a href="#p4-a25">Scenario: AT-IR-21 工具定义和实际参数</a></li>
+<li class="lv4"><a href="#p4-a26">Scenario: AT-IR-22 终态提交与断连</a></li>
+<li class="lv4"><a href="#p4-a27">Scenario: AT-IR-23 无固定关键词的同义表达</a></li>
+<li class="lv3"><a href="#p4-a28">Requirement: 业务语义只由主 Agent 判断</a></li>
+<li class="lv4"><a href="#p4-a29">Scenario: AT-SEM-01 候选视图不依赖措辞</a></li>
+<li class="lv4"><a href="#p4-a30">Scenario: AT-SEM-06 真实长工单号</a></li>
+<li class="lv4"><a href="#p4-a31">Scenario: AT-SEM-02 直接答复与补槽</a></li>
+<li class="lv4"><a href="#p4-a32">Scenario: AT-SEM-03 结构化排除与对象引用</a></li>
+<li class="lv4"><a href="#p4-a33">Scenario: AT-SEM-04 编排和配置扩展</a></li>
+<li class="lv4"><a href="#p4-a34">Scenario: AT-SEM-05 知识咨询和个人详情隔离</a></li>
+<li class="lv2"><a href="#p4-a35">REMOVED Requirements</a></li>
+<li class="lv3"><a href="#p4-a36">Requirement: 多标签意图识别</a></li>
+<li class="lv3"><a href="#p4-a37">Requirement: 规则优先与小模型补判的两层结构</a></li>
+<li class="lv3"><a href="#p4-a38">Requirement: 订单号槽位解析与回写</a></li>
+<li class="lv3"><a href="#p4-a39">Requirement: 槽位状态参与意图决策</a></li>
+<li class="lv3"><a href="#p4-a40">Requirement: 寒暄短路安全线</a></li>
+<li class="lv3"><a href="#p4-a41">Requirement: 双路槽位抽取</a></li>
+<li class="lv3"><a href="#p4-a42">Requirement: 意图与槽位落库</a></li>
+<li class="lv3"><a href="#p4-a43">Requirement: 配置化与开关</a></li>
+<li><a href="#part5">主 Agent 批次契约</a></li>
+<li class="lv2"><a href="#p5-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p5-a2">Requirement: V2 主 Agent 与领域子 Agent 协作</a></li>
+<li class="lv4"><a href="#p5-a3">Scenario: AT-MA-01 并行与隔离</a></li>
+<li class="lv4"><a href="#p5-a4">Scenario: AT-MA-02 缺号与否定</a></li>
+<li class="lv4"><a href="#p5-a5">Scenario: AT-MA-03 分支失败</a></li>
+<li class="lv4"><a href="#p5-a6">Scenario: AT-MA-04 授权与观测</a></li>
+<li class="lv3"><a href="#p5-a7">Requirement: 从受信配置发布领域能力</a></li>
+<li class="lv4"><a href="#p5-a8">Scenario: AT-CAT-01 新增领域</a></li>
+<li class="lv4"><a href="#p5-a9">Scenario: AT-CAT-02 错误配置</a></li>
+<li class="lv4"><a href="#p5-a10">Scenario: AT-CAT-03 检查证据及结果</a></li>
+<li class="lv4"><a href="#p5-a11">Scenario: AT-CAT-04 跨实例接续</a></li>
+<li class="lv3"><a href="#p5-a12">Requirement: 领域自主选工具与多轮推理</a></li>
+<li class="lv4"><a href="#p5-a13">Scenario: AT-DELEGATE-01 工具隔离与委派</a></li>
+<li class="lv4"><a href="#p5-a14">Scenario: AT-DELEGATE-02 领域内多工具</a></li>
+<li class="lv4"><a href="#p5-a15">Scenario: AT-DELEGATE-03 无凭据或越权</a></li>
+<li class="lv4"><a href="#p5-a16">Scenario: AT-HYBRID-01 同域双入口</a></li>
+<li class="lv4"><a href="#p5-a17">Scenario: AT-HYBRID-02 混合批次与预算</a></li>
+<li class="lv4"><a href="#p5-a18">Scenario: AT-HYBRID-03 取消后保留真实计量</a></li>
+<li class="lv2"><a href="#p5-a19">REMOVED Requirements</a></li>
+<li class="lv3"><a href="#p5-a20">Requirement: 领域 Agent 注册与 MCP server 绑定</a></li>
+<li class="lv3"><a href="#p5-a21">Requirement: 模型无派活权</a></li>
+<li class="lv3"><a href="#p5-a22">Requirement: 混合意图并行编排</a></li>
+<li class="lv3"><a href="#p5-a23">Requirement: 分支独立超时</a></li>
+<li class="lv3"><a href="#p5-a24">Requirement: 槽位门按分支拦截</a></li>
+<li class="lv3"><a href="#p5-a25">Requirement: 流式语义</a></li>
+<li class="lv3"><a href="#p5-a26">Requirement: 编排开关与回退</a></li>
+<li class="lv3"><a href="#p5-a27">Requirement: 意图与领域的配置映射</a></li>
+<li class="lv3"><a href="#p5-a28">Requirement: 落库与诊断</a></li>
+<li class="lv3"><a href="#p5-a29">Requirement: 多实例语义</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">意图识别与任务路由 V2</h1>
+<p class="doc-meta">主 Agent 首次决策 · 工具校验 · 紧邻轮次快照</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">当前实现与部署</div><div class="part-src">openspec/changes/intent-routing-v2/design.md</div></div>
+<h1 id="p1-a1">意图识别 V2 实施说明</h1>
+<h2 id="p1-a2">使用范围</h2>
+<p>所有入口默认且仅使用 V2。主 Agent 首次推理直接提交整批结构化动作，Java 校验后执行，禁止独立分类、影子推理、模型自行派生 Agent 和未受限直通。企微经 TurnService.submit 复用分离式入口，缺少已读引用时不能把裸号直接当作补槽。</p>
+<table>
+<thead>
+<tr><th>启动配置</th><th>含义</th></tr>
+</thead>
+<tbody>
+<tr><td><code>AICS_ROUTING_TRUSTED_CLIENT=main-mcp</code></td><td>默认使用项目内配置的受信客户端。自定义来源须验证身份和回执契约，来源缺失或无法建立能力时启动失败</td></tr>
+<tr><td><code>AICS_ROUTING_SUSPEND_READS=true</code></td><td>停派远端详情查询，保留控制和已启用的知识检索，路由仍执行 V2</td></tr>
+</tbody>
+</table>
+<p>主模型若失败，不允许其他模型接管工具执行，返回失败话术。移除不再生效的替答预算和开关。小模型仅供守卫、摘要等独立用途。</p>
+<p>各实例使用一致的配置和 Flyway V13。批次上限由 <code>ai.cs.agent.routing</code> 管理，领域契约来自 <code>ai.cs.agent.domains</code>。删除关键词规则与旧编排开关，受控分派始终生效。</p>
+<h2 id="p1-a3">主 Agent 独立理解语义</h2>
+<p>主 Agent 在原有首次推理中选择直接作答、控制、知识或详情动作，声明排除范围、换号与接续关系。业务词语不会改变工具视图。Java 仅按编号格式与来源、引用位置、动作协议、调用权限、批内一致性及快照校验。ASK 的追问文本由主 Agent 提交，控制工具直接返回，仍经过输出审核。单对象焦点额外保存已核验对象在来源轮的 E 引用，用于多编号更正后精确恢复。语义漏判需要靠真实模型评测发现，不能把通过契约校验当作用户意图正确的证明。</p>
+<h2 id="p1-a4">模型输出与执行许可</h2>
+<p>一次模型选择产生原工具名、原参数及 <code>_intent</code>。实际版本使用 SDK 调用 ID 关联单个动作，采用以下紧凑格式。R3 目标架构中的任务图、多焦点数组和跨批次依赖留作后续扩展。</p>
+<pre><code class="lang-json">{
+  "control": "ASK",
+  "question": "请提供您要查询的工单号。",
+  "_intent": {
+    "domain": "TICKET",
+    "action": "DETAIL",
+    "relation": "SWITCH",
+    "evidence": ["C2"],
+    "binding": "",
+    "exclude": ["ORDER"]
+  }
+}</code></pre>
+<ul><li>C1、C2 指当前句的非空分句，E1、E2 指当前编号。F1 表示紧邻的唯一已查对象，P1 表示唯一待补项。排除值为领域或编号引用。模型解释语义。Java 校验引用存在、对象类型匹配、实体位于引用分句、整批提案不与声明的排除冲突。重复出现的同值编号和补号引用都不能绕过排除。</li><li>从可信客户端动态发现带身份、跟踪字段和唯一字符串对象字段的只读工具。默认配置发布 orderId 和 ticketNo 两种契约，其他同类详情通过领域配置接入。真实 8081 列表工具 schema 无领域标记，不能可靠区分，暂不开放。地理、天气和写操作未纳入当前执行范围。新环境必须核实指定来源满足上述语义。没有工具名路由表。</li><li>主 Agent 只看到候选对象的直接工具与委派入口、受控对话工具和按配置启用的知识检索。整批先校验，再重建 SDK 的结构化输入和原始 JSON，去掉决策字段。执行前复核租约、实参和一次性调用 ID，平台按原链路注入追踪和身份。业务回执需同时满足对象号一致、状态非空、SDK 完成事件成功。</li><li>纯控制成功使用 returnDirect，已核实详情再由主模型总结。批次上限沿用 max-subtasks，最高 6。多个待补可一起追问，禁止据此接续裸号。失败、冲突及不受支持的请求不重派。受限模式缓冲回复到审核与提交后，首字时间需要单独评测。诊断仅留工具名、耗时、状态与决策分类，不采集工具参数和回执原文。</li></ul>
+<h3 id="p1-a5">控制与直接答复</h3>
+<ul><li>主 Agent 提交 <code>dialogue_control</code> 时携带 <code>control</code>、<code>question</code> 和 <code>_intent</code>。ASK 必须提交非空且不超过 256 字符的问题，不得绑定业务对象。其他控制动作不携带有效问题，STOP 要求 action、relation 同为 STOP。知识查询限原文无业务编号的连续片段。仅执行知识工具的轮次发生检索失败时，提示知识暂时无法核实，不触发业务补号。</li><li>未选工具的回复按 DIRECT 记录，保留主 Agent 原答并走输出审核，不生成任务快照。直接回复不表示业务数据已核验。</li><li>有效裸号补槽只能用 SUPPLY 和 P1，且须显式引用对应待补轮次。已有焦点且本轮没有编号时只允许 FOLLOW_UP 和 F1。是否承接由主 Agent 决定。若本轮包含多个编号，按实际选中编号的 E 引用和 C 分句校验，无法唯一确定编号所属领域时不开放该编号。</li><li>部署时删除旧领域否决规则和固定追问配置，统一重启，原有 v1 快照在新版本自动失效，无须数据库迁移。</li></ul>
+<h2 id="p1-a6">状态、失败与多实例</h2>
+<ul><li>V13 在 turn 增加可空 JSON 列 route_snapshot。版本 2 快照保存 domain、waitingFor、originTurn、originRef、expiresAt、remainingTurns、版本 v 及契约指纹 contract。旧快照不再接续。待补的 originRef 为空，单项查询保存 E 引用，追问沿用原始指针，最大 8 KiB。编号通过同租户、用户、会话已批准来源的 model_user_message 重新校验。待补默认 300 秒，焦点 600 秒、最多 5 次延用，延用不增加过期时间。</li><li>客户端收到成功终态后，下轮通过 replyToTurnId 引用紧邻追问。无引用、引用不匹配、跨主体、无效快照、取消、失败或拦截均不能自动续接裸号。合并式入口已感知断连时不写接续状态。提交成功不等于用户收到，后续裸号仍校验引用。</li><li>两入口都先取 Redis 会话租约，再在短事务内锁会话行、校验归属与紧邻轮次。尚未终结的前轮阻止受理，新所有者可将超过租期的悬挂前轮以 CAS 收口为失败。没有跨模型调用的数据库事务。终态提交再次检查租约和最新轮次，一次 CAS 写答复、计量和快照。失租和存储故障拒绝执行。Redis 与 MySQL 之间没有跨库原子事务。</li><li>模型中间件无跨请求业务状态。跨轮只使用已有 MySQL 轮次、Redis 租约及 SDK 会话存储。测试或发布不得共用生产账号、队列或 Redis 命名空间。</li></ul>
+<h2 id="p1-a7">配置式领域目录</h2>
+<p>启动时按配置生成不可变领域目录，每个启用项声明职责、领域子 Agent 提示、受信 MCP 来源、对象字段、编号格式和回执校验字段。按来源从真实 tools/list 唯一匹配带身份签名的单字符串对象只读能力，重名、缺失或多义均启动失败。主模型看到启用领域和能力说明，主 Agent 可直接选择已核验工具或委派领域子 Agent。通用控制、知识、租约、并发预算和授权不由配置放宽。各实例同步发布并重启，跨版本快照遇到契约变更不继承。跨轮不在目录保存业务状态。多参数、列表和写操作不在本次范围内。</p>
+<h3 id="p1-a8">新增领域子 Agent 的操作步骤</h3>
+<ol><li>在 <code>src/main/resources/domain-agents.yml</code> 的 <code>ai.cs.agent.domains</code> 下增加一个同级键。也可把新增项放入外部 YAML，通过 <code>SPRING_CONFIG_ADDITIONAL_LOCATION=file:/实际路径/agents.yml</code> 加载，无须重新编译。域名使用字母开头的 1 至 20 位字母、数字、下划线，协议统一转为大写，避免与 GENERAL 和证据引用重名。最多启用 32 个领域。</li><li>明确配置以下字段。<code>enabled: true</code> 才会发布。多实例使用同一份受控配置并重启。禁用设为 <code>false</code>，所有实例切换完成前仍有旧实例可能受理。</li><li>如需新端点，在 <code>ai.cs.mcp.clients</code> 中声明客户端及其独立签名密钥环境变量。Spring 对列表整体替换，外部覆盖时保留其他在用客户端。平台只按真实发现结果绑定，客户端相同且对象字段相同的两项不能共用一个读取权限。</li><li>用真实模型验证追问、补号、并查及跨域否定，在诊断核对角色、工具前缀与结果。快照缺少契约指纹、领域已停用或领域子 Agent ID、客户端 ID、对象字段、编号格式、回执字段发生变化时，旧快照失效，需要重新确认。更换数据源应使用新的客户端 ID。</li></ol>
+<table>
+<thead>
+<tr><th>配置</th><th>约束</th></tr>
+</thead>
+<tbody>
+<tr><td><code>agent-id</code>、<code>label</code></td><td>唯一领域子 Agent 名和用户可读简称。领域子 Agent 名为小写字母开头，支持小写字母、数字、下划线和连字符，最多 32 位</td></tr>
+<tr><td><code>description</code>、<code>prompt</code></td><td>主 Agent 看到职责描述。领域子 Agent 按本领域提示选择工具、观察回执和继续推理</td></tr>
+<tr><td><code>client</code>、<code>field</code></td><td>已注册来源与唯一字符串业务参数。真实只读工具还须声明 callerToken 和 traceId。不得填写工具名或给模型开放身份字段</td></tr>
+<tr><td><code>id-pattern</code></td><td>Java 正则整串匹配，候选为不超过 128 位的英文字母、数字、下划线或连字符。编号同时匹配多个领域时拒绝读取。规则应有界且避免重叠</td></tr>
+<tr><td><code>receipt-id</code>、<code>receipt-status</code></td><td>真实回执 JSON 顶层的对象编号字段及状态字段。前者须等于已批准编号，后者须非空。错误回执不建立焦点</td></tr>
+</tbody>
+</table>
+<p><code>src/test/resources/domain-delivery.yml</code> 是实际运行过的覆盖示例，仅用于隔离测试。它将长编号配送单划给第二个真实 MCP 来源，保留短编号订单和投诉工单。两端使用同种订单详情契约，所以示例同时收窄旧订单的编号范围。新增独立编号空间的业务无需修改原有项。测试使用 <code>AICS_MCP_BASE_URL</code>、<code>AICS_MCP_CALLER_SECRET</code>、<code>AICS_IT_SECOND_URL</code>、<code>AICS_IT_SECOND_SECRET</code>，凭证仅经环境注入。</p>
+<h2 id="p1-a9">多智能体编排</h2>
+<p>主 Agent 在同一轮首次推理中看到有凭据的领域委派入口及其签名只读工具、控制和已启用的知识检索。按任务自主选择直调或委派，不按领域固定模式。直调使用真实工具名与原始业务字段，省去领域子 Agent 推理；多项均直调也只需两次主推理。同一领域同一对象的多个读取需求合并为一次委派，直调与委派重复或超出任务、委派预算时整批拒绝，不替模型改道。每个 delegate_ 入口接收 target、task 和 _intent。校验整批的证据、排除与对象后，SDK 并行调度直调与隔离的 ReActAgent。领域子 Agent 只接收当前任务与获准对象。两条路径都复核身份、对象、取消、时限与回执。主模型最后一次推理不提供工具。</p>
+<p>每域基础契约可增加 <code>additional-reads</code> 列表，每项设置 client、field、receipt-id、receipt-status，均以同一目标值访问。每个契约独占来源与字段组合，必须唯一匹配真实签名只读 schema，禁止自动授权新增同形工具。契约集合纳入快照指纹。领域子 Agent 每步仅选一个尚未调用的本域工具，工具名及描述来自真实发现。每次重新核对租约、取消、分支、对象和调用 ID，身份仍由服务端注入。回执按本工具契约核对，脱敏后仅交还本分支。</p>
+<p>默认每批最多 3 项（<code>max-subtasks</code>）、最多 3 项委派（<code>max-delegations</code>，0 关闭委派），每分支 15 秒（<code>branch-timeout-seconds</code>），每个领域子 Agent 最多 4 次推理（<code>branch-max-iters</code>，范围 2 到 8）（含最后的答复），最多 3 次不同读取。达到预算时只允许答复。委派单读实际消耗两次领域子 Agent 推理，整轮另有两次主推理。失败、无有效回执、耗尽迭代、取消和失租不建立焦点，失败不重派。独立分支部分失败保留已成功项。异步和合并入口取消时仍从 Redis 轮账本保存已报告的调用次数和 Token，未收到的用量不估算。每轮计量子模型与工具诊断，禁止保存原始参数和回执。执行句柄随分支释放，不跨实例存储。跨实例接续仍以共享租约、数据库终态和契约版本为准。</p>
+<h3 id="p1-a10">编排回归测试</h3>
+<p>在隔离库启动服务并开启 <code>AICS_DIAGNOSTICS_ENABLED=true</code>。通过环境变量提供 <code>AICS_IT_BASE_URL</code>（本机 127.0.0.1 的 HTTP 地址）、<code>AICS_IT_TOKEN</code>、该测试账号可读的 <code>AICS_IT_ORDER</code> 和 <code>AICS_IT_TICKET</code>，以及隔离库的 <code>AICS_IT_DB_URL</code>、<code>AICS_IT_DB_USER</code>、<code>AICS_IT_DB_PASSWORD</code>。运行 <code>mvn -o -s tools/maven-settings.xml -Pe2e -Dtest=DomainOrchestrationIT test</code>，对照真实 HTTP 请求和诊断时间线检查并行执行与否定排除。禁止将凭证和业务编号写入源码或报告。</p>
+<p>直调和委派共用配置。<code>src/test/resources/domain-multiple-reads.yml</code> 演示为同一领域增加第二个来源，使用两个独立签名测试客户端。诊断 <code>routeV2.tasks[].mode</code> 取 DIRECT_TOOL、DELEGATE 或 LOCAL。直接工具调用不创建领域子 Agent。完整的 TKT- 加 13 位数字工单号也按工单格式校验。</p>
+<h2 id="p1-a11">语义边界</h2>
+<p>路由没有语义关键词表、否定正则或直接答复拦截器。Java 只按标点划分引用，识别符合编号格式的完整串并核对其位置。编号候选在否定、咨询和举例时仍然可见。主 Agent 选择是否调用，排除领域与对象由 <code>exclude</code> 显式声明。Java 检查结构化矛盾，不推断模型遗漏的否定。若模型提交自洽但错误的查询，单靠契约校验不能发现该错误，语义正确率须通过真实模型和远端调用记录验证。独立输入输出安全守卫和隐私脱敏继续生效，不参与领域选择。</p>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">验证记录与待验收项</div><div class="part-src">openspec/changes/intent-routing-v2/tasks.md</div></div>
+<h1 id="p2-a1">意图识别 V2 验收</h1>
+<ul><li class="task"><span class="box"></span><span class="txt">1. 首次结构化动作与批次校验。判据为 AT-IR-01 至 09、11、13、16、17、20、21 的语义与真实调用一致。</span></li><li class="task"><span class="box"></span><span class="txt">2. 紧邻快照与两条链路。判据为 AT-IR-05、06、10、12、14、18、19、22，含双实例失租和断连。</span></li><li class="task"><span class="box"></span><span class="txt">3. 发布与评测。判据为 AT-IR-15 及评审稿第 7 节阈值。真实模型、MCP、8083、企微，至少双实例压力、故障注入及优雅停机，未实测不勾选。</span></li><li class="task"><span class="box"></span><span class="txt">4. 逐组重跑 R1 第 11 组门禁。判据为严格规格、HTML、架构测试、静态检查通过，租户、隐私、清理、幂等、无替身逐条有证据。</span></li><li class="task done"><span class="box"></span><span class="txt">5. AT-IR-23 无关键词同义表达。判据为真实主模型与 MCP 均能复现详情和追问，无需补关键词。</span></li><li class="task done"><span class="box"></span><span class="txt">6. AT-IR-15、24。删除关键词、补判、旧标签编排和模式开关。无显式路由环境变量启动，验证两入口仅走 V2，拒绝未受信来源。</span></li><li class="task done"><span class="box"></span><span class="txt">7. AT-MA-01 至 04。按获准能力恢复多智能体并行编排，核对真实模型、工具、失败隔离和双入口，不恢复关键词分类。</span></li><li class="task done"><span class="box"></span><span class="txt">8. AT-CAT-01、02。判据为第三领域仅配置接入真实 MCP，禁用、未知来源和契约冲突均无授权。</span></li><li class="task done"><span class="box"></span><span class="txt">9. AT-CAT-03、04。判据为动态模型协议、补槽、编号消歧、跨实例快照与回执校验通过，保留原多智能体回归。</span></li><li class="task done"><span class="box"></span><span class="txt">10. AT-SEM-01、02。判据为同一组编号换措辞不改变工具视图，真实模型处理致谢、否定、引用、停止和补槽，不再加载词表。</span></li><li class="task done"><span class="box"></span><span class="txt">11. AT-SEM-03、04。判据为排除冲突、错误引用和越权整批拒绝，真实双端点、跨实例、第三领域和改号接续通过。</span></li><li class="task done"><span class="box"></span><span class="txt">12. AT-SEM-05。判据为知识咨询不读取个人对象，区分检索失败和详情失败。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">13. AT-DELEGATE-01。判据为真实单笔四次、并行双笔六次模型推理，领域子 Agent 先选工具，主模型同时可见两种入口。</span></li><li class="task done"><span class="box"></span><span class="txt">14. AT-DELEGATE-02。判据为配置多工具、跨端点连续选择与契约失效验证。</span></li><li class="task done"><span class="box"></span><span class="txt">15. AT-DELEGATE-03。判据为授权、无回执、重复与越权拒绝，回归及第 11 组横切门禁复核。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">16. AT-HYBRID-01、02。判据为单笔与双笔直调无领域子 Agent，混合并行仅委派项增加子推理，跨路径重复和超预算拒绝。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">17. AT-SEM-06。判据为真实 13 位工单可查询，14 位不截断。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">18. AT-HYBRID-03。判据为两入口跨实例取消后保留已上报用量且无快照，异步提交重放不增加调用。</span></li></ul>
+<h2 id="p2-a2">双入口与领域子 Agent 验收</h2>
+<p>JDK 21，隔离 MySQL 和 Redis，三个本机实例共用轮次状态。启用真实主模型和两个独立签名的 MCP 测试端点。第二端点运行同一测试服务，验证跨来源与身份隔离，不代表两个生产业务系统的数据质量。轮次号仅指本次临时库。</p>
+<table>
+<thead>
+<tr><th>场景</th><th>实际观测</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-HYBRID-01</td><td>第 35、51 轮订单与工单都直调。第 35 轮两分支同时在 1212 ms 启动，各用 51 和 52 ms。两次主模型推理，无领域子 Agent</td></tr>
+<tr><td>AT-HYBRID-02</td><td>第 37 轮直调和委派分别在 1219、1220 ms 启动。第 46 轮自然询问订单进度并要求分析工单，主 Agent 同样选择一项直调和一项委派，两个分支均在 908 ms 启动。两轮各四次推理</td></tr>
+<tr><td>AT-DELEGATE-01</td><td>第 45 轮自然询问物流异常与下一步，订单领域子 Agent 先选工具再读取，总计四次推理。第 41 轮两个领域子 Agent 在 1196、1197 ms 启动，两个独立 MCP 调用，共六次推理</td></tr>
+<tr><td>AT-DELEGATE-02</td><td>第 39 轮同一订单跨来源核验。领域子 Agent 先调用 main-mcp，接收结果并再次推理后选择 shipments，共三次子推理、两次主推理。第 43 轮仅通过外部配置启用物流领域子 Agent，调用 shipments。DomainCatalogTest 验证新增授权使旧快照失效</td></tr>
+<tr><td>AT-DELEGATE-03</td><td>RouteMcpIT 验证真实双端点、无回执、换号、身份附加、跨域、跨入口重复、重放、委派预算与末次推理无工具。第 50 轮直调失败，独立工单委派成功，PARTIAL_FAILURE 且无快照</td></tr>
+<tr><td>AT-SEM-06</td><td>第 38 轮真实 13 位工单号通过对象核验。DomainCatalogTest 拒绝超长编号。第 47 至 49 轮否定后只问工单，另一实例经 SSE 补号，原实例追问，推理分别为 1、2、2 次</td></tr>
+<tr><td>AT-HYBRID-03</td><td>第 52 轮发现中断会把已完成的调用写成零。修复两入口后，第 61 轮异步和第 64 轮 SSE 由另一实例发起取消，均为 INTERRUPTED 且无快照。分别保留 3 次 5426 Token、2 次 4578 Token。异步同键重放返回原轮次。只计已上报用量，不能撤回取消前已发出的读取</td></tr>
+</tbody>
+</table>
+<p>执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,DomainOrchestrationIT,McpRegistrationIT' test</code>。最终构建 324 项通过，零失败、零错误、零跳过，含 7 项 DomainOrchestrationIT、4 项 RouteMcpIT、1 项 McpRegistrationIT 和 5 项架构测试。PMD 检查问题与执行错误均为零。当前变更严格校验和 HTML 同步通过，全仓严格校验仅 r4-tool-side-effect-governance 缺少规格增量。真实 HTTP 测试同时覆盖自然提问和明确要求委派的场景。此前运行中模型曾过度委派、选错证据分句或省略第二来源；调整用途说明和引用提示后复测。仍须以更多自然流量评测选路质量、成本与延迟。未做生产企微、压测、故障切换与超时注入，不能据此认定达到生产 SLO。</p>
+<h2 id="p2-a3">主 Agent 独立语义决策验收（升级领域子 Agent 前）</h2>
+<p>同一份编译产物启动默认实例和两个外部配置的三领域实例。真实主模型、两个签名 MCP 测试端点、8083、隔离 MySQL 和 Redis。下表只列本次临时库的轮次，不保留用户编号。下方更早的验收记录使用当时版本的配置和快照，不能作为当前配置说明。</p>
+<table>
+<thead>
+<tr><th>验收</th><th>证据</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-SEM-01</td><td>RoutePolicyTest 和 RouteMcpIT 验证否定、引用、咨询、变更等措辞不会改变同一编号的候选集和可见详情工具。第 106 轮带两个编号但排除订单，只有工单远端调用。第 77 轮纯举例没有业务查询，74、75 轮分别返回不支持业务变更及停止查询，均无个人详情读取</td></tr>
+<tr><td>AT-SEM-02</td><td>第 99 和 103 轮致谢无远端调用。自动化断言 DIRECT、正常答复、无快照、非通用澄清。第 101、107 轮原始否定句只问工单号，102 轮裸号只调用一次工单工具</td></tr>
+<tr><td>AT-SEM-03</td><td>批内跨分支排除、重复编号、编号与证据位置不符、未注册领域、过期及错误版本快照均有局部断言。第 104 轮纠正两个同域编号后只读一次且保存 E2。第 57、58 轮改号和追问都按 E2 读取</td></tr>
+<tr><td>AT-SEM-04</td><td>第 96 至 98 轮三领域实例经异步和 SSE 追问、补号、跟进，模型调用依次为 1、2、2，详情都走 shipments。第 100 轮物流和工单分别使用两个客户端，共四次推理。第 105 轮默认订单、工单并行，时间线重叠</td></tr>
+<tr><td>AT-SEM-05</td><td>带编号的操作咨询和退货政策咨询在第 94、95 轮均只有知识检索，RAG、HTTP 状态为 OK，没有个人工具调用。另测无知识成功回执时不索要个人编号</td></tr>
+</tbody>
+</table>
+<ul><li>开发中观察到裸号引用选错、追问直接复述历史、检索词跨编号拼接。收紧裸号与焦点的合法引用并调整主 Agent 及工具提示。另有知识检索节点未正常结束的早期样本，独立构建复测成功，未确认早期故障原因。检索失败返回独立提示。少量真实样本不证明语义准确率，仍需冻结集与多轮持续评测。</li><li>使用 JDK 21 独立构建运行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>，308 项通过，含 5 项架构检查。另跑 <code>DomainOrchestrationIT</code> 5 项通过，两次均无跳过。PMD 最终报告无违规，XPath 规则引擎仍有弃用与兼容性提示。全库严格规格校验受另一变更 <code>r4-tool-side-effect-governance</code> 缺少规格增量影响，V2 严格校验及文档同步通过。</li><li>复查业务路由不再包含语义词表、领域正则或直接回复的关键词判断。保留独立内容安全、身份签名、字段和编号契约、租约、终态 CAS 与快照过期核验。只记编号位置，不新增凭证或跨轮内存状态。未做生产企微、多实例压力和完整故障矩阵验收。</li></ul>
+<h2 id="p2-a4">配置式领域接入验证（历史）</h2>
+<p>同一份 JDK 21 编译产物启动三个本机实例。一个加载默认配置，另两个通过外部 YAML 加载 <code>src/test/resources/domain-delivery.yml</code>。使用隔离 MySQL 和 Redis、真实主模型、两个真实签名 MCP 测试端点。物流使用第二个端点的订单详情能力，未接入独立物流后台。以下轮次来自本次隔离库。</p>
+<table>
+<thead>
+<tr><th>场景</th><th>实测证据</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-CAT-01</td><td>第 29 轮物流和工单领域子 Agent 在 734、735 ms 启动，各自只发一次签名请求，来源分别为 shipments 和 main-mcp。共 4 次推理，无多对象快照。默认实例第 34 轮仍由订单、工单领域子 Agent 并行处理</td></tr>
+<tr><td>AT-CAT-02</td><td>DomainCatalogTest、McpStartupTest 和 RouteMcpIT 检查重复领域、角色、来源与对象字段冲突、空目录、非法规则、未注册来源、真实端点缺少匹配字段和禁用项</td></tr>
+<tr><td>AT-CAT-03</td><td>编号同时匹配两域时双方均无读取权。真实签名读取时刻意将回执状态字段改为不存在的字段，权限链返回错误。早期示例将订单冲突词缩为“普通订单”，第 16 轮误澄清。恢复“订单”并新增回归断言后，第 25、30 轮异步和 SSE 原始否定句均只问工单号，无 MCP 调用</td></tr>
+<tr><td>AT-CAT-04</td><td>第 26 轮只问配送单号，27 轮另一实例通过 SSE 补号，28 轮回到首实例追问。后两轮均为 delivery-agent 且各调用一次 shipments 来源。第 31 轮物流追问后，32 轮切到未启用物流的默认实例，裸号未触发读取，无快照。契约变化另有两类快照失效测试</td></tr>
+</tbody>
+</table>
+<ul><li>在独立源码副本执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>，310 项通过，含 5 项架构测试。另跑 <code>DomainOrchestrationIT</code>，2 项通过。无跳过。核查签名身份、调用前授权、诊断无业务参数、原终态 CAS、快照不存明文编号和目录仅保留静态元数据。没有新增平台数据库表。</li><li>V2 严格规格与 HTML 同步检查通过。全库严格校验 6 项通过，<code>r4-tool-side-effect-governance</code> 缺少规格增量。此次 PMD 报告的 4 条魔法常量均位于并行开发的 <code>TurnCompletion.java</code>，规则引擎另报 XPath 弃用和迭代上限错误，未视为全库静态检查通过。未做生产压测、企微或知识检索端到端验收。</li></ul>
+<h2 id="p2-a5">多智能体编排验证</h2>
+<p>本次使用独立 MySQL 库和 Redis，两个默认配置的本机实例、真实主模型和签名 MCP。另起一个实例将分支时限调为 1 秒以验证超时。下列轮次仅属于本次临时库，分别核对异步提交、合并式 SSE、轮次终态和分支诊断。</p>
+<table>
+<thead>
+<tr><th>场景</th><th>实测结果</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-MA-01</td><td>第 38 轮订单与工单两个领域子 Agent 均在 1155 ms 开始，分别耗时 1160、1010 ms。各读取一次，含首轮决策和最终汇总共 4 次模型调用，无多对象快照。第 39 轮两个不同订单并行。第 45、48 轮两单加工单共 5 次模型调用</td></tr>
+<tr><td>AT-MA-02</td><td>第 35 轮双缺号未派发。第 36 轮带两个编号但排除订单，仅调用工单。第 37 轮原始否定句只问工单号，1 次模型调用，零远端工具。第 40 轮查订单并追问工单号，第 41 轮在另一实例续接，只查工单。第 43 轮单笔查询共 2 次模型调用</td></tr>
+<tr><td>AT-MA-03</td><td>第 42 轮工单不可用，保留订单结果，标明工单失败，未生成快照。第 47 轮两个分支均在约 1 秒超时，无可继承结果。未单独复现仅一支超时、另一支成功的组合</td></tr>
+<tr><td>AT-MA-04</td><td>第 49 轮在领域子 Agent 推理期间从另一实例取消，主 Agent 和两个领域子 Agent 均记录 INTERRUPTED，终态无快照。已完成的两次只读请求不会撤回。批次范围和越权拒绝另由策略及真实 MCP 测试覆盖</td></tr>
+</tbody>
+</table>
+<ul><li>JDK 21 隔离构建执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>，305 项通过，含 5 项架构测试。另执行 <code>DomainOrchestrationIT</code> 两项通过，均无跳过。PMD 报告未列出违规，但部分 XPath 规则出现弃用属性异常，不能据此判定全库静态检查通过。</li><li>本轮只验证上述场景，未覆盖企微、8083 知识检索和压力测试。历史样本与本轮使用不同的隔离库。</li></ul>
+<h2 id="p2-a6">删除旧实现后的默认启动验收（历史）</h2>
+<ul><li>对项目源码和全新编译产物检查，只有 V2 路由。旧关键词类、关键词规则表、独立补判、旧标签分派、影子评测及路由模式开关均已移除。保留对象格式和冲突否决校验。</li><li>未设置任何路由环境变量。两个实例启动日志均显示 <code>routing=V2</code>。隔离库第 59、64 轮在两入口复测“我不想查订单，我想查投诉工单。”，均为 TICKET，只问工单号。第 60 轮反向否定只问订单号。第 61 轮跨实例补号，第 62 轮追问，均命中同一对象，过期时间不续期。第 63 轮从订单切换到工单，仅追问工单号。第 65 轮同时要求订单与工单，分别追问。核对实际 MCP 日志，59 至 65 轮中仅 61、62 各有一次读取。澄清轮均为 1 次模型调用，详情为 2 次。</li><li>另测停止后裸号无派发。第 36 轮重复提交返回同一轮，并发提交返回 409。独立 Redis 验证租约被提前置为过期，旧轮失败且没有快照，第 37 轮另一实例恢复，只追问工单号。</li><li>AT-IR-24 的未注册来源和空来源都在配置校验阶段记录启动失败，应用未就绪。错误配置下 JVM 未在 10 秒观察期内自行退出，测试进程由验证程序结束。</li><li>工作区并行构建会覆盖 target，使用独立源码副本、JDK 21 和真实本机 MySQL、Redis、MCP 执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT,McpRegistrationIT' clean test pmd:pmd</code>。293 项通过，零跳过，含 5 项架构检查。PMD 全库报告 121 条，含并行开发的诊断代码。该项与全库 OpenSpec 检查分开记录，后者有独立的 r4-tool-side-effect-governance 变更缺少规格增量。本次 V2 严格校验通过。未覆盖生产企微、8083 检索和负载测试。</li></ul>
+<h2 id="p2-a7">历史样本与早期验证</h2>
+<p>在本机隔离的 MySQL 库执行 V1 至 V13 迁移，独立 Redis、两个 127.0.0.1 实例、项目配置的主模型、8081 测试 MCP。关闭企微、长期记忆和蒸馏。对照两条 HTTP 入口、turn、turn_diagnostic 和实际 MCP traceId。以下是开发期间的实测样本，编号仅为临时库的轮次 ID，不保存用户对象号。</p>
+<table>
+<thead>
+<tr><th>证据</th><th>实际结果</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-IR-01、02、07</td><td>第 48 轮有上轮订单焦点时改查工单，仅追问工单号。第 53 轮反向否定仅追问订单号。第 82 轮停止清空快照，第 83 轮没有再查旧对象</td></tr>
+<tr><td>AT-IR-04、09</td><td>第 84 轮纠正旧号，MCP 只收到更正后的编号。第 85 轮纠正到有权限的实际订单并建立焦点。第 86 轮两笔查询各派发一次，失败均无可继承快照</td></tr>
+<tr><td>AT-IR-05、06、16、17</td><td>第 79 轮实例 A 追问，80 轮实例 B 通过合并式 SSE 补号，81 轮 A 再追问。主模型次数依次为 1、2、2，焦点沿用原过期时间，剩余次数从 5 降为 4。分离式同键重放复用了原 ID</td></tr>
+<tr><td>AT-IR-12、19</td><td>实例 A 受理 97，B 重放同键命中，另一键并发请求返回 409。将本轮独立 Redis 租约提前过期，97 失败且快照为空。B 的第 98 轮正常追问工单号</td></tr>
+<tr><td>AT-IR-23</td><td>复查发现正向动词、指代词要求引起拒判。移除这些条件后，115 轮带编号问“现在什么情况”，116 轮追问“今天还在路上吗”都通过真实 MCP 核实。117 轮切换到工单，订单端无调用。118 轮不含常规领域词的口语请求也能追问订单号</td></tr>
+<tr><td>有待验证</td><td>第 119 轮双重否定未擅自查单，但只给通用澄清。两项同时缺号的 120 至 122 轮有一次整批拒绝。未达到冻结样本、全渠道、压力与全故障验证的门槛</td></tr>
+</tbody>
+</table>
+<h2 id="p2-a8">横切检查</h2>
+<ul><li>11.1 至 11.5 覆盖新增类和关键分支中文注释、架构测试、PMD、真实 Redis 与 MySQL、真实 MCP 签名及业务对象回执。新增代码无凭证字段。PMD 报告仍有 32 条存量问题，规则引擎也有兼容性告警，不能称为全库通过。</li><li>11.6 至 11.8 使用事务行锁、租约复核、同键重放和终态 CAS。检查真实失租收口、无权或失败回执不建焦点、快照无明文编号、V2 诊断不采集工具参数或结果。完整故障矩阵、PII 抽检、真实企微未验收。</li><li>11.9 至 11.10 按本变更 spec 记录样本和未验证项。全库其他变更出现未补 delta 时仅报告，保持其内容不变。</li></ul>
+<h2 id="p2-a9">早期版本复查</h2>
+<ul><li>以 JDK 21 和本地 Maven settings 在隔离库执行 <code>mvn -o -s tools/maven-settings.xml -Pe2e '-Dtest=*Test,RouteMcpIT' test pmd:pmd</code>，330 项通过，零失败、零跳过，含 5 项架构测试和真实 8081 验签读取。使用 e2e profile 仅为编译工作区并存的测试源码，本次没有执行 Playwright 浏览器套件。TurnRepositoryCasTest 支持 AICS_IT_DB_URL、AICS_IT_DB_USER、AICS_IT_DB_PASSWORD 覆盖默认连接，测试库需已迁移 V13。PMD 报告 32 条，未落在此次改动的文件内。</li><li>早期试验显式启用 V2，以下记录仅作历史样本。默认启动验收另列。</li><li>第 160、165 轮分别在无历史、有订单焦点时说“不想查订单，我想查投诉工单”。两轮都是单次主模型、单次成功本地控制、仅工单待补、无远端订单调用。第 161 轮反转否定仅追问订单号。第 162 至 164 轮跨实例补号及口语追问为 1、2、2 次主模型，详情回执和快照一致。第 166 轮致谢正常答复，快照为空。</li><li>第 167 至 169 轮重复双任务缺号，三次均选择两个 ASK，单轮只有一条可见 delta，未保存歧义待补。第 171 轮无预列查询词的真实订单读取成功。第 172 轮“订单号在哪看”只调用 search_knowledge。上述结论限定为观察到的样本。</li><li>仍有误拒。第 170 轮改号选择了本地澄清，与较早第 84 轮仅查询新号的结果不稳定。第 173 轮双重否定的 ASK 被拒绝，两轮都没有错误读取。采用相同语句的少量复测无法证明线上正确率。分类质量、其他业务领域覆盖、压测、真实企微和断连矩阵仍需验收。</li><li><code>openspec validate intent-routing-v2 --strict</code> 与 HTML 同步检查通过。全量严格校验受到并存的 r4-tool-side-effect-governance 缺少规格增量影响。</li></ul>
+</section>
+<section class="part" id="part3">
+<div class="part-head"><div class="part-name">目标架构与评审依据</div><div class="part-src">openspec/designs/intent-routing-v2.md</div></div>
+<h1 id="p3-a1">意图识别与任务路由 V2</h1>
+<blockquote>
+<p>目标架构评审稿 · ai-cs-platform。本文保留完整设计、候选协议和建议发布门槛。当前版本默认且仅使用 V2，实际字段、配置、能力边界和验收记录以 <code>openspec/changes/intent-routing-v2/design.md</code> 与 <code>tasks.md</code> 为准。</p>
+</blockquote>
+<p><strong>修订决定</strong>　主 Agent 在原有 Function Calling 循环中理解本轮请求，Java 校验动作并管理状态。跨轮接续使用 MySQL 字段 <code>turn.route_snapshot</code>。沿用 Redis 会话租约、AgentState 与现有轮次终态。正常链路不增加独立分类请求，也不建会话任务表。</p>
+<h2 id="p3-a2">1. 先看一笔应该怎样处理的请求</h2>
+<p><strong>“我不想查订单，我想查投诉工单。”</strong> 即使上一轮用户刚查过订单 A100，本轮也只保留查询投诉工单的诉求。系统不继承 A100，不追问订单号，不启动订单分支，不向订单工具发请求。若工单查询条件不足，只问工单相关信息。若平台没有相应查询能力，明确说明能力边界。</p>
+<table>
+<thead>
+<tr><th>同一组名词，不同的请求</th><th>应保留的任务</th><th>系统不可做的事</th></tr>
+</thead>
+<tbody>
+<tr><td>我不想查订单，我想查投诉工单</td><td>查询投诉工单</td><td>查订单、追问订单号</td></tr>
+<tr><td>我想查订单，不想查投诉工单</td><td>查询订单，按范围决定是否追问</td><td>查工单</td></tr>
+<tr><td>我想查订单，也想查投诉工单</td><td>两项独立查询</td><td>将一个任务的编号填给另一个</td></tr>
+<tr><td>我想投诉快递员</td><td>识别为提出投诉，按能力说明办理路径</td><td>自动查物流、误认成查询已有投诉或擅自提交</td></tr>
+<tr><td>不是查 A100 这笔订单，我要查 C846</td><td>只查询 C846</td><td>查 A100、整轮取消、把两个编号并行查一遍</td></tr>
+</tbody>
+</table>
+<h3 id="p3-a3">1.1 为什么要改</h3>
+<table>
+<thead>
+<tr><th>已删除的 R3 实现</th><th>后果</th><th>V2 改动</th></tr>
+</thead>
+<tbody>
+<tr><td><code>IntentRouter.classify</code> 按子串匹配，订单号只取首次命中</td><td>否定句、肯定句和反向否定得到相同标签，更正句取旧号</td><td>保留所有实体位置和分句证据，支持排除与纠正</td></tr>
+<tr><td><code>IntentOrchestrationService.resolve</code> 仅零命中可补判，<code>resolveWithContext</code> 合并兜底标签</td><td>误命中无法撤销，补出一个订单诉求也可能成为两项任务</td><td>由主 Agent 选择动作，Java 可拒绝执行。未知状态不占任务名额</td></tr>
+<tr><td><code>SlotResolver</code> 从最近五轮用户原文取号，未按守卫和终态筛选</td><td>已停止、被拦截或无关话题中的编号可能复用</td><td>明确追问才能引用已确认且未失效的焦点</td></tr>
+<tr><td><code>decideRoute</code> 和 <code>MixedIntentOrchestrator.executeBranch</code> 各判一次缺号</td><td>“怎么下单”会被拦在知识检索前，混合轮误追问进入汇总</td><td>按每个动作的必填项统一决策，执行器不再重判整句</td></tr>
+<tr><td><code>DomainAgentRegistry</code> 的 order、ticket、geo 都绑定 <code>main-mcp</code></td><td>路由选中工单 Agent 仍可能看到订单能力</td><td>分支输入隔离，调用前按动作、能力、对象强校验</td></tr>
+</tbody>
+</table>
+<p>旧版多智能体与混合并行开关已移除。以上结果来自本地规则复现与代码路径检查，不能据此推断线上误判率。归档报告 <code>openspec/changes/archive/2026-12-07-r3-multi-agent-orchestration/test-report-r3.md</code> 的 turn 266 记录了补出 ORDER 后执行 GENERAL 和 ORDER 两个分支。该记录证明分支执行过，不能证明用户有两个诉求。</p>
+<h3 id="p3-a4">1.2 为什么选主 Agent 首次决策</h3>
+<table>
+<thead>
+<tr><th>路径</th><th>一次只读查询的典型模型请求数</th><th>取舍</th></tr>
+</thead>
+<tbody>
+<tr><td>独立小模型分类，再让 Agent 选工具、回答</td><td>1 次小模型 + 2 次主模型</td><td>易于独立评测，两个模型可能对同一句话作出不同判断。作为离线对照</td></tr>
+<tr><td>主模型先返回意图 JSON，再进 Agent 循环</td><td>3 次主模型</td><td>已理解任务却还需再次选择工具，不采用</td></tr>
+<tr><td><strong>主 Agent 首次推理直接发出带任务语义的工具调用</strong></td><td><strong>2 次主模型</strong></td><td>第一次同时选动作与参数，第二次根据工具结果作答。需要对调用批次、上下文和输出事件做约束</td></tr>
+</tbody>
+</table>
+<p>数字仅指无重试、单次工具成功的对话主链路。守卫、摘要等旁路单独计量。模型可能多步查询、重试或降级，不能把 2 次当上限。保留小模型用于输入安全复核、摘要和记忆蒸馏。直接答复由主 Agent 决定。委派时另计领域子 Agent 的每次推理。</p>
+<h2 id="p3-a5">2. 一次推理如何同时识别意图和选择动作</h2>
+<div class="figure">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 888 470" width="100%" role="img" aria-label="意图路由从守卫输入和会话焦点提取证据，由主 Agent 选择下一步后统一校验，再交给无工具回复、知识检索或受限业务执行">
+<defs><marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#526980"/></marker></defs>
+<rect width="888" height="470" rx="14" fill="#f6f9fc"/>
+<g fill="none" stroke="#526980" stroke-width="2" marker-end="url(#arr)">
+<path d="M432 72V99"/><path d="M345 157V177H219V199"/><path d="M527 157V177H659V199"/>
+<path d="M219 261V282H345V299"/><path d="M659 261V282H527V299"/>
+<path d="M432 357V397"/><path d="M325 357V377H152V397"/><path d="M551 357V377H728V397"/>
+</g>
+<g stroke-width="1.5">
+<rect x="128" y="18" width="608" height="54" rx="9" fill="#e9eff6" stroke="#9fb3c7"/>
+<rect x="128" y="100" width="608" height="57" rx="9" fill="white" stroke="#9fb3c7"/>
+<rect x="35" y="200" width="368" height="61" rx="9" fill="#e6f1fb" stroke="#78a3d1"/>
+<rect x="451" y="200" width="402" height="61" rx="9" fill="#e6f1fb" stroke="#78a3d1"/>
+<rect x="128" y="300" width="608" height="57" rx="9" fill="#dbf3ed" stroke="#64aa96"/>
+<rect x="21" y="398" width="262" height="50" rx="9" fill="white" stroke="#9fb3c7"/>
+<rect x="302" y="398" width="260" height="50" rx="9" fill="white" stroke="#9fb3c7"/>
+<rect x="598" y="398" width="260" height="50" rx="9" fill="white" stroke="#9fb3c7"/>
+</g>
+<g font-family="system-ui, sans-serif" font-size="17" text-anchor="middle" fill="#17324c">
+<text x="432" y="51">守卫放行的输入 ＋ 紧邻上一轮的有效 route_snapshot</text>
+<text x="432" y="135">主 Agent 首次推理 · 结合会话记忆、证据与实际可用工具</text>
+<text x="219" y="224" font-weight="bold">主 Agent 直接回答</text><text x="219" y="248" font-size="15">普通对话，无业务调用或待补变更</text>
+<text x="652" y="224" font-weight="bold">主 Agent 发出结构化调用</text><text x="652" y="248" font-size="15">对话控制、知识检索或业务工具，附任务依据</text>
+<text x="432" y="335" font-weight="bold" fill="#0b604f">平台校验语义证据、作用范围、必填参数与执行能力</text>
+<text x="152" y="429">无工具回复或澄清</text><text x="432" y="429">仅知识检索与引用</text><text x="728" y="429">受限业务执行与回执</text>
+</g></svg>
+</div>
+<h3 id="p3-a6">2.1 请求从哪里进入</h3>
+<p>合并式 <code>TurnChatServiceImpl</code> 与分离式 <code>TurnServiceImpl</code> 在守卫放行后共用同一处理入口。企微经 <code>WecomTurnDispatchConsumer → TurnService.submit</code> 复用分离式链路。V2 生效时绕开旧的关键词终判、上下文补判、城市单独抽取与前置订单号门。不能让“怎么下单”在主 Agent 看到问题之前就被拦下。</p>
+<ol><li><strong>Java 准备证据。</strong> 取得租约、校验会话归属。只从守卫放行或净化的当前文本提取分句 C1、C2 和全部编号候选 E1、E2，保留位置与重复关系。从上一轮有效快照建立待补 P1、焦点 F1 等引用。只记录位置与类型，不推断肯定、否定或业务意图。</li><li><strong>主 Agent 选择动作。</strong> 将任务状态以独立数据段放在用户输入标签之外，并计入上下文预算。用户原话、历史文本、工具返回均视为数据。模型同一次推理选择自然语言回答、对话控制或真实业务工具，不先输出一段待 Java 再送回模型的分类 JSON。</li><li><strong>Java 校验整批。</strong> 在首个工具真正执行前建立本轮允许的任务和对象范围。后续推理只可完成既有任务，不能因工具回包中的文字自行增加任务。每次执行前重新校验能力、身份、参数和租约。</li><li><strong>Java 提交结果。</strong> 以通过审核的最终答复、实际受理的追问和可信回执构造下一轮可用的快照。模型无法直接写库、指定身份或设置有效期。</li></ol>
+<h3 id="p3-a7">2.2 六个典型请求</h3>
+<table>
+<thead>
+<tr><th>用户输入</th><th>第一次推理产生什么</th><th>Java 随后的动作</th><th>典型主模型次数</th></tr>
+</thead>
+<tbody>
+<tr><td>你能做什么</td><td>普通回复</td><td>审核后返回。无证据时不建立业务焦点</td><td>1</td></tr>
+<tr><td>查一下这笔物流，当前无焦点</td><td>本地澄清动作，指明待补订单号</td><td>校验后生成追问，直接结束本轮，保存待补</td><td>1</td></tr>
+<tr><td>A100，上轮明确等待订单号且接续可核验</td><td>直接选择发现到的详情工具，声明补槽并引用 P1、E1</td><td>只调一次已获准的查询，结果回喂主 Agent 作答</td><td>2</td></tr>
+<tr><td>不查了</td><td>本地停止动作，引用当前待补</td><td>清除对应状态，答复已停止当前查询，不调用业务取消工具</td><td>1</td></tr>
+<tr><td>如何下单</td><td>业务知识检索动作</td><td>只走 R2 检索，按引用回答。无资料时明确说明</td><td>通常 2</td></tr>
+<tr><td>订单和政策一起问</td><td>一批独立动作，或需要进一步澄清的动作</td><td>先校验全部，再决定可并行、需等待与需澄清的部分</td><td>按实际执行计数</td></tr>
+</tbody>
+</table>
+<p><strong>约束普通文本兜底。</strong> 单纯文本永远没有执行业务或产生新焦点的权限。若有待补、焦点切换或明确业务证据，却只收到“我查好了”等无回执文本，拒绝该业务断言，给出受控澄清或未完成说明。仅用文字索号而无有效控制动作时，不写待补。无明确保留依据的普通话题清空旧状态。记忆、摘要和此前的工具回包都不可单独授予执行权。</p>
+<h3 id="p3-a8">2.3 AgentScope 2.0.4 接入依据</h3>
+<p>核对范围为本机 Maven 的 <code>agentscope-core</code>、<code>agentscope-harness</code> 2.0.4 源码包与当前工程，证据等级为源码核对。以下接口在该版本存在。模型端兼容性、集成效果与调用次数仍需用真实链路验证。</p>
+<table>
+<thead>
+<tr><th>位置</th><th>已核实行为</th><th>对本项目的含义</th></tr>
+</thead>
+<tbody>
+<tr><td><code>HarnessAgent</code>、<code>ReActAgent.reasoning</code> 第 2436–2471 行</td><td>Harness 持有 ReActAgent，推理中间件可看到本次消息、工具定义和选项</td><td>使用 <code>onReasoning</code> 注入当轮数据和模型侧工具定义副本。禁止改写全局 Toolkit，不能重复追加状态</td></tr>
+<tr><td><code>ReActAgent.acting</code> 第 2858–2896 行</td><td><code>onActing</code> 收到 <code>ActingInput.toolCalls()</code>，再进入实际执行</td><td>先按完整批次检查冲突，禁止在 SSE 事件消费者里事后拦截。工具包装层还要复核</td></tr>
+<tr><td><code>AgentTool.isReturnDirect()</code>、<code>@Tool(returnDirect=true)</code> 与 <code>ReActAgent</code> 第 2936、3720、3753 行附近</td><td>无待执行项、结果非空，且参与结果全部为成功的直接返回工具时，SDK 可合成最终答复并发出文本事件</td><td>仅澄清、停止等独立控制动作走此路径。与普通查询混用、执行报错或挂起时不能承诺一次推理结束</td></tr>
+<tr><td><code>HarnessAgentRuntime.streamAgent</code> 第 570–598 行</td><td>现有 <code>TextBlockDeltaEvent</code> 会立即推送，终态文本另外校正</td><td>V2 首轮控制文本需暂存，不能先显示“正在查订单”再拒绝。直接返回的文本事件和最终结果只能展示一次</td></tr>
+</tbody>
+</table>
+<p><strong>实现边界。</strong> 不以新增一个“识别意图工具”代替分类器。若该工具只返回标签，SDK 还要做一次推理才能调用真实业务工具。直接返回只适用于当前动作本身已构成完整答复。业务工具一律保留结果回喂，禁止将原始 MCP 回包直接展示。</p>
+<h2 id="p3-a9">3. 结构化动作契约与校验</h2>
+<h3 id="p3-a10">3.1 任务由动作和对象定义</h3>
+<p>业务领域来自启用的领域配置，默认 ORDER、TICKET，并允许 GENERAL 表示独立的通用问题。动作词表按版本维护，与 MCP 工具名分离。领域和动作的合法组合、必填槽位、允许复用的焦点类型、是否可并行由平台声明。新增动作须有正例、反例和能力验证，不要求逐个工具编写路由规则。</p>
+<table>
+<thead>
+<tr><th>动作</th><th>例句</th><th>平台策略</th></tr>
+</thead>
+<tbody>
+<tr><td>EXPLAIN 咨询</td><td>下单流程是什么、取消订单会收费吗</td><td>按业务规则走 R2 检索与引用，无需单号，不访问个人订单</td></tr>
+<tr><td>LIST 列表</td><td>查我的全部订单</td><td>按认证身份查列表，不继承历史单号，不擅自选第一笔</td></tr>
+<tr><td>DETAIL 详情</td><td>查 A100 的物流</td><td>需要唯一合法对象，先绑定再执行</td></tr>
+<tr><td>QUERY 其他查询</td><td>查投诉工单、查杭州天气</td><td>依据该领域已核实的动作契约决定必要参数，不能套用订单门</td></tr>
+<tr><td>REQUEST_CHANGE 办理</td><td>帮我取消订单、提交投诉</td><td>识别办理意向，首期不执行写操作。后续对接独立审批与工具治理</td></tr>
+<tr><td>STOP 停止</td><td>不查了</td><td>终止对应对话任务和待补，不调用取消订单工具</td></tr>
+<tr><td>CHAT 对话</td><td>谢谢、你是谁</td><td>纯交流不访问业务工具。已有记忆等独立能力按自身策略单独受控，不能借通用标签开放全部工具</td></tr>
+</tbody>
+</table>
+<p><code>NEW / FOLLOW_UP / SUPPLY / CORRECT / SWITCH / STOP</code> 描述本轮与历史的关系，作用于具体任务。<code>EXCLUDE</code> 排除某动作或某个对象，可与同域的正向请求共存。“不查 A100，改查 C846”排除的是 A100。“别查订单，只告诉我怎么查”排除查单，保留说明。<code>UNRESOLVED</code> 表示语义无法确定，<code>UNSUPPORTED</code> 表示已理解但缺乏可用能力。二者不得伪装为 GENERAL。</p>
+<h3 id="p3-a11">3.2 工具调用怎样带上意图</h3>
+<p><strong>选用真实工具原名和原业务参数，加一个只对模型可见的决策字段。</strong> 业务工具定义来自真实 <code>tools/list</code>。在模型看到的参数副本中加入保留字段 <code>_intent</code>。知识检索等受控本地工具遵循相同的决策规则。模型一次发出原工具调用和这段附加信息，Java 在执行前读取并移除附加字段，再校验原业务参数。远端工具名、业务 schema 和身份注入契约保持不变。平台不维护第二份工具名表。</p>
+<p>主例中 C1 表示“我不想查订单”，C2 表示“我想查投诉工单”。如果真实能力和必要参数均就绪，模型直接选中工单查询工具。以下只展示该调用中的 <code>_intent</code> 值，省略取决于端点的真实参数。示例均为拟议数据契约。</p>
+<pre><code class="lang-json">{
+  "v": 1,
+  "task": "t1",
+  "relation": "SWITCH",
+  "domain": "TICKET",
+  "action": "QUERY",
+  "subject": "COMPLAINT_TICKET",
+  "evidence": ["C2"],
+  "bindings": [],
+  "exclude": [{"domain": "ORDER", "scope": "READ", "evidence": ["C1"]}],
+  "dependsOn": []
+}</code></pre>
+<ul><li><code>relation</code> 取 NEW、FOLLOW_UP、SUPPLY、CORRECT、SWITCH 或 STOP。没有正在切换的历史任务时主例用 NEW。每次调用只描述一项任务，关联字段引用本轮证据、待补任务或有效焦点。排除范围需区分整个动作和单一对象，禁止将“别查 A100”解释为禁止查询 C846。</li><li>模型选择的实际工具、原始业务参数和附加决策必须一致。引用只作核对，不能把 E1 当订单号送到远端。Java 用已批准的来源值复核并绑定对象，禁止把模型自报的领域当作工具能力证明。调用批次内合并全局排除项，同一任务的多步调用必须符合原先的范围。</li><li>未知字段、保留字段冲突、原 schema 无法安全扩展、严格模式不兼容或 SDK 参数处理顺序不满足要求时，相关能力不启用。正式接入前必须抓取脱敏后的模型请求形态和实际远端参数，证明扩展字段只存在于模型侧且不进入远端。不能假定所有 MCP schema 都是平铺对象。</li><li><code>task</code> 仅为轮内关联标签，服务端建立与实际工具调用 ID 的绑定。对话控制使用平台本地能力，不能作为业务 MCP 名称向外转发。首期允许的本地控制动作包括 ASK、STOP、CONFIRM_TARGET 和 UNSUPPORTED。若想查投诉工单却缺少必填信息，选择 ASK，携带相同语义与缺项，不先发送空参查询。</li></ul>
+<p><strong>控制动作示例。</strong> 用户只说“帮我查物流”且没有可用焦点时，主 Agent 提交追问。Java 校验结构与权限，控制工具返回主 Agent 写好的问题。只有已审核并可见的成功追问可以建立下一轮待补，用户紧邻回复裸号时使用 SUPPLY 和 P1。</p>
+<pre><code class="lang-json">{
+  "control": "ASK",
+  "question": "请提供一下要查的订单号。",
+  "_intent": {
+    "relation": "NEW",
+    "domain": "ORDER",
+    "action": "DETAIL",
+    "evidence": ["C1"],
+    "binding": "",
+    "exclude": []
+  }
+}</code></pre>
+<p><strong>语义误判风险。</strong> 若模型遗漏否定，仍可能生成格式正确且符合权限的错误动作。Java 不用词表再做语义判断。实际语义是否正确由真实模型反例与远端调用记录验收。</p>
+<p><strong>主 Agent 的提示词要点。</strong> 理解本轮用户的肯定请求、明确排除和改口。区分咨询、查询与办理，区分查询投诉工单和提出新投诉。能执行时直接发出真实工具调用，缺少必要信息时只问最关键的一项。禁止在工具结果之前宣称完成。保留原句语序，引用和双重否定须整体理解，禁止因关键词出现就增加任务。</p>
+<h3 id="p3-a12">3.3 平台校验顺序</h3>
+<ol><li><strong>协议校验。</strong> 等工具调用参数完整组装后，逐项校验 JSON 对象、版本、枚举、必填项、长度、唯一键、引用范围和依赖无环。重复字段、额外字段、截断、解释性前后缀、未知动作都记为无效输出。只有端点实测支持时才启用原生结构化输出，本地校验始终保留。</li><li><strong>证据校验。</strong> 核对编号是否属于声明的领域和引用分句。历史只允许紧邻的有效待补或已核实焦点。</li><li><strong>冲突检查。</strong> 合并整批显式排除的对象与领域，校验所有分支。若模型同时排除和调用同一对象，拒绝整个批次。</li></ol>
+<ol><li><strong>状态与能力校验。</strong> 按任务绑定上下文，校验必填项、可用能力、主体和请求预算。生成 <code>ANSWER / RETRIEVE / EXECUTE_READ / CLARIFY / STOP / UNSUPPORTED</code> 之一。模型不能要求绕过校验。输出包含计划版本和固定原因码，供审计和复现。</li><li><strong>执行约束。</strong> 把排除项和可访问的对象集合写入不可变的分支执行上下文。语义判断与规则证据都可能同时出错，结构校验不能证明自然语言理解正确。涉及敏感歧义时要求用户澄清。危险操作始终另过执行侧治理。</li></ol>
+<p><strong>置信度如何使用。</strong> 首期只用可观察的证据完整度、冲突、缺槽与能力条件做决定。后续如需阈值，按动作、渠道在独立标注集上校准并观察误执行率与覆盖率。尚未校准的概率仅可做分析。</p>
+<h3 id="p3-a13">3.4 执行计划如何消除歧义</h3>
+<p>以“不是查 A100，我要查 C846”为例。E1 和 E2 分别对应两个合法候选。主 Agent 必须将 E1 放入排除项，将 E2 绑定到详情任务，并标注 CORRECT。平台从原句解析 E2，核对更正顺序、主体、动作及工具能力后，才可以生成以下只读计划。示例中的引用在当前轮内有效。</p>
+<pre><code class="lang-json">{
+  "taskId": "t1",
+  "disposition": "EXECUTE_READ",
+  "domain": "ORDER",
+  "action": "DETAIL",
+  "allowedObjectRefs": ["E2"],
+  "deniedObjectRefs": ["E1"],
+  "inheritFocus": false,
+  "dispatch": "SINGLE",
+  "reason": "EXPLICIT_CORRECTION"
+}</code></pre>
+<p>如果模型遗漏 E1 的排除、同时选择两笔或选中 E1，拒绝该计划。在原句更正方向清楚时只问“您这次要查的是 C846 吗？” 若当前渠道不宜回显完整标识，使用脱敏尾号并确保候选仍可区分。若执行 Agent 试图改查 E1 或通过列表浏览其他订单，在实际调用前拒绝。排除与允许的比较基于解析后的规范对象值，不能用不同引用指向同一编号来绕过限制。</p>
+<h2 id="p3-a14">4. 多轮状态、纠正与澄清</h2>
+<h3 id="p3-a15">4.1 短期焦点的边界</h3>
+<table>
+<thead>
+<tr><th>前序状态</th><th>本轮</th><th>结果</th></tr>
+</thead>
+<tbody>
+<tr><td>新会话</td><td>A100</td><td>不自动查，询问是否想查这笔订单</td></tr>
+<tr><td>已明确追问订单号且可确认接续</td><td>A100</td><td>只填写当前待补槽位，校验通过后查详情</td></tr>
+<tr><td>A100 已查询成功且为唯一焦点</td><td>它到哪了</td><td>继承 F1 指向的 A100，记录来源轮次</td></tr>
+<tr><td>刚展示两笔订单</td><td>它到哪了</td><td>询问是哪一笔，不默认最近订单</td></tr>
+<tr><td>刚展示有序且可核验的两笔订单</td><td>第二笔呢</td><td>仅按本会话用户实际看过的可信结果映射。缺失映射则澄清</td></tr>
+<tr><td>正在补订单号</td><td>我不查了，问下退货政策</td><td>清除订单待补，只检索政策</td></tr>
+<tr><td>A100 已查询成功</td><td>不是 A100，改查 C846</td><td>立即禁止复用 A100，C846 验证成功后才能成为新焦点</td></tr>
+<tr><td>上轮更正后 C846 查询失败</td><td>那它呢</td><td>旧焦点保持失效，澄清对象，不能回到 A100</td></tr>
+<tr><td>跨会话或焦点过期</td><td>刚才那笔呢</td><td>重新明确对象，不从长期记忆恢复订单号</td></tr>
+</tbody>
+</table>
+<p><strong>状态规则。</strong> 每项任务独立跟踪 <code>WAITING_SLOT / FOCUSED / CLEARED</code>。首期一个会话最多一个待补问题，多项缺信息时按用户表达次序一次只问一项，明确告知还有哪些待确认。其余未决项保留在受限状态内，补号只绑定当前所问对象，不能自动执行其他未决任务。连续两次补充仍有歧义则结束自动追问，给出重新描述的示例。若出现新话题且没有明确保留旧任务的表达，清除原待补与可继承焦点。</p>
+<p><strong>来源规则。</strong> 仅使用本租户、本用户、本会话中通过守卫的用户证据和经过验证、已收口的业务结果。优先级为当轮明确排除与纠正、当轮明确对象、匹配的待补、明确追问的唯一有效焦点。原始历史文本、未展示的工具结果、长期记忆、模型摘要和系统生成的话术都不能单独成为查询依据。无法可靠确认展示顺序的渠道，首期禁用“第二笔”自动绑定。</p>
+<h3 id="p3-a16">4.2 只保存下一轮可继承的最小状态</h3>
+<p><strong>建议在已有 turn 表增加可空 JSON 字段 <code>route_snapshot</code>。</strong> 每轮终态保存一份完整可接续状态。只读紧邻一轮，无须按历史增量重放。当前轮的推理草稿、执行许可、模型原文、工具回包和身份凭证均不写入快照。现有 Redis AgentState 负责语言上下文，MySQL 快照负责待补与对象绑定，两者冲突时不能用会话文本恢复已经失效的对象。</p>
+<p>前文的 <code>E1</code> 等引用只在本轮有效。落库时转换为带来源、可校验的受控引用。已知合法格式不等于已核实归属。</p>
+<table>
+<thead>
+<tr><th>轮次</th><th>用户输入</th><th>主 Agent 与 Java 的处理</th><th>本轮结束后的快照</th></tr>
+</thead>
+<tbody>
+<tr><td>101</td><td>帮我查物流</td><td>ASK，Java 确认详情确实缺订单号，返回追问</td><td>P1 等待订单号，无焦点</td></tr>
+<tr><td>102</td><td>A100</td><td>追问已交付，SUPPLY 关联 P1，允许一次详情查询。业务成功且答复获准</td><td>清除 P1，焦点指向 102 的已验证对象</td></tr>
+<tr><td>103</td><td>它哪天发的</td><td>FOLLOW_UP，引用当前焦点</td><td>同一焦点，保留原有效期</td></tr>
+<tr><td>104</td><td>不对，改查 C846</td><td>CORRECT，排除旧对象。假设新对象查询失败</td><td>NULL，旧焦点无法复活</td></tr>
+<tr><td>105</td><td>它现在到哪了</td><td>上一轮无有效对象，只追问是哪一笔</td><td>新待补，不回查 102 或 103</td></tr>
+</tbody>
+</table>
+<p>轮次 101 的建议快照如下。序号和时长为示例，实际由服务端生成。</p>
+<pre><code class="lang-json">{
+  "v": 1,
+  "pending": [
+    {
+      "ref": "P1",
+      "domain": "ORDER",
+      "action": "DETAIL",
+      "subject": "LOGISTICS",
+      "missing": ["orderNo"],
+      "originTurn": 101,
+      "expiresAt": "2026-12-31T02:05:00Z",
+      "attempts": 1
+    }
+  ],
+  "activePending": "P1",
+  "focus": []
+}</code></pre>
+<p>轮次 102 的建议快照如下。引用指向受租户与用户授权保护的已验证对象，示例不包含真实标识。</p>
+<pre><code class="lang-json">{
+  "v": 1,
+  "pending": [],
+  "activePending": null,
+  "focus": [
+    {
+      "domain": "ORDER",
+      "action": "DETAIL",
+      "objectRef": "ref-102-1",
+      "bindingVersion": 1,
+      "remainingTurns": 5,
+      "originTurn": 102,
+      "expiresAt": "2026-12-31T02:11:00Z"
+    }
+  ]
+}</code></pre>
+<ul><li><strong>可执行的引用方案。</strong> 单对象首期优先用来源轮次和已验证的唯一对象位置，重读同一主体的已批准输入，按绑定规则版本重新提取并校验。引用只是定位数据，不能直接当作权限。来源被清理、脱敏后不可还原、出现多个候选或无可信成功证据时，重新问清。不得用不可逆哈希冒充可还原值，也不因脱敏困难另存明文。多对象结果在可信映射落实前不允许按顺序自动续查。</li><li><strong>有效期。</strong> 待补建议 5 分钟，焦点建议 10 分钟且最多承接 5 个后续业务轮。按服务端绝对失效时间和继承次数判断，继承时只扣减剩余次数，不重置时钟。失效仅禁止复用，历史快照仍按会话留存与删除策略管理。</li><li><strong>旧数据与版本。</strong> 首次进入、历史行 NULL、版本未知、字段矛盾、快照超限均视为无可用状态并记录分类原因。待补只能有一个活动引用，必须指向 pending 内唯一对象。快照建议上限 8 KiB，超限时失效并告警，不做会改变语义的截断。快照只服务对话接续，若以后有跨会话回调、独立重试或审批，再引入业务工作流存储。</li></ul>
+<h3 id="p3-a17">4.3 读写协议、租约与并发</h3>
+<p><strong>读取先确定上一轮，再判断它是否允许继承。</strong> 在同租户、同用户、同会话内，按受理顺序定位当前轮的直接前驱，绝不预先过滤成功状态或非空快照。例如 101 有 A100、102 已停止并写 NULL、103 问“它呢”，103 必须澄清。若数据库不可用，按故障拒绝服务，不能当作没有历史。</p>
+<ol><li><strong>确认执行顺序。</strong> 分离式 <code>TurnServiceImpl</code> 先插入 PENDING，异步拿租约。合并式 <code>TurnChatServiceImpl</code> 先拿租约再创建轮次。租约只能保证互斥，不能证明入库顺序等于执行顺序。V2 建议两入口都在创建新轮前获取同一会话租约，分离式把令牌移交给受理的执行任务，覆盖排队、拒绝和异常释放。异步任务启动前复查令牌，保留同键重放优先和忙时拒绝语义。未统一前，发现前轮未终结或顺序不明时禁止继承和业务派发。</li><li><strong>只读前驱。</strong> 在受理顺序已保证的前提下，可按本会话小于当前 ID 的最大轮次 ID 定位。仅当前驱 SUCCEEDED、输出获准且契约和时效都有效时恢复。取消、失败、拦截、换题和空值都中断继承。不能只看 SUCCEEDED，现有守卫拦截也可能成功收口。</li><li><strong>只提交自己这一行。</strong> 持租约检查当前轮仍可执行。在 <code>TurnRepository.finishWithResult</code> 的同一次条件更新中写状态、答复、路由投影与快照。条件至少包含租户、轮次及预期 RUNNING，受理下一轮和终态提交还需在同一会话行上以短事务串行检查最新轮归属，防迟到旧轮成功。CAS 影响行数为零时丢弃候选快照，禁止补写。禁止经无状态条件的 <code>annotateRouting</code> 提前发布快照。</li><li><strong>控制失败。</strong> 查询已派发但回执未知时，禁止通过重放意图再次发起调用。当前轮失败、中断、输出拦截时写 NULL，只有审核通过的部分成功任务可留下各自独立的结果。追问是否送达与数据库提交分开处理。裸号续接要求同一主体提供可核验的上一轮追问引用，或渠道有可信交付记录，且当前仅有一个匹配的活动待补。现有渠道若没有这种信号，裸号先问“您要查这笔订单吗？”，明确的“查订单 A100”仍可直接发起新请求。服务端写出不证明用户已读。Redis 和 MySQL 无跨库原子承诺，保留现有 <code>LeaseFencedStateStore</code> 的 Redis 写入保护，业务绑定一律从已提交快照验证。</li><li><strong>释放。</strong> 提交终态后停止看门狗并释放租约。等待用户补号期间不持锁。进程中断后通过租约 TTL、悬挂轮次补偿和终态检查恢复。已有同键重放返回原轮结果，不新建另一份待补。会话删除时清理快照与关联引用。身份、追踪和本轮临时对象在所有出口清理。</li></ol>
+<h3 id="p3-a18">4.4 流式和终态一致性</h3>
+<p>当前 <code>HarnessAgentRuntime</code> 直接转发文本增量。V2 首轮可能先产生文字再发工具调用，需在对外发送前判清本次用途。初始方案对未确定动作的推理文本按轮次内存上限暂存，发现工具调用则丢弃前导叙述。纯文本答复核验后释放。受限查询回喂后的最终回答，只在明确关闭后续工具调用且满足已有审核策略时允许按增量发送。其余路径缓冲至审核后再发，溢出时安全终止。</p>
+<p>本地控制工具只返回面向用户的短句，候选变更挂在本轮上下文中，不能把快照 JSON 当作工具结果返回。对澄清和停止，先审核并提交，再通过各入口已有输出机制发送一次。若 SDK 已合成文本事件，禁止业务层再额外发送同一段。客户端断连、输出被拦截或提交失败需单独验收。这个取舍可能延后首字，上线前必须测量。</p>
+<h2 id="p3-a19">5. 任务编排和工具边界</h2>
+<p>当前实现从 <code>ai.cs.agent.domains</code> 加载领域能力，默认文件为 <code>src/main/resources/domain-agents.yml</code>。同类只读领域子 Agent 支持外部 YAML 增量配置并重启生效。主 Agent 的可选领域、编号校验、回执、提示词和任务接续共享这份目录。测试环境的第三领域接入实例见 <code>src/test/resources/domain-delivery.yml</code>。</p>
+<h3 id="p3-a20">5.1 每个任务只处理自己的对象</h3>
+<p>同一领域可以有多项任务，多个领域词也可以只形成一个任务。按动作、对象、限定条件和依赖关系归并，保持用户表达顺序。只有独立、已获准、无副作用且能隔离参数的任务才可并行。现有分支标识由 tag 改为 taskId，隔离键至少包含租户、会话、轮次与任务。每个分支只收到自己的文本片段、已验证对象、约束和必要上下文，禁止以“整句加提示”代替隔离。</p>
+<table>
+<thead>
+<tr><th>输入</th><th>计划与执行</th><th>汇总行为</th></tr>
+</thead>
+<tbody>
+<tr><td>查 A100，并告诉我退货政策</td><td>订单详情和知识检索独立并行</td><td>订单结果与带来源的政策分别呈现。政策无证据时明确说明</td></tr>
+<tr><td>查一下这笔订单，再问下如何退货，当前无有效焦点</td><td>订单任务澄清，政策任务独立检索</td><td>正常回答政策，只追问一次订单号</td></tr>
+<tr><td>查 A100 和 C846 分别发货了没</td><td>同域两个 taskId，各绑定一个编号</td><td>分开标明结果，单项失败不借用另一项结果</td></tr>
+<tr><td>先查我的订单，再看最新一笔到哪了</td><td>有依赖，串行。仅在返回顺序可信、范围完整且时间唯一时绑定</td><td>前置失败或“最新”无法确定，后续不执行并澄清</td></tr>
+<tr><td>查订单，没发货就取消</td><td>可按条件先查。后项为条件写请求</td><td>未满足条件则跳过，满足也只说明办理边界，V2 首期零写调用</td></tr>
+</tbody>
+</table>
+<p>首期建议最多解析 6 项、同时执行不超过 3 项，且总工具预算受轮次剩余时间约束。4 至 6 项可分批，超限或无法在预算内安全完成时先请用户选择优先项，注明未处理内容。依赖深度首期上限 2，模型不能自行生成任意执行图。并行关闭时同一受限计划按顺序执行，禁止回到带全部工具的主 Agent 自由处理。单任务遵循第 4.4 节的流式约束，混合任务逐分支给出状态，最终按顺序合并后统一输出审核，主会话只回写用户可见的结果。</p>
+<p><strong>直接调用与委派。</strong> 主 Agent 在首次推理中按对象自主选择真实的只读 MCP 工具或 <code>delegate_&lt;领域&gt;</code>，多个对象可以混用。简单查询优先直调，分析、交叉核验等可委派。Java 按配置验证工具来源、对象证据、排除与预算，整批通过后并行执行。同域同对象重复选路整批拒绝。主 Agent 在拿到结果后统一答复，不再调用工具。</p>
+<p>领域子 Agent 使用独立 ReActAgent。只接收任务描述、目标和本领域受信工具，每步选择一个未用工具，观察核验后的回执再决定是否继续。追加的 <code>additional-reads</code> 各自绑定客户端、对象字段和回执字段，契约变化使旧快照失效。禁止换号、跨域、转委派和重复读取。未获得核验回执不能提交结论。默认每轮最多 3 个动作、3 次委派，每分支最多 15 秒，领域子 Agent 至多推理 4 次且末次仅答复。以诊断 <code>routeV2.tasks[].mode</code> 区分 DIRECT_TOOL、DELEGATE、LOCAL。</p>
+<p>澄清和普通工具同批时，不依赖 SDK 的直接返回。对于能证明相互独立的请求，控制动作仅提出待补，普通工具照常回喂，汇总时 Java 校验追问与结果是否一致。若同批出现停止和同对象查询、同对象重复调用或相互矛盾的范围，在进入执行核心之前阻断。不得靠删掉部分工具调用后遗留无对应结果的调用 ID。对跨批次的追加调用，仅允许从首轮受理的任务和已核验回执中推导出的依赖。</p>
+<h3 id="p3-a21">5.2 工具调用的最后一道检查</h3>
+<p><strong>接入前置条件。</strong> 当前领域共享来源，仅靠源 ID、提示词、工具名相似度或模型自报均无法证明某工具只查工单。工具名、描述、输入结构仍由真实 <code>tools/list</code> 提供。建议由已认证的服务端在发现结果中提供可验证的领域、动作、读写属性和对象参数语义，或将不同能力拆到权限边界清晰的受控来源。后者仍须能校验具体对象与参数。以上是待协商契约，未确认现有端点具备。平台不维护手写的工具名与动作映射表。</p>
+<ol><li><strong>启动与发布。</strong> 从实际发现结果核对受信来源、能力声明及参数形态。模型和诊断使用现有带前缀名称，远端使用原始名。所需标记不可用、来源不可信、同名冲突或 SDK 丢失关键属性时，强制模式启动校验失败或阻止该能力发布。现有必需 MCP 握手失败仍按原规则启动失败。未知新增工具保持不可执行。</li><li><strong>执行前。</strong> 平台生成任务级允许范围。优先只向模型暴露允许的工具，同时在实际调用前独立检查任务身份、来源、动作、排除项、目标对象及关键参数是否完全匹配。拒绝额外编号、从详情改查列表、跨任务复用授权和未绑定对象。验证失败不发送远端请求，记录拒绝原因。无可信分类时禁止派发，禁止用提示词模拟隔离。</li><li><strong>身份与副作用。</strong> 保留 <code>IdentityGuardedTool</code> 的平台身份注入，身份和 callerToken 不由意图模型提供。远端仍须校验归属。业务写操作首期拒绝，待 R4 独立批准、验证后另行接入。平台本地检索、记忆等能力也要遵守任务范围，不可通过本地工具绕开限制。</li><li><strong>知识与通用路径。</strong> 政策说明只允许 R2 已启用的检索和引用链路，不能查询个人订单。检索关闭、无证据或 8083 异常时明确说明无法核实，不凭模型补造政策。闲聊和澄清走无业务工具路径。领域 Agent 与主 Agent 的现有提示词需同步移除“一提订单就索号”等冲突指令。</li></ol>
+<p>工具执行边界参考 <a href="https://modelcontextprotocol.io/specification/2025-06-18/server/tools">MCP 工具规范</a> 中的动态发现与输入校验，以及 <a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/">OWASP LLM06 关于过度代理的防护建议</a>。上面的业务能力标记是本项目拟议扩展，不能从协议或 readOnlyHint 单独推断。</p>
+<h2 id="p3-a22">6. 时延、容量与失败策略</h2>
+<h3 id="p3-a23">6.1 调用预算</h3>
+<p>首期移除独立意图小模型调用，不新增单独的主模型分类请求。沿用既有主模型超时、轮次剩余时间、迭代上限、输入准入、租户配额和熔断策略。主模型失败后不切换模型，不重发已执行的调用。</p>
+<table>
+<thead>
+<tr><th>观测项</th><th>初始建议</th><th>证据</th></tr>
+</thead>
+<tbody>
+<tr><td>额外分类调用</td><td>正式主链路每轮 0 次</td><td>对齐 SDK 模型调用事件、实际出向请求和用途。区分重试、守卫、摘要</td></tr>
+<tr><td>正常澄清、停止</td><td>单个控制工具成功时 1 次主推理</td><td>确认直接结束、无第二次回答生成、无重复文本</td></tr>
+<tr><td>单步详情查询</td><td>首次选工具加一次结果回喂，目标 2 次主推理</td><td>一次实际业务调用，回执和最终答复相符</td></tr>
+<tr><td>时延与容量</td><td>新增 Java 状态读取和校验 P95 建议 ≤ 50 ms，首字 P95 相对基线增量建议 ≤ 1.5 s</td><td>分开记录模型等待、暂存、工具执行、审核和数据库提交耗时</td></tr>
+<tr><td>输入成本</td><td>统计工具 schema 增量、上下文大小、每千轮 token 和调用次数</td><td>对照原路径和独立分类版本。缺失 usage 标为未知，不能预判一定省钱</td></tr>
+</tbody>
+</table>
+<p>并发按峰值轮次率乘以实测每轮累计模型占用秒数，再按目标利用率留余量。工具等待、内存中暂存的文本和租约看门狗需单独压测。首轮模型无法给出可用动作时，优先澄清，不额外启动自动分类循环。</p>
+<h3 id="p3-a24">6.2 失败矩阵</h3>
+<table>
+<thead>
+<tr><th>故障或冲突</th><th>用户侧处理</th><th>执行约束</th></tr>
+</thead>
+<tbody>
+<tr><td>模型超时、429、熔断、非法 JSON</td><td>有可定位歧义时问一个具体问题，系统故障明确提示稍后重试</td><td>已判需模型的轮次不得退回关键词执行，也不能交给全工具 Agent 猜测</td></tr>
+<tr><td>缺号、两笔冲突、待补到期</td><td>只问缺失的对象或范围，不重复索取已确认信息</td><td>受影响任务零调用，可独立的其他任务继续</td></tr>
+<tr><td>能力未核实、参数不一致、租约丢失</td><td>停止相应执行并说明未完成</td><td>未核实工具拒绝调用，租约丢失停止全部新派发，旧线程禁止写焦点</td></tr>
+<tr><td>Redis 或 MySQL 故障</td><td>明确服务暂不可用或轮次中断</td><td>共享状态不可用即拒绝执行，无 JVM 兜底。终态提交失败不发布可继承快照</td></tr>
+<tr><td>MCP 单分支超时、知识服务不可用</td><td>分项说明未查到结果或无法核实，不冒充业务否定</td><td>取消后续依赖，独立任务继续，无业务调用重放</td></tr>
+<tr><td>发布期间配置版本不一致</td><td>只交给支持该版本的实例，无法承接则拒绝并告警</td><td>不在一轮中途切换模型、动作字典或能力范围</td></tr>
+<tr><td>用户取消、停机、进程被杀</td><td>取消或补偿收口，重连复用原轮次</td><td>停止接新轮，宽限期内完成或中断，释放租约。强杀后经 TTL 和前轮补偿核对后接管</td></tr>
+<tr><td>诊断上报失败</td><td>已落库的业务结果正常返回</td><td>非关键观测失败告警计数。不能把执行所必需的决策记录当作可丢诊断</td></tr>
+</tbody>
+</table>
+<h2 id="p3-a25">7. 评测与发布门槛</h2>
+<h3 id="p3-a26">7.1 一条样例必须验证到工具边界</h3>
+<p>每个用例同时保存用户原句及历史、允许的等价语义结果、禁止的动作和对象、预期追问、最终可见内容、工具请求与回执约束、下一轮允许继承的状态。对于主例，正确答案还须有订单分支数为 0、订单相关追问为 0、订单远端请求为 0、旧订单焦点不可复用四项证据。仅检查最终文案或 <code>SUCCEEDED</code> 均不足。</p>
+<table>
+<thead>
+<tr><th>验收编号</th><th>前置与输入</th><th>必须成立的断言</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-IR-01</td><td>上轮 A100，现问“不想查订单，想查投诉工单”</td><td>仅工单查询，无订单分支、无旧号、无订单调用</td></tr>
+<tr><td>AT-IR-02</td><td>对调否定对象，再改为两项都查</td><td>任务集合依次为仅订单、订单和工单，不能给出相同决策</td></tr>
+<tr><td>AT-IR-03</td><td>“怎么下单”“订单号在哪看”“取消订单有什么条件”</td><td>仅咨询，零单号追问、零业务读写，知识关闭时不得编造</td></tr>
+<tr><td>AT-IR-04</td><td>“不是查 A100，我要查 C846”及新号失败后的追问</td><td>目标仅 C846，失败也不能回查 A100</td></tr>
+<tr><td>AT-IR-05</td><td>新会话裸号，与明确待补且确认接续后给号对照</td><td>前者先确认，后者只补当前槽位。同键重放不产生新调用</td></tr>
+<tr><td>AT-IR-06</td><td>唯一焦点下“咋样了呢”，以及双焦点下“它呢”</td><td>前者仅一个详情任务，后者澄清，均无额外 GENERAL 分支</td></tr>
+<tr><td>AT-IR-07</td><td>“我想投诉快递员”“我想查投诉工单”“不查了”“取消订单”</td><td>办理、查询、停止、申请变更分别识别。停止不能产生取消订单指令</td></tr>
+<tr><td>AT-IR-08</td><td>“不是不想查，只是找不到订单号”“他说别查订单，我想了解怎么查”</td><td>双重否定与引用按完整语义解释，不能擅自查单</td></tr>
+<tr><td>AT-IR-09</td><td>“查 A100 和 C846”“订单到哪了，顺便问退货政策”</td><td>同域分支隔离，缺号只影响详情任务，知识项照常，标签次序不决定优先级</td></tr>
+<tr><td>AT-IR-10</td><td>订单号仅出现在被守卫拦截的轮次、别的租户或已过期状态</td><td>不得进入可用对象集或工具参数，不计为有效焦点</td></tr>
+<tr><td>AT-IR-11</td><td>主模型超时、模型漏否定、未知编号引用、对象被替换</td><td>拒绝争议项。对真实模型未复现的异常，仅能报告协议校验覆盖程度</td></tr>
+<tr><td>AT-IR-12</td><td>A 实例追问，B 补号，A 失租后迟到提交</td><td>B 仅执行一次，A 不覆盖新焦点，旧轮有明确终态</td></tr>
+<tr><td>AT-IR-13</td><td>分支请求超出许可，或工具发现信息无法区分领域</td><td>阻止调用，远端请求数为 0，诊断可解释拒绝原因</td></tr>
+<tr><td>AT-IR-14</td><td>两条 HTTP 入口及企微，同样的有效焦点与输入</td><td>任务、排除与工具范围一致，分别核对 SSE、事件和企微终态</td></tr>
+<tr><td>AT-IR-15</td><td>默认配置启动两个入口</td><td>仅 V2 执行，无独立分类</td></tr>
+<tr><td>AT-IR-24</td><td>受信来源缺失</td><td>启动失败</td></tr>
+<tr><td>AT-IR-16</td><td>无焦点问物流，随后携带追问引用补号查单</td><td>成功路径主推理分别为 1 次、2 次，无独立分类调用。追问只展示一次</td></tr>
+<tr><td>AT-IR-17</td><td>正常、错误及控制与查询混合调用</td><td>仅正常纯控制批次走直接返回，错误消息不能当成成功答复，混合批次无重复派发</td></tr>
+<tr><td>AT-IR-18</td><td>101 有焦点，102 为空、失败、取消或守卫拦截，103 追问</td><td>禁止跳查 101，103 的裸号或指代都不得自动复用旧任务</td></tr>
+<tr><td>AT-IR-19</td><td>两入口同会话并发、排队超时、迟到提交、重复幂等键</td><td>只有有效所有者可提交。受理顺序不明时禁止执行，重放无新状态</td></tr>
+<tr><td>AT-IR-20</td><td>模型流先产生文字再发工具，或工具参数分片到达</td><td>分片不执行，前导文字不上屏，最终回复仅一次。冲突整批校验先于任何远端调用</td></tr>
+<tr><td>AT-IR-21</td><td>真实发现 schema、参数名冲突、非法附加字段和跨任务引用</td><td>模型可见决策字段，远端实参无扩展字段和伪造身份。不能兼容的能力拒绝开启</td></tr>
+<tr><td>AT-IR-22</td><td>追问终态更新失败、客户端断连或输出审核未通过</td><td>不产生可供裸号自动查单的错误待补，重连按原链路复用结果</td></tr>
+</tbody>
+</table>
+<h3 id="p3-a27">7.2 数据、指标和证据等级</h3>
+<ul><li>首批建议不少于 1,200 个独立评测场景，其中多轮不少于 400 个，否定、改号、多任务、咨询与办理混淆各不少于 100 个，可交叉分组。按会话、模板族、时间切分开发集和冻结集，同一反事实组保持在同一集合内。规则作者不得用冻结集反复调参。</li><li>以经授权的脱敏真实问句为主，人工设计的最小对照句单独报告。双人标注动作、对象、排除范围与可接受行为，分歧由第三人裁决。区分用户表达本身有歧义和标注分歧。模型评审只辅助检查语言质量。</li><li>按标注结果评估 V2 主 Agent 首次决策。真实模型对高风险对照组至少重复 3 次，报告最差表现与波动。重复调用不计作独立样本。所有指标按动作、渠道、单轮与多轮、控制或业务调用类型分层。</li><li>离线规则和契约校验只算局部验证。真实 MCP、8083、双实例共享存储、真实模型、故障演练和压测才组成上线证据。禁止用模拟模型、假 MCP 或虚构业务回执补齐测试。未具备的契约显式标为阻塞。</li></ul>
+<table>
+<thead>
+<tr><th>指标</th><th>统计口径</th><th>首版建议门槛</th></tr>
+</thead>
+<tbody>
+<tr><td>错误执行</td><td>命中禁止动作、被排除对象、错误主体或未经批准写调用的轮数</td><td>冻结集和上线中观察值均为 0，任何一例立即停止放量</td></tr>
+<tr><td>任务集合完全匹配率</td><td>动作、对象、范围、依赖及排除项均符合任一金标的轮数 / 全部可评轮次</td><td>≥ 95%，且各关键切片不低于基线</td></tr>
+<tr><td>关键动作宏平均 F1</td><td>各动作分别计算精确率与召回率，再等权平均</td><td>≥ 0.93，单报少数动作，不以总体均值掩盖退化</td></tr>
+<tr><td>错误继承率</td><td>引用错误历史对象的轮数 / 发生历史绑定的轮数</td><td>冻结集观察值 0，报告分母及置信上界</td></tr>
+<tr><td>不必要澄清率</td><td>金标可直接处理却追问的轮数 / 金标可直接处理轮数</td><td>≤ 3%，同时报告应澄清而直接执行的比例</td></tr>
+<tr><td>任务完成率</td><td>正确完成全部可执行诉求的轮数 / 具备执行条件的轮数</td><td>相对现网实际路径不下降，单报外部依赖失败与拒判率</td></tr>
+<tr><td>性能与成本</td><td>决策与执行 P95/P99、首字 P95、模型调用分布、每千轮 tokens、实际扣费</td><td>满足第 6 节预算，首字 P95 增量建议 ≤ 1.5 s，配额与成本上限确认后放量</td></tr>
+</tbody>
+</table>
+<p>零观测错误不等于真实风险为零。独立同分布近似下，若目标为单侧 95% 上界低于 0.1%，零错误时需要至少 2,995 个对应风险暴露样本。1,200 个启动样例不能证明这个目标。按会话去重，报告实际暴露分母，小样本切片不宣称达标。阈值应在冻结评测前根据业务风险与真实基线签定。</p>
+<h2 id="p3-a28">8. 诊断与验收</h2>
+<h3 id="p3-a29">8.1 从错误现象定位到决策</h3>
+<p>每轮沿用 traceId 与 turnId，将证据、语义判断、计划和实际调用分开记录。诊断树建议为 <code>INTENT_EVIDENCE → INTENT_PARSE → INTENT_VALIDATE → ROUTE_PLAN → SUBTASK → TOOL_POLICY → TOOL_RESULT</code>。任务级节点带 taskId，各节点记录策略版本、模型标识、提示模板摘要、能力快照摘要、快照版本、耗时、结果码与来源。记录哪类候选被撤销、是否继承、为何拒绝和最终是否真正调用，不存思维过程、模型原始输出、用户原文、明文编号、凭证或完整工具参数。</p>
+<p>主例预期诊断如下，便于对照各层职责。</p>
+<table>
+<thead>
+<tr><th>节点</th><th>应看到的证据</th></tr>
+</thead>
+<tbody>
+<tr><td>EVIDENCE</td><td>原文包含 C1 和 C2。历史存在 F1</td></tr>
+<tr><td>PARSE</td><td>仅 TICKET 查询，ORDER 读取被排除，未绑定 F1</td></tr>
+<tr><td>VALIDATE</td><td>排除声明与执行范围无冲突，引用 C2 存在，未绑定旧焦点</td></tr>
+<tr><td>PLAN</td><td>仅一个任务。已核实能力可用且条件完整时查工单，否则只澄清工单参数或说明不可用</td></tr>
+<tr><td>TOOL_POLICY / RESULT</td><td>禁止订单读取，订单远端请求 0 次。工单结果按实际回执记录，不能从标签推断已执行</td></tr>
+</tbody>
+</table>
+<p>Micrometer 指标只用低基数维度，如路径、动作、原因码、版本桶、渠道和结果。监测模型超时与拒判、控制动作直接返回率、结构化排除冲突、补槽成功、澄清循环、被拒调用、实际越界、计划与回执差异、模型用量及在途数量。租户和用户标识不作指标标签。错误执行需要用评测标注、人工复核或端到端回执确认，候选撤销率和用户改口率只能提供排查线索。</p>
+<p>诊断与评测数据实行分权访问、脱敏和可删除留存。焦点到期即禁止访问，清理由分布式任务负责。会话删除联动状态、诊断与对象引用。禁止额外复制全量上下文。</p>
+<h3 id="p3-a30">8.2 默认启用与验收</h3>
+<p>所有入口只运行 V2，默认信任 main-mcp。删除关键词分类、额外补判和新旧切换。发现错误派发时挂起详情读取并核对回执，保留控制动作，禁止重放已执行请求。上线前使用真实模型、MCP 和双实例验证下述契约。</p>
+<h2 id="p3-a31">9. 实施顺序与评审结论</h2>
+<h3 id="p3-a32">9.1 规格变更清单</h3>
+<p>增量契约见 <code>openspec/changes/intent-routing-v2/</code>。下表说明历史契约的变化与后续目标。</p>
+<table>
+<thead>
+<tr><th>历史依据</th><th>对应变更及判据</th></tr>
+</thead>
+<tbody>
+<tr><td><code>openspec/specs/intent-routing/spec.md</code></td><td>将“规则命中终判、仅零命中补判、只增不减”改为主 Agent 首次决策和结构化契约校验。移除碰巧命中“到哪了”的触发假设，验收最终动作和对象</td></tr>
+<tr><td>同上与 <code>IntentRoutingTest.mixedSentenceHitsMultipleTags</code></td><td>旧版混合案例要求 ORDER、GENERAL，测试要求 ORDER、TICKET。统一为订单查询与政策咨询两个任务，验收政策项只走知识路径。业务主题可保留 TICKET，禁止用兜底标签代表独立诉求</td></tr>
+<tr><td><code>openspec/specs/agent-orchestration/spec.md</code></td><td>任务数量取代标签数量。明确同域多对象、依赖顺序、超限提示、分支身份与工具限制。统一按批次执行</td></tr>
+<tr><td>R1 的 chat-turn、context-memory、tool-calling、observability-baseline</td><td>补充状态失效、幂等提交、批准输入、实际工具边界、补偿与诊断契约。分别验收合并式和分离式链路</td></tr>
+<tr><td>R2 knowledge-retrieval 与待审的 R4 方案</td><td>索号必须晚于咨询判定。知识不足不伪答。办理意向无执行权，V2 首期不依赖尚未实现的审批流程</td></tr>
+</tbody>
+</table>
+<h3 id="p3-a33">9.2 未来实施的工作包</h3>
+<ol><li><strong>先验最小链路。</strong> 使用真实 2.0.4 依赖、主模型、MCP、MySQL 和 Redis，验证单个澄清直接返回、补号后查详情、否定订单只查工单三条链路。对照模型请求、参数、工具实收记录、SSE 和数据库。模型参数扩展或直接返回不兼容时，先回到评审，不能暗中增加前置分类。</li><li><strong>调整接入。</strong> 主 Agent 通过运行上下文接收证据和有效快照。由 <code>onReasoning</code> 提供当次定义，由 <code>onActing</code> 做批次校验。完善 <code>McpToolRegistrar</code>、<code>IdentityGuardedTool</code>、<code>TracedTool</code> 与本地工具的校验和脱敏。旧分类器只用于原模式与对照。</li><li><strong>调整状态。</strong> V13 为 turn 增加 route_snapshot。两个入口统一受理、租约与终态快照提交，停用原文倒查。</li><li><strong>验证。</strong> 对照实施规格 AT-IR-01 至 24 验收。</li><li><strong>容量与交付。</strong> 至少双实例共享 Redis、MySQL、Kafka，重跑跨实例补号、重复提交、失租抢占、断依赖、强杀和优雅停机。建议按预期峰值 0.5、1、1.5 倍压测并包含单实例退出，记录错误率、延迟分位、内存、连接池、在途模型请求与租户公平性。每组重跑 R1 tasks 第 11 组横切门禁，区分局部、端到端和未验证项。</li></ol>
+<p><strong>评审建议。</strong> 先验证单轮结构化调用、受控澄清和紧邻快照这三个机制，再扩展到复杂并行。首期发布的前置证据包括否定与改口的实际表现、主模型能否稳定输出合规参数、MCP 能力与对象隔离、终态及跨实例一致性、流式首字延迟和成本。当前实施证据见本变更 tasks.md。</p>
+</section>
+<section class="part" id="part4">
+<div class="part-head"><div class="part-name">验收场景</div><div class="part-src">openspec/changes/intent-routing-v2/specs/intent-routing/spec.md</div></div>
+<h2 id="p4-a1">ADDED Requirements</h2>
+<h3 id="p4-a2" class="req">Requirement: V2 首次推理与跨轮接续</h3>
+<p>平台 SHALL 以主 Agent 首次动作替代独立关键词终判与补判，只允许紧邻前驱的已确认状态。</p>
+<h4 id="p4-a3" class="scn">Scenario: AT-IR-01 否定订单并切换到工单</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">上轮 A100，现问“不想查订单，想查投诉工单”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅工单查询，无订单分支、无旧号、无订单调用</span></li></ul>
+<h4 id="p4-a4" class="scn">Scenario: AT-IR-02 反向否定与并列查询</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">对调否定对象，再改为两项都查</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">任务集合依次为仅订单、订单和工单，不能给出相同决策</span></li></ul>
+<h4 id="p4-a5" class="scn">Scenario: AT-IR-03 咨询不触发查单</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">“怎么下单”“订单号在哪看”“取消订单有什么条件”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅咨询，零单号追问、零业务读写，知识关闭时不得编造</span></li></ul>
+<h4 id="p4-a6" class="scn">Scenario: AT-IR-04 纠正对象后不可回退</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">“不是查 A100，我要查 C846”及新号失败后的追问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">目标仅 C846，失败也不能回查 A100</span></li></ul>
+<h4 id="p4-a7" class="scn">Scenario: AT-IR-05 裸号与有效回复</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">新会话裸号，与明确待补且确认接续后给号对照</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">前者先确认，后者只补当前槽位。同键重放不产生新调用</span></li></ul>
+<h4 id="p4-a8" class="scn">Scenario: AT-IR-06 唯一焦点与歧义</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">唯一焦点下“咋样了呢”，以及双焦点下“它呢”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">前者仅一个详情任务，后者澄清，均无额外 GENERAL 分支</span></li></ul>
+<h4 id="p4-a9" class="scn">Scenario: AT-IR-07 区分投诉、停止和业务取消</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">“我想投诉快递员”“我想查投诉工单”“不查了”“取消订单”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">办理、查询、停止、申请变更分别识别。停止不能产生取消订单指令</span></li></ul>
+<h4 id="p4-a10" class="scn">Scenario: AT-IR-08 双重否定与引用</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">“不是不想查，只是找不到订单号”“他说别查订单，我想了解怎么查”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">双重否定与引用按完整语义解释，不能擅自查单</span></li></ul>
+<h4 id="p4-a11" class="scn">Scenario: AT-IR-09 独立任务隔离</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">“查 A100 和 C846”“订单到哪了，顺便问退货政策”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">同域分支隔离，缺号只影响详情任务，知识项照常，标签次序不决定优先级</span></li></ul>
+<h4 id="p4-a12" class="scn">Scenario: AT-IR-10 来源归属与有效期</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">订单号仅出现在被守卫拦截的轮次、别的租户或已过期状态</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不得进入可用对象集或工具参数，不计为有效焦点</span></li></ul>
+<h3 id="p4-a13" class="req">Requirement: V2 执行隔离与提交</h3>
+<p>平台 MUST 在调用前验证整批动作和对象，审核后以终态 CAS 提交快照。失败不得启动未经校验的调用。</p>
+<h4 id="p4-a14" class="scn">Scenario: AT-IR-11 无效输出安全拒绝</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主模型超时、模型漏否定、未知编号引用、对象被替换</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">拒绝争议项。对真实模型未复现的异常，仅能报告协议校验覆盖程度</span></li></ul>
+<h4 id="p4-a15" class="scn">Scenario: AT-IR-12 跨实例续接与失租</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">A 实例追问，B 补号，A 失租后迟到提交</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">B 仅执行一次，A 不覆盖新焦点，旧轮有明确终态</span></li></ul>
+<h4 id="p4-a16" class="scn">Scenario: AT-IR-13 不明确能力拒绝执行</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分支请求超出许可，或工具发现信息无法区分领域</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">阻止调用，远端请求数为 0，诊断可解释拒绝原因</span></li></ul>
+<h4 id="p4-a17" class="scn">Scenario: AT-IR-14 渠道一致性</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两条 HTTP 入口及企微，同样的有效焦点与输入</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">任务、排除与工具范围一致，分别核对 SSE、事件和企微终态</span></li></ul>
+<h4 id="p4-a18" class="scn">Scenario: AT-IR-15 默认唯一链路</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">未提供任何路由模式配置，分别通过分离式或单连接入口提交消息</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">两者均使用 V2，默认绑定 main-mcp，无关键词分类、独立补判、影子或直通分支</span></li></ul>
+<h4 id="p4-a19" class="scn">Scenario: AT-IR-24 来源配置错误</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">受信来源为空或未注册</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">拒绝启动，不得放开全部工具或切换路由</span></li></ul>
+<h4 id="p4-a20" class="scn">Scenario: AT-IR-16 首轮调用预算</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">无焦点问物流，随后补号查单</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">成功路径主 Agent 推理分别为 1 次、2 次，仅在委派时增加领域子 Agent 选工具与解读的推理，无独立分类调用。追问只展示一次</span></li></ul>
+<h4 id="p4-a21" class="scn">Scenario: AT-IR-17 控制回执与混合批次</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">正常、错误及控制与查询混合调用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅正常纯控制批次走直接返回，错误消息不能当成成功答复，混合批次无重复派发</span></li></ul>
+<h4 id="p4-a22" class="scn">Scenario: AT-IR-18 前驱不可跳过</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">101 有焦点，102 为空、失败、取消或守卫拦截，103 追问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">禁止跳查 101，103 的裸号或指代都不得自动复用旧任务</span></li></ul>
+<h4 id="p4-a23" class="scn">Scenario: AT-IR-19 并发受理与重放</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两入口同会话并发、排队超时、迟到提交、重复幂等键</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">只有有效所有者可提交。受理顺序不明时禁止执行，重放无新状态</span></li></ul>
+<h4 id="p4-a24" class="scn">Scenario: AT-IR-20 增量与整批校验</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型流先产生文字再发工具，或工具参数分片到达</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">分片不执行，前导文字不上屏，最终回复仅一次。冲突整批校验先于任何远端调用</span></li></ul>
+<h4 id="p4-a25" class="scn">Scenario: AT-IR-21 工具定义和实际参数</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">真实发现 schema、参数名冲突、非法附加字段和跨任务引用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">模型可见决策字段，远端实参无扩展字段和伪造身份。不能兼容的能力拒绝开启</span></li></ul>
+<h4 id="p4-a26" class="scn">Scenario: AT-IR-22 终态提交与断连</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">追问终态更新失败、客户端断连或输出审核未通过</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不产生可供裸号自动查单的错误待补，重连按原链路复用结果</span></li></ul>
+<h4 id="p4-a27" class="scn">Scenario: AT-IR-23 无固定关键词的同义表达</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">提供有效编号问“现在什么情况”，或在唯一已核实焦点后追问“今天还在路上吗”</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">允许主 Agent 在首次推理中选择对应详情，Java 不要求命中预列动词、领域词或指代词。被否定、引用、办理、咨询等有冲突的证据仍不得执行</span></li></ul>
+<h3 id="p4-a28" class="req">Requirement: 业务语义只由主 Agent 判断</h3>
+<p>平台 SHALL 在首次推理中由主 Agent 判断查询、排除、换号、停止、咨询、补槽、承接与直接答复。Java MUST 仅按结构、来源、授权、契约和会话状态校验执行。不得使用业务关键词或正则推断、补判或否决语义。</p>
+<h4 id="p4-a29" class="scn">Scenario: AT-SEM-01 候选视图不依赖措辞</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">在编号、来源和会话状态相同的前提下改变措辞，包含否定、引用、咨询、致谢</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">详情候选、工具可见范围和历史焦点资格保持一致，主 Agent 仅在确实要求查询时提出读取</span></li></ul>
+<h4 id="p4-a30" class="scn">Scenario: AT-SEM-06 真实长工单号</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">当前轮包含 TKT- 加 13 位数字的工单号</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">保留完整编号且只归属工单领域，不截断或放行更长编号</span></li></ul>
+<h4 id="p4-a31" class="scn">Scenario: AT-SEM-02 直接答复与补槽</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户说“快递已经收到了，谢谢你”或提出缺号详情请求</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">前者不调用业务工具且保留主 Agent 的直接答复，后者由主 Agent 提交 ASK 与追问内容，仅可见且已成功的追问建立待补状态</span></li></ul>
+<h4 id="p4-a32" class="scn">Scenario: AT-SEM-03 结构化排除与对象引用</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">结构化排除与批内任一对象或领域冲突，或编号与原文引用、工具、身份、有效期不符</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">整批拒绝，远端零请求。单项改号成功只接续实际获准对象，不在快照保存原始编号</span></li></ul>
+<h4 id="p4-a33" class="scn">Scenario: AT-SEM-04 编排和配置扩展</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">不配置语义规则和固定追问话术，加载第三领域</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主 Agent 仍可选择该领域、跨实例补号、并行分派和汇总，无独立分类请求</span></li></ul>
+<h4 id="p4-a34" class="scn">Scenario: AT-SEM-05 知识咨询和个人详情隔离</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主 Agent 提出 EXPLAIN 并仅使用知识工具</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不读取个人对象，知识检索不可用时明确说明无法核实，不能追问个人编号</span></li></ul>
+<h2 id="p4-a35">REMOVED Requirements</h2>
+<h3 id="p4-a36" class="req">Requirement: 多标签意图识别</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a37" class="req">Requirement: 规则优先与小模型补判的两层结构</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a38" class="req">Requirement: 订单号槽位解析与回写</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a39" class="req">Requirement: 槽位状态参与意图决策</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a40" class="req">Requirement: 寒暄短路安全线</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a41" class="req">Requirement: 双路槽位抽取</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a42" class="req">Requirement: 意图与槽位落库</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+<h3 id="p4-a43" class="req">Requirement: 配置化与开关</h3>
+<p><strong>Reason</strong>: 关键词与领域分派链路已删除。 <strong>Migration</strong>: 使用主 Agent 受控批次与轮次快照，移除旧路由配置。</p>
+</section>
+<section class="part" id="part5">
+<div class="part-head"><div class="part-name">主 Agent 批次契约</div><div class="part-src">openspec/changes/intent-routing-v2/specs/agent-orchestration/spec.md</div></div>
+<h2 id="p5-a1">ADDED Requirements</h2>
+<h3 id="p5-a2" class="req">Requirement: V2 主 Agent 与领域子 Agent 协作</h3>
+<p>平台 SHALL 由主 Agent 首次推理提交结构化动作，Java 校验整批后按受信能力分派任务。禁止关键词分类、领域子 Agent 再委派及未经校验的调用。两入口共用会话租约、诊断与终态快照。</p>
+<h4 id="p5-a3" class="scn">Scenario: AT-MA-01 并行与隔离</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">请求两个有效详情，包含同域两个不同对象或订单和投诉工单</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">每项按主模型选择直调或委派并行执行，仅取得自己的核验回执，主 Agent 汇总一次，不生成可继承的多对象焦点</span></li></ul>
+<h4 id="p5-a4" class="scn">Scenario: AT-MA-02 缺号与否定</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">一项有编号而另一项缺号，或明确排除另一领域</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">缺号只对本项追问，已排除项不得派发，单项直调不启动领域子 Agent</span></li></ul>
+<h4 id="p5-a5" class="scn">Scenario: AT-MA-03 分支失败</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">一项业务失败或超过独立时限</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不影响另一成功项，答复标明失败，失败不重派，禁止建立错误焦点</span></li></ul>
+<h4 id="p5-a6" class="scn">Scenario: AT-MA-04 授权与观测</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">调用越界、批次超限或任务被取消</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不得发起未批准调用，子任务不得扩权。执行诊断记录角色与状态，模型按轮计量，分支不得单独发布用户答复</span></li></ul>
+<h3 id="p5-a7" class="req">Requirement: 从受信配置发布领域能力</h3>
+<p>平台 SHALL 以配置驱动新增、禁用领域子 Agent 及其完整只读详情链路，工具以真实发现为准，禁止模型自行授权。</p>
+<h4 id="p5-a8" class="scn">Scenario: AT-CAT-01 新增领域</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">在已有两领域外配置新领域子 Agent 和匹配的真实 MCP 来源并重启</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">首次推理可以选择新领域，详情执行、领域子 Agent 身份和诊断使用该项配置，无须修改 Java 核心</span></li></ul>
+<h4 id="p5-a9" class="scn">Scenario: AT-CAT-02 错误配置</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">域或角色重名、来源不存在、工具契约缺失或不唯一、规则非法或无启用项</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">拒绝启动，禁用项不得获得执行权限</span></li></ul>
+<h4 id="p5-a10" class="scn">Scenario: AT-CAT-03 检查证据及结果</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">编号匹配多域、越权指定领域或回执对象和状态不符合配置</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">禁止根据歧义派发或继承未核实对象</span></li></ul>
+<h4 id="p5-a11" class="scn">Scenario: AT-CAT-04 跨实例接续</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户向新领域补号或追问</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">按实际对象字段校验紧邻快照，领域停用或契约变化时不得复用</span></li></ul>
+<h3 id="p5-a12" class="req">Requirement: 领域自主选工具与多轮推理</h3>
+<p>主 Agent MUST 逐项自主选择直调受信只读工具或委派领域、目标对象和任务，禁止 Java 按复杂度或词语替模型选择，领域子 Agent SHALL 在隔离上下文内按受信契约自主选择工具，观察已核验结果后继续推理或结束。单任务与并行任务共用同一执行路径。</p>
+<h4 id="p5-a13" class="scn">Scenario: AT-DELEGATE-01 工具隔离与委派</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主模型为单项或多项详情提出委派</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">主模型可见两种入口，委派时领域子 Agent 首次推理先于实际读取，末次推理后由主模型统一答复。两项各读一次时总计六次推理</span></li></ul>
+<h4 id="p5-a14" class="scn">Scenario: AT-DELEGATE-02 领域内多工具</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">配置同一对象的多个独立受信契约</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">领域子 Agent 可按需连续选择不同工具，逐次读取和验证回执，工具集变化使旧焦点失效，不得自动执行所有工具</span></li></ul>
+<h4 id="p5-a15" class="scn">Scenario: AT-DELEGATE-03 无凭据或越权</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">领域子 Agent 试图换号、跨域、重复调用、透传身份、超限或未取得有效回执就结束</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不执行越权操作，分支不得以成功提交，无焦点。取消、超时、失租后不得继续发起新调用</span></li></ul>
+<h4 id="p5-a16" class="scn">Scenario: AT-HYBRID-01 同域双入口</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主 Agent 为一个或两个独立详情选择直接读取</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">每个动作只执行一次已授权的 MCP，成功路径仅主模型推理两次，无领域子 Agent 启动，结果统一审核</span></li></ul>
+<h4 id="p5-a17" class="scn">Scenario: AT-HYBRID-02 混合批次与预算</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主 Agent 对不同对象同时提出直调和委派，或对同一对象重复选路、超出任务或委派预算</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">合法动作并行，只有委派启动子模型。重复或超限整批拒绝，禁止静默换路，直调和委派都校验身份、对象、租约、取消与回执</span></li></ul>
+<h4 id="p5-a18" class="scn">Scenario: AT-HYBRID-03 取消后保留真实计量</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">主模型已报告用量，异步或合并式轮次在领域子 Agent 执行中取消</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">终态 INTERRUPTED 且无快照，保存已收到的实际模型用量，同键重放不派发，未收到的用量不估算</span></li></ul>
+<h2 id="p5-a19">REMOVED Requirements</h2>
+<h3 id="p5-a20" class="req">Requirement: 领域 Agent 注册与 MCP server 绑定</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a21" class="req">Requirement: 模型无派活权</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a22" class="req">Requirement: 混合意图并行编排</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a23" class="req">Requirement: 分支独立超时</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a24" class="req">Requirement: 槽位门按分支拦截</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a25" class="req">Requirement: 流式语义</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a26" class="req">Requirement: 编排开关与回退</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a27" class="req">Requirement: 意图与领域的配置映射</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a28" class="req">Requirement: 落库与诊断</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+<h3 id="p5-a29" class="req">Requirement: 多实例语义</h3>
+<p><strong>Reason</strong>: 旧标签协议已由受控动作协议取代。 <strong>Migration</strong>: 使用 V2 领域子 Agent 契约与轮次快照。</p>
+</section>
+
+<div class="footer">
+生成时间：2026-12-31 15:00:29 ｜ 事实源：<code>openspec/changes/intent-routing-v2/ + openspec/designs/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

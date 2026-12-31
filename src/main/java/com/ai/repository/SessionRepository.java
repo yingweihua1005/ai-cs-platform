@@ -29,6 +29,13 @@ public class SessionRepository extends BaseRepository<Session> {
         super(mapper);
     }
 
+    /** 短事务串行化同一会话的轮次创建与终态提交，事务内不得调用模型。 */
+    public boolean lockOwned(long tenant, String user, long session) {
+        return getBaseMapper().selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Session>()
+                .select(Session::getId).eq(Session::getTenantId, tenant).eq(Session::getUserId, user)
+                .eq(Session::getId, session).last("FOR UPDATE")) != null;
+    }
+
     /**
      * 平台级扫描：空闲超时且仍 ACTIVE 的会话（mapper 层已标注忽略租户拦截器）。
      */

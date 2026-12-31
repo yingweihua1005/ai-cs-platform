@@ -1,0 +1,27 @@
+# 真实双端点集成验证专用。隔离环境按编号拆分，生产默认配置不加载此文件。
+ai:
+  cs:
+    mcp:
+      clients:
+        - id: main-mcp
+          base-url: ${AICS_MCP_BASE_URL}
+          caller-secret: ${AICS_MCP_CALLER_SECRET}
+        - id: shipments
+          base-url: ${AICS_IT_SECOND_URL:http://127.0.0.1:18081}
+          caller-secret: ${AICS_IT_SECOND_SECRET}
+    agent:
+      domains:
+        order:
+          description: 查询普通短编号订单详情
+          id-pattern: '(?i)[A-Z]\d{3}'
+        delivery:
+          enabled: true
+          agent-id: delivery-agent
+          label: 物流
+          description: 专门负责 ORD 开头的配送单、包裹、物流状态查询
+          prompt: 你是物流领域子 Agent。根据实际结果回答配送状态和下一步。
+          client: shipments
+          field: orderId
+          id-pattern: '(?i)ORD-\d{6,12}-\d{2,6}'
+          receipt-id: orderNo
+          receipt-status: orderStatus

@@ -35,6 +35,10 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class StartupConfigValidator implements InitializingBean {
+    /** 主 Agent 同轮可批准的动作总数上限。 */
+    private static final int MIN_BRANCH_ITERS = 2;
+    private static final int MAX_BRANCH_ITERS = 8;
+    private static final int MAX_ROUTE_SUBTASKS = 6;
 
     /** 默认策略允许少量调整，但限制指数退避，最长累计等待 310 秒（不含网络耗时）。 */
     private static final int MAX_MCP_STARTUP_ATTEMPTS = 6;
@@ -94,13 +98,6 @@ public class StartupConfigValidator implements InitializingBean {
         // ---- 模型网关：主/小模型都必须完整 ----
         validateEndpoint(properties.getModel().getPrimary(), "ai.cs.model.primary", missing);
         validateEndpoint(properties.getModel().getSmall(), "ai.cs.model.small", missing);
-        // 降级接管预算（tasks 3.2/3.3 拍板 D3）：fallback 小模型替答的单次超时与重试
-        requirePositive(properties.getModel().getFallbackTimeoutMs(),
-                "ai.cs.model.fallback-timeout-ms", missing);
-        if (properties.getModel().getFallbackMaxRetries() == null
-                || properties.getModel().getFallbackMaxRetries() < 0) {
-            missing.add("ai.cs.model.fallback-max-retries（需为 >= 0 的整数）");
-        }
 
         // ---- MCP：工具能力的事实源，缺失即不可用（R3 升级多 server 校验）----
         // 两形态收敛：clients 列表优先；空则回退 R1 单数形态，都缺即 fail-fast。
@@ -125,16 +122,14 @@ public class StartupConfigValidator implements InitializingBean {
             // MCP server 端一律验签失败——表现为「所有订单都查不到」的静默失效，必须 fail-fast。
             requireText(client.getCallerSecret(), prefix + ".caller-secret", missing);
         }
-        // client id 全局唯一性：领域绑定按 id 寻址，重复 id 会导致注册错乱。
+        // client id 全局唯一性：受信来源按 id 寻址，重复 id 会导致注册错乱。
         long distinctIds = mcpClients.stream()
                 .map(AiCsProperties.Mcp.Client::getId).distinct().count();
         if (distinctIds != mcpClients.size()) {
             missing.add("ai.cs.mcp.clients[].id（存在重复 id，必须全局唯一）");
         }
 
-        // ---- 多智能体编排（R3）：启用时领域映射与意图规则必须合法 ----
-        // 允许「关闭时不配」的灰度形态；开启后按 D-R3-1 红线校验（不出现工具名）。
-        validateMultiAgent(missing);
+        validateRouting(mcpClients, missing);
 
         // ---- 长期记忆（M2）：启用时 ES/embedding 配置必须齐全 ----
         // 关键：不允许「配了 enabled=true 但缺地址/密钥」却静默以无记忆模式启动；
@@ -272,72 +267,39 @@ public class StartupConfigValidator implements InitializingBean {
         }
     }
 
-    /**
-     * 校验多智能体编排配置（R3）。
-     *
-     * <p>multi-agent.enabled=false：跳过校验（灰度安全默认；域名/意图不配也不阻断启动，
-     * 因为整层未启用）。true 时：意图规则表非空（开着路由却无规则=全走 GENERAL，
-     * 等于没有路由）；每个领域 id 唯一、tags 非空、mcp-clients 非空且必须指向
-     * 真实存在的 client id（绑定错 server = 路由到空工具集，fail-fast）。
-     *
-     * <p>D-R3-1 红线：exclude-tools 之外不允许任何工具名进配置；exclude 引用了
-     * tools/list 中不存在的工具名属配置过期（运行期 WARN，不阻断启动——server 有权
-     * 单边增删工具）。
-     *
-     * @param missing 缺失项收集器
-     */
-    private void validateMultiAgent(List<String> missing) {
-        AiCsProperties.Agent agent = properties.getAgent();
-        if (!Boolean.TRUE.equals(agent.getMultiAgent().getEnabled())) {
-            return;
-        }
-        AiCsProperties.Agent.MultiAgent multi = agent.getMultiAgent();
-        requirePositive(multi.getMaxSubtasks(), "ai.cs.agent.multi-agent.max-subtasks", missing);
-        requirePositive(multi.getSubtaskTimeoutSeconds(),
-                "ai.cs.agent.multi-agent.subtask-timeout-seconds", missing);
-        requirePositive(agent.getIntent().getContextResolveTimeoutMs(),
-                "ai.cs.agent.intent.context-resolve-timeout-ms", missing);
-        // 意图规则表：开着路由必须给规则，零规则=全部 GENERAL 的假路由
-        if (agent.getIntent().getRules() == null || agent.getIntent().getRules().isEmpty()) {
-            missing.add("ai.cs.agent.intent.rules（multi-agent.enabled=true 时至少一条）");
+    /** 网络初始化前校验受信来源和策略参数，真实工具契约在发现后继续核实。 */
+    private void validateRouting(List<AiCsProperties.Mcp.Client> clients, List<String> missing) {
+        AiCsProperties.Agent.Routing routing = properties.getAgent().getRouting();
+        boolean invalidTtl = routing.getPendingSeconds() < 1 || routing.getFocusSeconds() < 1
+                || routing.getFocusTurns() < 1;
+        boolean invalidBudget = routing.getMaxAnswerChars() < 256 || routing.getMaxAnswerChars() > 262144;
+        var domains = properties.getAgent().getDomains();
+        if (domains == null || domains.values().stream().noneMatch(AiCsProperties.Agent.Domain::isEnabled)) {
+            missing.add("ai.cs.agent.domains（至少启用一个领域）");
         } else {
-            for (int i = 0; i < agent.getIntent().getRules().size(); i++) {
-                AiCsProperties.Agent.KeywordRule rule = agent.getIntent().getRules().get(i);
-                String prefix = "ai.cs.agent.intent.rules[" + i + "]";
-                requireText(rule.getTag(), prefix + ".tag", missing);
-                if (rule.getKeywords() == null || rule.getKeywords().isEmpty()) {
-                    missing.add(prefix + ".keywords（至少一个关键词）");
+            for (var domain : domains.values()) {
+                String source = domain.getClient();
+                if (!domain.isEnabled()) {
+                    continue;
+                }
+                if (isBlank(source) || clients.stream().noneMatch(client -> source.equals(client.getId()))) {
+                    missing.add("ai.cs.agent.domains.client（必须为已配置的 MCP 客户端 ID）");
                 }
             }
         }
-        // 领域映射：id 唯一、tags 非空、mcp-clients 指向真实 client
-        List<String> clientIds = properties.getMcp().effectiveClients().stream()
-                .map(AiCsProperties.Mcp.Client::getId).toList();
-        java.util.Set<String> domainIds = new java.util.HashSet<>();
-        for (int i = 0; i < agent.getDomains().size(); i++) {
-            AiCsProperties.Agent.Domain domain = agent.getDomains().get(i);
-            String prefix = "ai.cs.agent.domains[" + i + "]";
-            requireText(domain.getId(), prefix + ".id", missing);
-            if (!domainIds.add(domain.getId())) {
-                missing.add(prefix + ".id（重复：" + domain.getId() + "）");
-            }
-            if (domain.getTags() == null || domain.getTags().isEmpty()) {
-                missing.add(prefix + ".tags（至少一个意图标签）");
-            }
-            if (domain.getMcpClients() == null || domain.getMcpClients().isEmpty()) {
-                missing.add(prefix + ".mcp-clients（至少绑定一个 MCP client）");
-            } else {
-                for (String clientId : domain.getMcpClients()) {
-                    if (!clientIds.contains(clientId)) {
-                        missing.add(prefix + ".mcp-clients（" + clientId
-                                + " 不在 ai.cs.mcp.clients 列表中）");
-                    }
-                }
-            }
-            if (domain.getMaxIters() == null || domain.getMaxIters() <= 0) {
-                missing.add(prefix + ".max-iters（需为正整数）");
-            }
+        if (invalidTtl || invalidBudget) {
+            missing.add("ai.cs.agent.routing 需要正数有效期及 256~262144 字的输出预算");
         }
+        if (routing.getMaxSubtasks() < 1 || routing.getMaxSubtasks() > MAX_ROUTE_SUBTASKS) {
+            missing.add("ai.cs.agent.routing.max-subtasks（取值 1~6）");
+        }
+        if (routing.getMaxDelegations() < 0 || routing.getMaxDelegations() > MAX_ROUTE_SUBTASKS) {
+            missing.add("ai.cs.agent.routing.max-delegations（取值 0~6）");
+        }
+        if (routing.getBranchMaxIters() < MIN_BRANCH_ITERS || routing.getBranchMaxIters() > MAX_BRANCH_ITERS) {
+            missing.add("ai.cs.agent.routing.branch-max-iters (2..8)");
+        }
+        requirePositive(routing.getBranchTimeoutSeconds(), "ai.cs.agent.routing.branch-timeout-seconds", missing);
     }
 
     /**

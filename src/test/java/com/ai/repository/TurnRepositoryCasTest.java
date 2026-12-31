@@ -42,7 +42,6 @@ import org.springframework.stereotype.Repository;
  * <ol>
  *   <li>transitionTo：前置状态匹配才迁移，不匹配返回 false（不覆盖并发方的迁移）；</li>
  *   <li>finishWithResult：终态一次写全字段（含 null 显式置 NULL），已终态再收口返回 false；</li>
- *   <li>annotateRouting：只写路由三列，不碰 status。</li>
  * </ol>
  *
  * @author ai-cs-platform
@@ -75,7 +74,9 @@ class TurnRepositoryCasTest {
 
         @Bean
         public javax.sql.DataSource dataSource() {
-            return new DriverManagerDataSource(DB_URL, "root", "root");
+            return new DriverManagerDataSource(System.getenv().getOrDefault("AICS_IT_DB_URL", DB_URL),
+                    System.getenv().getOrDefault("AICS_IT_DB_USER", "root"),
+                    System.getenv().getOrDefault("AICS_IT_DB_PASSWORD", "root"));
         }
 
         /**
@@ -253,6 +254,39 @@ class TurnRepositoryCasTest {
         org.junit.jupiter.api.Assertions.assertNotNull(after.getFinishedAt());
     }
 
+    /** AT-IR-12/19：在真实数据库验证超期回收，只能收口一次，旧执行者不可再成功。 */
+    @Test
+    void stalePredecessorIsClosedOnce() {
+        Turn turn = insertPendingTurn();
+        assertFalse(repository.expireRoute(turn.getId(), 60000L));
+        assertTrue(repository.transitionTo(turn.getId(), "PENDING", "RUNNING"));
+        assertTrue(repository.update(com.baomidou.mybatisplus.core.toolkit.Wrappers.<Turn>lambdaUpdate().eq(Turn::getId, turn.getId())
+                .set(Turn::getUpdatedAt, java.time.LocalDateTime.now().minusMinutes(2))));
+        assertTrue(repository.expireRoute(turn.getId(), 60000L));
+        assertFalse(repository.expireRoute(turn.getId(), 60000L));
+        assertFalse(repository.transitionTo(turn.getId(), "RUNNING", "SUCCEEDED"));
+        assertEquals("FAILED", repository.getById(turn.getId()).getStatus());
+    }
+
+    /** AT-IR-10/18/19/22：真实 JSON 列随终态唯一提交，其他用户和迟到提交不可覆盖。 */
+    @Test
+    void routeSnapshotRequiresSuccessfulTerminalCas() {
+        Turn turn = insertPendingTurn();
+        long id = turn.getId();
+        assertTrue(repository.transitionTo(id, "PENDING", "RUNNING"));
+        var catalog = new com.ai.agent.intent.v2.DomainCatalog(com.ai.agent.intent.v2.DomainTestConfig.load());
+        var state = new com.ai.agent.intent.v2.RouteSnapshot(2, "ORDER", "orderId", null, 9000L, 0,
+                catalog.contract("ORDER"), null);
+        assertTrue(repository.finishWithResult(id, "RUNNING", "SUCCEEDED", "请提供要查询的订单号。",
+                null, "ORDER", "main", null, 1, 1, 2, 1, null, state.encode()));
+        assertFalse(repository.finishWithResult(id, "RUNNING", "FAILED", null,
+                "LATE", null, null, null, null, null, null, null, null, null));
+        assertNull(repository.previousRoute(TENANT_ID, USER_ID, turn.getSessionId(), id));
+        assertNull(repository.previousRoute(TENANT_ID, "other", turn.getSessionId(), id + 1));
+        Turn prior = repository.previousRoute(TENANT_ID, USER_ID, turn.getSessionId(), id + 1);
+        assertEquals(state, com.ai.agent.intent.v2.RouteSnapshot.decode(prior.getRouteSnapshot(), 1L, catalog));
+    }
+
     @Test
     @DisplayName("finishWithResult：已终态轮次再收口被拒（状态机单向，防覆盖）")
     void finishRejectedOnTerminalTurn() {
@@ -271,23 +305,6 @@ class TurnRepositoryCasTest {
         Turn after = repository.getById(turn.getId());
         assertEquals("SUCCEEDED", after.getStatus(), "先收口的终态不得被覆盖");
         assertEquals("第一个收口方", after.getAnswer(), "先收口的答复不得被覆盖");
-    }
-
-    @Test
-    @DisplayName("annotateRouting：只写路由三列，不碰状态与终态字段")
-    void annotateRoutingLeavesStatusUntouched() {
-        Turn turn = insertPendingTurn();
-        repository.transitionTo(turn.getId(), "PENDING", "RUNNING");
-
-        repository.annotateRouting(turn.getId(), "ORDER", "order-agent", "SO123");
-
-        Turn after = repository.getById(turn.getId());
-        assertEquals("ORDER", after.getIntent());
-        assertEquals("order-agent", after.getRoutedAgent());
-        assertEquals("SO123", after.getSlotOrderNo());
-        assertEquals("RUNNING", after.getStatus(), "路由落库不得推进状态机");
-        assertNull(after.getAnswer(), "路由落库不得写答复");
-        assertNull(after.getFinishedAt(), "路由落库不得写终态时间");
     }
 
     @Test

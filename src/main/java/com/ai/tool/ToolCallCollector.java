@@ -19,7 +19,7 @@ import java.util.Map;
  * 工具调用诊断采集器（tasks 6.5）：消费 Agent 事件流里的工具事件，
  * 为每次真实 MCP 工具调用生成独立诊断节点（工具名、耗时、状态、脱敏入参/返回摘要）。
  *
- * <p>用法：{@code streamPrimary} 的事件循环里逐事件喂给 {@link #onEvent}，
+ * <p>用法：{@code routed} 的事件循环里逐事件喂给 {@link #onEvent}，
  * 轮次收口时调 {@link #flush}——采集到的节点列表经 {@link DiagnosticRecorder}
  * 合并进 turn_diagnostic.detail_json 的 {@code tools} 数组。
  *
@@ -39,6 +39,9 @@ public class ToolCallCollector {
 
     /** 单轮工具节点数上限：防御性上限（ReAct 循环有 maxIters=10 兜底，正常远达不到）。 */
     private static final int MAX_NODES = 50;
+
+    /** 新协议从授权层直接采集安全属性，禁止在此缓存任何工具载荷。 */
+    private final boolean metadataOnly = com.ai.diagnostic.TurnTrace.current().trace() != null;
 
     /** 工具事件三段式缓冲：按 toolCallId 归集 start 状态 / 参数增量 / 结果增量。 */
     private final Map<String, Pending> pending = new LinkedHashMap<>();
@@ -61,12 +64,12 @@ public class ToolCallCollector {
                         start.getToolCallName(), System.nanoTime()));
             } else if (event instanceof ToolCallDeltaEvent d) {
                 Pending p = pending.get(d.getToolCallId());
-                if (p != null) {
+                if (!metadataOnly && p != null) {
                     p.args.append(d.getDelta() == null ? "" : d.getDelta());
                 }
             } else if (event instanceof ToolResultTextDeltaEvent d) {
                 Pending p = pending.get(d.getToolCallId());
-                if (p != null) {
+                if (!metadataOnly && p != null) {
                     p.result.append(d.getDelta() == null ? "" : d.getDelta());
                 }
             } else if (event instanceof ToolResultEndEvent end) {
@@ -77,7 +80,7 @@ public class ToolCallCollector {
             }
         } catch (Exception e) {
             // 采集降级：单个事件处理异常不影响答复生成，只留证据
-            log.warn("工具事件采集异常（不影响轮次）：{}", e.getMessage());
+            log.warn("工具事件采集异常（不影响轮次）：{}", e.getClass().getSimpleName());
         }
     }
 

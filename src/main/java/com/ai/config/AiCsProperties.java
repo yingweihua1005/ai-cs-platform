@@ -69,133 +69,65 @@ public class AiCsProperties {
     /** 轮次取消配置（tasks 2.10）：取消标志 TTL 与事件循环轮询兜底间隔。 */
     private Turn turn = new Turn();
 
-    /** 多智能体编排配置（R3）：意图路由 + 领域 Agent + 混合并行编排，总开关默认关闭。 */
+    /** 主 Agent 路由配置。 */
     private Agent agent = new Agent();
 
     /** 知识检索配置（R2）：以 HTTP 客户端方式调用 8083 的 RAG 能力，总开关默认关闭。 */
     private Knowledge knowledge = new Knowledge();
 
-    /**
-     * 多智能体编排配置（R3，design.md §11）。
-     *
-     * <p>总开关 multi-agent.enabled=false 时轮次完全跳过意图识别与编排，
-     * 行为与 R1 单 Agent 逐字节一致（灰度回退语义）；true 时启用意图路由与领域 Agent。
-     * 混合并行编排有独立子开关，允许「有路由无编排」的中间形态灰度。
-     */
+    /** 主 Agent 的结构化意图与只读工具约束。 */
     @Data
     public static class Agent {
+        private Routing routing = new Routing();
 
-        /** 编排总开关。false = R1 单 Agent 行为（默认，灰度安全）；true = 意图路由 + 领域 Agent。 */
-        private MultiAgent multiAgent = new MultiAgent();
+        /** 按稳定领域代码合并配置，新增领域无需重新声明其他领域。 */
+        private java.util.Map<String, Domain> domains = new java.util.LinkedHashMap<>();
 
-        /** 意图识别与槽位配置。 */
-        private Intent intent = new Intent();
-
-        /** 领域路由映射（运营资产）：意图标签 → 领域 → 所绑 MCP server；不含工具名（D-R3-1 红线）。 */
-        private List<Domain> domains = new java.util.ArrayList<>();
-
-        /**
-         * 多智能体总开关与混合编排参数。
-         */
-        @Data
-        public static class MultiAgent {
-
-            /** 总开关：false=R1 单 Agent 逐字节回退（默认）；true=启用意图路由与领域 Agent。 */
-            private Boolean enabled = false;
-
-            /** 混合并行编排开关：false=多标签轮由主 Agent 单循环串行处理；true=并行编排。 */
-            private Boolean mixedIntentEnabled = false;
-
-            /** 单轮并行子任务上限，超出截断并记诊断（防一句话无限放大 token/QPS）。 */
-            private Integer maxSubtasks = 3;
-
-            /** 单个子任务独立超时（秒）：超时分支以降级话术参与汇总，不拖累其他分支。 */
-            private Integer subtaskTimeoutSeconds = 15;
-        }
-
-        /**
-         * 意图识别与槽位配置。
-         */
-        @Data
-        public static class Intent {
-
-            /** 意图关键词规则表（运营资产）：标签 + 关键词有序列表；代码不内置关键词。 */
-            private List<KeywordRule> rules = new java.util.ArrayList<>();
-
-            /** 小模型上下文补判超时（毫秒）：超时退让规则结果，不阻断主链路。 */
-            private Integer contextResolveTimeoutMs = 2_500;
-
-            /** 弱格式槽位 LLM 抽取开关：false=只用正则/关键词路径。 */
-            private Boolean slotLlmEnabled = true;
-
-            /** 槽位 LLM 抽取超时（毫秒）：超时回退正则/关键词结果。 */
-            private Integer slotLlmTimeoutMs = 2_500;
-
-            /** 会话上文订单号兜底读取的最近用户消息轮数（多实例：每轮查 turn 表，不驻 JVM）。 */
-            private Integer contextOrderWindow = 5;
-
-            /**
-             * 订单号正则（强格式槽位唯一权威）。默认值对齐旧平台 {@code OrderNoPatterns}
-             * 实测口径，兼容四种真实格式：ORD-202611-0038（字母-年月-序号）、
-             * WSF2026091001（2~4 字母+6~12 数字）、N234455（单字母+6~12 数字）、
-             * A100/C846（单字母+恰好 3 位数字，负向断言防吞验证码）。
-             */
-            private String orderNoPattern =
-                    "[A-Za-z]\\d{3}(?!\\d)|[A-Za-z]{1,4}-?\\d{6,12}(?:-\\d{2,6})?";
-
-            /** 寒暄短路话术：安全线（仅 GENERAL 且无任何关键槽位）满足时的模板答复。 */
-            private String chitchatText = "您好，很高兴为您服务～请问有什么可以帮您？";
-
-            /** 寒暄短路判定的最大句长（字符）：超过视为有实质诉求，不走短路。 */
-            private Integer chitchatMaxChars = 10;
-
-            /** 缺订单号时订单/物流分支的澄清话术模板，{tag} 占位会被意图标签替换。 */
-            private String orderClarifyText = "请提供一下订单号（如 ORD-202611-0014），我来帮您查询{tag}。";
-
-            /**
-             * 列表意图关键词（订单号槽位门的正向放行判据）：句中任一子串命中视为列表诉求
-             * （list_orders 按登录身份过滤，无需订单号）。默认对齐旧平台
-             * OrderNoPatterns.isListIntent 四词口径。
-             */
-            private java.util.List<String> listIntentKeywords = java.util.Arrays.asList(
-                    "我的订单", "名下", "订单列表", "全部订单");
-        }
-
-        /**
-         * 意图关键词规则（intent.rules 列表元素）。
-         *
-         * <p>有序表：按列表顺序匹配，一句可命中多条（多标签）；零命中归 GENERAL。
-         */
-        @Data
-        public static class KeywordRule {
-
-            /** 意图标签，如 ORDER / TICKET / GEO / WEATHER / CHITCHAT。 */
-            private String tag;
-
-            /** 关键词列表：句中任一命中即打该标签。 */
-            private List<String> keywords = new java.util.ArrayList<>();
-        }
-
-        /**
-         * 领域定义（domains 列表元素，D-R3-1：绑定 server 连接，不绑定工具名）。
-         */
+        /** 只读详情授权策略。实际名称、入参定义及描述仍取自 MCP 服务。 */
         @Data
         public static class Domain {
+            private boolean enabled;
+            private String agentId;
+            private String label;
+            private String description;
+            private String prompt;
+            private String client;
+            private String field;
+            private String idPattern;
+            private String receiptId;
+            private String receiptStatus;
+            /** 同一对象可选择的其他只读契约，所有字段均须由真实工具及回执核实。 */
+            private java.util.List<ReadContract> additionalReads = java.util.List.of();
+        }
 
-            /** 领域 id（诊断与日志定位用），如 order / ticket / geo。 */
-            private String id;
+        /** 每项仅允许一个受信来源和一个业务参数，不授予跨对象权限。 */
+        @Data
+        public static class ReadContract {
+            private String client;
+            private String field;
+            private String receiptId;
+            private String receiptStatus;
+        }
 
-            /** 该领域承接的意图标签：路由层按标签 → 领域映射，未匹配标签走主 Agent。 */
-            private List<String> tags = new java.util.ArrayList<>();
-
-            /** 绑定的 MCP client id 列表（ai.cs.mcp.clients[].id）：工具集 = 这些 server 的 tools/list 动态全量。 */
-            private List<String> mcpClients = new java.util.ArrayList<>();
-
-            /** 领域排除清单：完整名限定单个来源，旧原名匹配该领域的全部对应工具。 */
-            private List<String> excludeTools = new java.util.ArrayList<>();
-
-            /** 领域 Agent 的工具循环上限（查询类场景 2~3 轮足够，默认 6 收紧止损）。 */
-            private Integer maxIters = 6;
+        /** 实例共享同一配置，跨轮任务状态仅从数据库读取。 */
+        @Data
+        public static class Routing {
+            /** 待补和焦点独立过期，防止无关对话续命。 */
+            private int pendingSeconds = 300;
+            private int focusSeconds = 600;
+            private int focusTurns = 5;
+            /** 首次决策和回复暂存上限。 */
+            private int maxAnswerChars = 32768;
+            /** 挂起远端详情读取时仍须通过路由校验。 */
+            private boolean suspendReads;
+            /** 每轮首批动作数上限。 */
+            private int maxSubtasks = 3;
+            /** 每轮最多可启动的领域子 Agent 数量，零表示只开放直接工具调用。 */
+            private int maxDelegations = 3;
+            /** 一个领域子 Agent 的总时限，包含选工具、远端等待和后续推理。 */
+            private int branchTimeoutSeconds = 15;
+            /** 包含最后一次仅输出结论的推理。 */
+            private int branchMaxIters = 4;
         }
     }
 
@@ -219,36 +151,9 @@ public class AiCsProperties {
          * 主模型全部路径耗尽后的兜底话术（tasks 3.2）。
          *
          * <p>必须是配置中的可读文案，禁止把裸异常堆栈或英文报错抛给用户。
-         * 由网关在降级也失败时返回，轮次据此落失败终态并向用户推送本话术。
+         * 主模型重试耗尽后返回，轮次据此落失败终态并向用户推送本话术。
          */
         private String fallbackText;
-
-        /**
-         * 主模型失败时是否降级到小模型（tasks 3.2）。
-         *
-         * <p>降级走小模型的非流式调用，结果作为答复；若小模型也失败，才用 {@link #fallbackText}。
-         * 关掉时主模型失败直接用兜底话术，便于压测隔离单一端点。
-         */
-        private Boolean degradeToSmall;
-
-        /**
-         * 降级接管的单次调用超时（毫秒，tasks 3.2/3.3 拍板 D3）。
-         *
-         * <p>语义辨析：small.timeout-ms（1500）管的是<b>同步短旁路</b>（守卫复核/意图路由/蒸馏，
-         * 走自建 ModelGateway.callSmall）；本值管的是<b>降级链路</b>——SDK fallbackModel 小模型
-         * 替答用户时的单次调用预算。替答是端到端的一轮回答，1.5s 不够生成，但此时用户已等完
-         * 主链路全程（最坏 45s×3 次尝试+退避），不该再叠长重试，故独立短预算+0 重试，
-         * 失败立即走兜底话术收口。
-         */
-        private Integer fallbackTimeoutMs = 8_000;
-
-        /**
-         * 降级接管的额外重试次数（tasks 3.2/3.3 拍板 D3）。
-         *
-         * <p>固定推荐 0：降级触发时用户已等待主链路全部预算，再重试只会雪上加霜；
-         * flash 级小模型单次 8s 足够，失败即 FALLBACK 话术，给用户确定答复而非无限转圈。
-         */
-        private Integer fallbackMaxRetries = 0;
     }
 
     /**
@@ -560,7 +465,7 @@ public class AiCsProperties {
 
         /**
          * 多 server 列表（R3，D-R3-1）：每个元素是一个独立 MCP server 连接。
-         * 领域 Agent（Agent.domains[].mcp-clients）按 client id 绑定 server，
+         * 主 Agent 按各领域的 client 核实受信来源，
          * 工具集从所绑 server 的 tools/list 动态全量注册——工具名不出现在任何配置里。
          */
         private List<Client> clients = new java.util.ArrayList<>();
@@ -912,7 +817,7 @@ public class AiCsProperties {
 
         /**
          * 总开关。false = 工具不注册，行为与 R2 前逐字节一致（默认，灰度安全）；
-         * true = 主 Agent 与全部领域 Agent 均注册 {@code search_knowledge}。
+         * true = 主 Agent 注册 {@code search_knowledge}。
          */
         private Boolean enabled = Boolean.FALSE;
 
@@ -962,9 +867,7 @@ public class AiCsProperties {
          * 打掉等于「首问必无依据」，且模型会把超时当成「检索不可用」如实告知，
          * 表现为「每次重启后第一问都答不上政策」。
          *
-         * <p><b>上界依据</b>：混合轮分支超时 15s（{@code multi-agent.subtask-timeout-seconds}）。
-         * 一次检索最多 {@code max-attempts} 次尝试加退避（本配置 maxAttempts=2、退避 200ms），
-         * 8000×2+200 仍远小于 15s，不会让单次检索吃满分支预算。
+         * <p>总等待时间还需计入重试与退避。
          */
         private Integer timeoutMs = 8000;
 

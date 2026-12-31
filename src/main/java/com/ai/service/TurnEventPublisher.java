@@ -21,11 +21,8 @@ import org.springframework.stereotype.Service;
  *       用 after=seq 从表里续读补漏，Pub/Sub 丢消息也不会丢答案。</li>
  * </ol>
  *
- * <p><b>seq 全局单调</b>：用 Redis INCR（跨实例原子），不用进程内 AtomicLong——
- * 多 Pod 下进程内计数会重复，导致 uk(turn_id,seq) 冲突与前端乱序（CONSTITUTION §5）。
- *
- * <p><b>落库失败不阻断主链路</b>：诊断/事件属于旁路，落库异常只记日志，
- * 不影响模型答复推送（observability-baseline spec）。
+ * <p>运行中及旧模式事件用 Redis INCR。新版收口后不再产生中间事件，由进度行锁保护，
+ * 正文与终态按已持久化的最后序号递增，在同一事务提交，失败由独立交付进度重试。
  *
  * @author ai-cs-platform
  */
@@ -83,7 +80,7 @@ public class TurnEventPublisher {
             entity.setUpdatedAt(LocalDateTime.now());
             turnEventRepository.save(entity);
         } catch (Exception e) {
-            log.warn("轮次事件落库失败（不阻断推送）：turnId={} seq={} err={}", turnId, seq, e.getClass().getSimpleName());
+            log.warn("事件写入异常 turnId={} seq={} cause={}", turnId, seq, e.getClass().getSimpleName());
         }
 
         // 3) Redis Pub/Sub 实时推送；序列化失败或发布异常不让主链路挂掉
@@ -98,8 +95,22 @@ public class TurnEventPublisher {
         // 4) 渠道回传：在事件唯一出口把 delta/terminal 同步给渠道层（企微）。
         //    此处只在执行该 turn 的实例上运行（轮次租约保证单执行实例），渠道层再经 Redis
         //    频道转发给持连接实例；单个渠道实现异常被内部吞掉，不影响轮次主链路。
-        relayToChannels(turnId, type, payload);
+        relayToChannels(turnId, type, event.getPayload());
         return event;
+    }
+
+    /**
+     * 仅对已提交事件通知。失败必须交给进度表重试，不能当作正常送达。
+     * @param event 已持久化并保留原序号的事件
+     */
+    public void publishCommitted(TurnEvent event) {
+        try {
+            redisTemplate.convertAndSend(RedisKeys.turnEventChannel(event.getTurnId()),
+                    objectMapper.writeValueAsString(event));
+        } catch (Exception failure) {
+            throw new IllegalStateException("终态通知未确认", failure);
+        }
+        relayToChannels(event.getTurnId(), event.getType(), event.getPayload());
     }
 
     /**

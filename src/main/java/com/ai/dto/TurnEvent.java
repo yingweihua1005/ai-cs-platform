@@ -33,15 +33,6 @@ public class TurnEvent {
     /** 事件类型：SSE 心跳保活（不占业务 seq、不落库，seq=0）。 */
     public static final String TYPE_HEARTBEAT = "heartbeat";
 
-    /** 事件类型：混合意图分支开始（载荷含 tag/subtaskSeq）。 */
-    public static final String TYPE_SUBTASK_STARTED = "subtask_started";
-
-    /** 事件类型：混合意图分支结束（载荷含 tag/status/answer）。 */
-    public static final String TYPE_SUBTASK_FINISHED = "subtask_finished";
-
-    /** 事件类型：混合意图最终汇总答案。 */
-    public static final String TYPE_FINAL = "final";
-
     /** 轮次 ID。 */
     private Long turnId;
 
@@ -52,5 +43,6 @@ public class TurnEvent {
     private String type;
 
     /** 事件载荷 JSON：delta 为文本片段，terminal 为终态详情。 */
+    @lombok.ToString.Exclude
     private String payload;
 }

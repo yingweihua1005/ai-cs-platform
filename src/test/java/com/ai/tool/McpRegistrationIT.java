@@ -77,19 +77,17 @@ class McpRegistrationIT {
 
     /** AT-MCP-06：排除规则不污染来源、其他领域和主 Agent，旧原名兼容所有已绑定来源。 */
     private void verifyExclusions(McpToolRegistrar registrar, Toolkit main, CapturedOutput output) {
-        var domain = new AiCsProperties.Agent.Domain();
-        domain.setId("orders");
-        domain.setMcpClients(List.of("first", "second"));
-        domain.setExcludeTools(List.of("first__list_orders", "removed_tool"));
+        var clients = List.of("first", "second");
         Toolkit filtered = new Toolkit();
-        assertEquals(Set.of("first__list_orders"), registrar.registerDomain(filtered, domain));
+        assertEquals(Set.of("first__list_orders"), registrar.registerFiltered(filtered, clients,
+                List.of("first__list_orders", "removed_tool")));
         assertTrue(output.getAll().contains("exclude-tools 引用不存在的工具 removed_tool"));
         assertNull(filtered.getTool("first__list_orders"));
         assertSignedOrderQuery(filtered.getTool("second__list_orders"));
 
-        domain.setExcludeTools(List.of("list_orders"));
         Toolkit legacy = new Toolkit();
-        assertEquals(Set.of("first__list_orders", "second__list_orders"), registrar.registerDomain(legacy, domain));
+        assertEquals(Set.of("first__list_orders", "second__list_orders"),
+                registrar.registerFiltered(legacy, clients, List.of("list_orders")));
         assertEquals(main.getToolNames().size() - 2, legacy.getToolNames().size());
         assertNotNull(main.getTool("first__list_orders"));
         assertNotNull(main.getTool("second__list_orders"));

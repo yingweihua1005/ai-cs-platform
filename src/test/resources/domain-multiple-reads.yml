@@ -1,0 +1,19 @@
+# 隔离测试。两个独立签名客户端提供同一对象的读取能力。
+ai:
+  cs:
+    mcp:
+      clients:
+        - id: main-mcp
+          base-url: ${AICS_MCP_BASE_URL}
+          caller-secret: ${AICS_MCP_CALLER_SECRET}
+        - id: shipments
+          base-url: ${AICS_IT_SECOND_URL}
+          caller-secret: ${AICS_IT_SECOND_SECRET}
+    agent:
+      domains:
+        order:
+          additional-reads:
+            - client: shipments
+              field: orderId
+              receipt-id: orderNo
+              receipt-status: orderStatus

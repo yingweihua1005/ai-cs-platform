@@ -22,11 +22,17 @@ public class TurnSubmitRequest {
     /** 会话 ID；为空表示新建会话。 */
     private Long sessionId;
 
+    /** 客户端实际接收到的追问轮次，必须与同会话紧邻待补匹配，不能作为身份凭据。 */
+    @jakarta.validation.constraints.Positive
+    private Long replyToTurnId;
+
     /** 用户原始提问。长度上限由校验注解约束，超长输入在进入模型前被拒。 */
     @NotBlank(message = "提问内容不能为空")
+    @lombok.ToString.Exclude
     private String message;
 
     /** 客户端幂等键：网络重试携带相同键 MUST 返回同一 turnId，不重复执行模型。 */
     @NotBlank(message = "幂等键不能为空")
+    @lombok.ToString.Exclude
     private String idempotencyKey;
 }
