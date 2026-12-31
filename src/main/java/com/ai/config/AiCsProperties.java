@@ -72,6 +72,9 @@ public class AiCsProperties {
     /** 多智能体编排配置（R3）：意图路由 + 领域 Agent + 混合并行编排，总开关默认关闭。 */
     private Agent agent = new Agent();
 
+    /** 知识检索配置（R2）：以 HTTP 客户端方式调用 8083 的 RAG 能力，总开关默认关闭。 */
+    private Knowledge knowledge = new Knowledge();
+
     /**
      * 多智能体编排配置（R3，design.md §11）。
      *
@@ -886,5 +889,105 @@ public class AiCsProperties {
 
         /** SSE 心跳间隔（毫秒）。 */
         private Integer sseHeartbeatMs;
+    }
+
+    /**
+     * 知识检索配置（R2）。
+     *
+     * <p><b>边界（CONSTITUTION §10）</b>：本段只描述「怎么调用 8083」，不描述任何检索算法。
+     * 平台<b>不做</b>向量化 / embedding / 建索引 / 分块 / rerank / 知识存储——那些全在 8083
+     * 内部。因此本段<b>没有任何存储地址字段</b>，唯一的远端地址是 {@link #baseUrl}。
+     * 与 {@link Memory}（M2 长期记忆，自有 ES 索引 {@code aics-ltm-v1}）是两条独立通道，
+     * 互不读配置、互不共用客户端。
+     *
+     * <p><b>总开关语义</b>：{@code enabled=false}（默认）时工具不注册，Agent 工具集与本变更
+     * 前逐字节一致（灰度回退）；{@code true} 时 {@link StartupConfigValidator} 强制校验凭证与
+     * 数值项，缺失即启动失败（fail-fast）。
+     *
+     * <p><b>取值单一来源</b>：{@link #topK} 与 {@link #budget} 是 8083 请求体的唯一取值来源，
+     * 客户端方法签名不接收这两个参数、工具 schema 也不暴露给模型（design §2 D-R2-4，用户拍板）。
+     */
+    @Data
+    public static class Knowledge {
+
+        /**
+         * 总开关。false = 工具不注册，行为与 R2 前逐字节一致（默认，灰度安全）；
+         * true = 主 Agent 与全部领域 Agent 均注册 {@code search_knowledge}。
+         */
+        private Boolean enabled = Boolean.FALSE;
+
+        /** 8083 知识库服务地址（如 http://127.0.0.1:8083）。平台唯一的知识来源。 */
+        private String baseUrl;
+
+        /**
+         * 调用方标识（对应 8083 {@code kb_client.client_key}，本变更复用 {@code cs-client}）。
+         *
+         * <p>非密钥，但与 {@link #clientSecret} 成对使用；仍排除出 toString 以免排障日志里
+         * 出现「半个凭证」。
+         */
+        @ToString.Exclude
+        private String clientKey;
+
+        /**
+         * 调用方密钥（对应 8083 {@code kb_client.client_secret}，本变更复用 8080 工程同一份）。
+         *
+         * <p>{@code @ToString.Exclude} 必须保留：本类由 {@code @Data} 生成 toString，
+         * 不排除会让密钥随配置对象打印进日志（CONSTITUTION §3 禁止密钥入日志）。
+         */
+        @ToString.Exclude
+        private String clientSecret;
+
+        /**
+         * 召回条数，恒由本配置决定（模型与工具层都改不了）。
+         *
+         * <p>8083 侧夹取到 {@code [1,10]}（实测传 99 返回 10）。默认 5。
+         */
+        private Integer topK = 5;
+
+        /**
+         * 证据块总字符预算，恒由本配置决定。
+         *
+         * <p>8083 侧夹取到 {@code [200,20000]}（实测传 99999 返回 20000），默认值 4000。
+         * <b>不能设太小</b>：8083 的 {@code MIN_BLOCK_CHARS=100} 决定预算不足以容纳一个完整块
+         * （header + 100 字符正文）时该块被<b>丢弃而非截断</b>，会导致本该召回的证据凭空消失。
+         */
+        private Integer budget = 4000;
+
+        /**
+         * 单次检索超时（毫秒）。默认 8000。
+         *
+         * <p><b>为什么不是 3000</b>（2026-12-31 实测取证）：同一 query 连续 8 次检索，
+         * 热态耗时 394~433ms，但<b>冷启动首调 4791ms</b>（8083 侧 ES/模型首次加载）。
+         * 3000 的默认值会在冷启动时必然超时——而那一调正好是最需要知识的第一问，
+         * 打掉等于「首问必无依据」，且模型会把超时当成「检索不可用」如实告知，
+         * 表现为「每次重启后第一问都答不上政策」。
+         *
+         * <p><b>上界依据</b>：混合轮分支超时 15s（{@code multi-agent.subtask-timeout-seconds}）。
+         * 一次检索最多 {@code max-attempts} 次尝试加退避（本配置 maxAttempts=2、退避 200ms），
+         * 8000×2+200 仍远小于 15s，不会让单次检索吃满分支预算。
+         */
+        private Integer timeoutMs = 8000;
+
+        /** 单次检索最大尝试次数（含首次）。仅对暂时性故障重试；401/4100/429 不重试。 */
+        private Integer maxAttempts = 2;
+
+        /**
+         * 每租户每分钟检索次数上限（Redis 共享计数，多实例合并生效）。
+         *
+         * <p>与 8083 侧 {@code cs-client} 的 {@code qps=100} 是两层不同粒度的保护：
+         * 本项防单租户打满共享配额，不影响其他租户。
+         */
+        private Integer maxPerMinute = 60;
+
+        /** 每租户并发检索上限（Redis 共享计数）。防慢查询堆积拖垮轮次线程。 */
+        private Integer maxConcurrent = 8;
+
+        /**
+         * 知识空间 id（8083 的 {@code kb} 参数）。
+         *
+         * <p>留空（默认 null）表示不传该字段，由 8083 按调用方租户可见范围全量检索。
+         * <b>不暴露给模型</b>：模型不知道空间 id、也不允许选空间（spec Req 6）。
+         */
+        private String kb;
     }
 }

@@ -247,6 +247,41 @@ ai:
       # V12 有效期链路：SESSION_BOUND / scope=SESSION 且未显式给 expiresAt 时按此 TTL 归档（默认 24h）
       session-memory-ttl-ms: ${AICS_MEMORY_SESSION_TTL_MS:86400000}
 
+    knowledge:
+      # 知识检索（R2）：以 HTTP 客户端方式调用 8083 的 RAG 能力，平台侧零 RAG 实现
+      # （不做向量化/embedding/建索引/分块/rerank/知识存储，那些全在 8083 内部）。
+      # 与上面 memory 段（M2 长期记忆，自有 ES 索引 aics-ltm-v1）是两条独立通道，互不读配置。
+      # 总开关默认 false：关闭时工具不注册，Agent 工具集与 R2 前逐字节一致（灰度回退）。
+      enabled: ${AICS_KNOWLEDGE_ENABLED:false}
+      # 8083 知识库服务地址（平台唯一知识来源；本段无任何存储地址字段）
+      base-url: ${AICS_KNOWLEDGE_BASE_URL:http://127.0.0.1:8083}
+      # 复用 8083 kb_client 已注册的 cs-client（不新建调用方、不签发新 token）。
+      # 密钥禁止写入版本库：本文件只留环境变量占位，无默认值；enabled=true 时缺失即启动失败。
+      client-key: ${AICS_KNOWLEDGE_CLIENT_KEY:cs-client}
+      client-secret: ${KB_CS_SECRET:}
+      # 召回条数：恒取本配置，模型与工具层都改不了（工具 schema 只有 query）。
+      # 8083 侧夹取 [1,10]（实测传 99 返回 10）。
+      top-k: ${AICS_KNOWLEDGE_TOP_K:5}
+      # 证据块总字符预算：恒取本配置。8083 侧夹取 [200,20000]（实测传 99999 返回 20000）。
+      # 不能设太小：8083 的 MIN_BLOCK_CHARS=100 决定预算不足容纳完整块时该块被丢弃而非截断。
+      budget: ${AICS_KNOWLEDGE_BUDGET:4000}
+      # 单次检索超时（毫秒）。
+      # 实测分布（2026-12-31，同一 query 连续 8 次）：热态 394~433ms；**冷启动首调 4791ms**
+      # （8083 侧 ES/模型首次加载）。默认值 8000：冷启动首调不能被平台超时打掉——
+      # 那一调正好是最需要知识的第一问，打掉等于「首问必无依据」。
+      # 上界依据：混合轮分支超时 15s（multi-agent.subtask-timeout-seconds），
+      # 一次检索最多 max-attempts=2 次尝试 + 退避 200ms，8000*2+200 仍远小于 15s。
+      timeout-ms: ${AICS_KNOWLEDGE_TIMEOUT_MS:8000}
+      # 最大尝试次数（含首次）：仅对暂时性故障重试；401/4100/429 不重试
+      max-attempts: ${AICS_KNOWLEDGE_MAX_ATTEMPTS:2}
+      # 每租户每分钟检索上限（Redis 共享计数，多实例合并生效）
+      max-per-minute: ${AICS_KNOWLEDGE_MAX_PER_MINUTE:60}
+      # 每租户并发检索上限（Redis 共享计数）：防慢查询堆积拖垮轮次线程
+      max-concurrent: ${AICS_KNOWLEDGE_MAX_CONCURRENT:8}
+      # 知识空间 id：留空=不传该字段，由 8083 按调用方租户可见范围全量检索。
+      # 不暴露给模型（spec Req 6：模型不知道空间 id，也不允许选空间）。
+      kb: ${AICS_KNOWLEDGE_KB:}
+
     distillation:
       # 会话蒸馏（M3）：空闲超时 → 关闭会话 → 异步小模型蒸馏成摘要 + 0~3 条长期记忆。
       # 全部有默认值、非 fail-fast；复用 M2 的 ES/embedding 与小模型端点，不新增外部依赖。

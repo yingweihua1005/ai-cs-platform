@@ -98,6 +98,8 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final TurnCancelService turnCancelService;
     /** SSE 心跳（tasks 2.6）：连接级保活帧，模型生成静默期防代理掐断。 */
     private final SseHeartbeat sseHeartbeat;
+    /** 知识检索诊断收集器（R2 D-R2-6）：工具线程入队、链路层轮次收口统一写 DB。 */
+    private final com.ai.knowledge.KnowledgeDiagnostics knowledgeDiagnostics;
 
     /** 与分离式共用同一个有界执行池：任务时长画像一致（模型生成期），容量语义统一。 */
     @Qualifier("turnExecutor")
@@ -459,6 +461,18 @@ public class TurnChatServiceImpl implements TurnChatService {
                 emitter.complete();
             }
         } finally {
+            // R2 知识检索诊断收口（D-R2-6）：必须放在 finally 而不是各终态分支里——
+            // ① 单标签轮与混合轮（join 之后）都在这里，此时写 detail_json 不会有并行分支并发写；
+            // ② 覆盖正常/取消/异常全部路径，分支执行体 streamAgent 里一律不 flush
+            //    （混合轮并行分支并发写会互相覆盖，putArray 是替换语义）。
+            // unregister 兜底：flushTurn 已原子取走条目，这里再清一次只为覆盖
+            // 「走到 flush 之前就异常」的极端路径，防止条目残留。
+            // 必须在 TenantContext.clear() 之前：诊断落库依赖 MyBatis 租户拦截器读到的身份。
+            try {
+                knowledgeDiagnostics.flushTurn(turnId, tenantId, sessionId, identity.getUserId());
+            } finally {
+                knowledgeDiagnostics.unregister(turnId);
+            }
             // 先停看门狗再释放租约，避免释放后续期一个已释放的租约
             if (leaseWatchdog != null) {
                 leaseWatchdog.stop();

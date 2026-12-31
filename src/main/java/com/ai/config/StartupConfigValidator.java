@@ -43,6 +43,18 @@ public class StartupConfigValidator implements InitializingBean {
     private static final java.util.regex.Pattern MCP_CLIENT_ID =
             java.util.regex.Pattern.compile("[a-zA-Z0-9_-]{1,61}");
 
+    /**
+     * 8083 侧 topK 夹取上限（实测传 99 返回 10）。配超过它只是被静默夹取，
+     * 会造成「配置值 ≠ 实际生效值」的排障陷阱，因此启动期显式拒绝。
+     */
+    private static final int KB_TOP_K_MAX = 10;
+
+    /**
+     * 8083 侧 budget 夹取下限（实测夹取到 [200,20000]）。低于它会因 8083 的
+     * {@code MIN_BLOCK_CHARS=100} 加上块头部而丢弃全部证据块——配了等于没配。
+     */
+    private static final int KB_BUDGET_MIN = 200;
+
     /** 平台类型化配置。 */
     private final AiCsProperties properties;
 
@@ -54,6 +66,9 @@ public class StartupConfigValidator implements InitializingBean {
 
     /** ES 派生索引（M2）：启用时做 ping + 幂等 bootstrap。 */
     private final EsLtmStore esLtmStore;
+
+    /** 8083 知识检索客户端（R2）：启用时做真实探活，不可达或凭证错误即启动失败。 */
+    private final com.ai.knowledge.KnowledgeClient knowledgeClient;
 
     /**
      * 外部审核 SPI 的延迟查找（守卫增强 §6.5）：enabled=true 时容器必须存在实现 bean。
@@ -136,6 +151,12 @@ public class StartupConfigValidator implements InitializingBean {
             requirePositive(memory.getEmbeddingTimeoutMs(), "ai.cs.memory.embedding-timeout-ms", missing);
         }
 
+        // ---- 知识检索（R2）：启用时凭证与数值项必须齐全 ----
+        // 与 M2 同款语义：不允许「配了 enabled=true 但缺地址/凭证」却静默以「无知识」模式启动——
+        // 那会让模型在没有 search_knowledge 的情况下按知识段提示词去回答政策问题，直接变成编造。
+        // 关掉 enabled 是显式的灰度回退选择（行为与 R2 前逐字节一致），不校验。
+        validateKnowledge(missing);
+
         // ---- 企微渠道：仅在启用时要求凭证，避免未接入渠道的环境无法启动 ----
         if (Boolean.TRUE.equals(properties.getWecom().getEnabled())) {
             requireText(properties.getWecom().getBotId(), "ai.cs.wecom.bot-id", missing);
@@ -187,10 +208,68 @@ public class StartupConfigValidator implements InitializingBean {
                     properties.getMemory().getEsIndex(), properties.getMemory().getEmbeddingModel());
         }
 
+        // ---- 知识检索（R2）真实探活：配置齐全但 8083 不可达/凭证错误也必须启动期暴露 ----
+        // 探活走无检索副作用的 related-cases 端点（同样过 ApiKeyFilter 验凭证）。
+        // 放在 missing 校验之后：配置本身就不合法时不必再打一次网络请求。
+        if (Boolean.TRUE.equals(properties.getKnowledge().getEnabled())) {
+            knowledgeClient.probe();
+            log.info("知识检索依赖探活通过：8083 {}（clientKey={}，凭证不打印）",
+                    properties.getKnowledge().getBaseUrl(),
+                    properties.getKnowledge().getClientKey());
+        }
+
         log.info("启动配置校验通过：模型主/小档、MCP、基础设施、容量参数均已就绪；"
-                        + "长期记忆 enabled={}（embDims={}/topK={}），企微渠道 enabled={}",
+                        + "长期记忆 enabled={}（embDims={}/topK={}），知识检索 enabled={}，企微渠道 enabled={}",
                 properties.getMemory().getEnabled(), properties.getMemory().getEmbeddingDims(),
-                properties.getMemory().getTopK(), properties.getWecom().getEnabled());
+                properties.getMemory().getTopK(), properties.getKnowledge().getEnabled(),
+                properties.getWecom().getEnabled());
+    }
+
+    /**
+     * 校验知识检索配置（R2）。
+     *
+     * <p>{@code enabled=false} 时整体跳过：这是显式的灰度回退选择，行为必须与 R2 前逐字节一致，
+     * 不应因为「没配 8083 地址」而启动失败。
+     *
+     * <p>{@code enabled=true} 时分两类校验：
+     * <ul>
+     *   <li><b>缺失即不可用</b>：{@code base-url} / {@code client-key} / {@code client-secret}
+     *       必须非空白——缺凭证时 8083 一律 401，表现为「全平台无知识」且模型会开始编造政策；</li>
+     *   <li><b>有默认值但配错就出事</b>：{@code top-k} / {@code budget} / {@code timeout-ms} /
+     *       {@code max-attempts} / {@code max-per-minute} / {@code max-concurrent} 必须为正整数。
+     *       尤其 {@code budget}：8083 的 {@code MIN_BLOCK_CHARS=100} 决定预算不足以容纳一个完整块时
+     *       该块被<b>丢弃而非截断</b>，配成极小值会让本该召回的证据凭空消失。</li>
+     * </ul>
+     *
+     * <p>只打键名不打值：{@code client-secret} 是密钥，{@code base-url} 可能含内网拓扑信息。
+     *
+     * @param missing 缺失项收集器
+     */
+    private void validateKnowledge(List<String> missing) {
+        AiCsProperties.Knowledge knowledge = properties.getKnowledge();
+        if (knowledge == null || !Boolean.TRUE.equals(knowledge.getEnabled())) {
+            return;
+        }
+        requireText(knowledge.getBaseUrl(), "ai.cs.knowledge.base-url", missing);
+        requireText(knowledge.getClientKey(), "ai.cs.knowledge.client-key", missing);
+        requireText(knowledge.getClientSecret(), "ai.cs.knowledge.client-secret", missing);
+        requirePositive(knowledge.getTopK(), "ai.cs.knowledge.top-k", missing);
+        requirePositive(knowledge.getBudget(), "ai.cs.knowledge.budget", missing);
+        requirePositive(knowledge.getTimeoutMs(), "ai.cs.knowledge.timeout-ms", missing);
+        requirePositive(knowledge.getMaxAttempts(), "ai.cs.knowledge.max-attempts", missing);
+        requirePositive(knowledge.getMaxPerMinute(), "ai.cs.knowledge.max-per-minute", missing);
+        requirePositive(knowledge.getMaxConcurrent(), "ai.cs.knowledge.max-concurrent", missing);
+        // 召回条数上限：8083 侧夹取到 [1,10]，配超过 10 只是被静默夹取，
+        // 但会让「配置值 ≠ 实际生效值」这类排障陷阱出现——显式拒绝而不是悄悄生效。
+        if (knowledge.getTopK() != null && knowledge.getTopK() > KB_TOP_K_MAX) {
+            missing.add("ai.cs.knowledge.top-k（8083 侧夹取到 [1," + KB_TOP_K_MAX
+                    + "]，超过 " + KB_TOP_K_MAX + " 不会生效）");
+        }
+        // 预算下限：8083 的 MIN_BLOCK_CHARS=100 加上块头部，低于 200 必然丢弃全部块
+        if (knowledge.getBudget() != null && knowledge.getBudget() < KB_BUDGET_MIN) {
+            missing.add("ai.cs.knowledge.budget（8083 侧夹取到 [" + KB_BUDGET_MIN
+                    + ",20000]，低于 " + KB_BUDGET_MIN + " 会丢弃全部证据块）");
+        }
     }
 
     /**

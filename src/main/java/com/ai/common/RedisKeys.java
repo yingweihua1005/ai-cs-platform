@@ -70,6 +70,12 @@ public final class RedisKeys {
     /** 轮次取消广播频道（固定频道，非按 turnId 分片）：消息体带 turnId，所有执行 Pod 订阅（tasks 2.10）。 */
     public static final String TURN_CANCEL_CHANNEL = PREFIX + "turn:cancel:channel";
 
+    /** 知识检索频率计数前缀（R2），后接 tenantId:分钟窗口：INCR + 首次 PEXPIRE，多实例合并生效。 */
+    public static final String KNOWLEDGE_RATE = PREFIX + "rate:knowledge:";
+
+    /** 知识检索并发计数前缀（R2），后接 tenantId：acquire 时 INCR、release 时 DECR，25h TTL 兜底自愈。 */
+    public static final String KNOWLEDGE_CONCURRENT = PREFIX + "concurrent:knowledge:";
+
     /** 本轮召回命中 id 的跨线程传递（M2）：后接 userKey:sessionId，短 TTL 自动清理。
      *  SDK 内部会复制 RuntimeContext（buildMergedRuntimeContext），ctx.put 无法回传给调用方，
      *  故走 Redis 共享存储——天然跨线程/跨实例，符合多实例铁律。 */
@@ -156,5 +162,26 @@ public final class RedisKeys {
     /** 轮次取消标志键：按 turnId 分片，SET NX EX 写入、执行方轮询读取（tasks 2.10）。 */
     public static String turnCancel(long turnId) {
         return TURN_CANCEL + turnId;
+    }
+
+    /**
+     * 知识检索频率计数键（R2）：租户 + 分钟窗口分桶，天然滚动、跨实例合并。
+     *
+     * @param tenantId    租户 ID（按租户隔离，单租户打满不影响其他租户）
+     * @param minuteBucket 分钟桶，{@code System.currentTimeMillis() / 60000}
+     * @return Redis 键
+     */
+    public static String knowledgeRate(long tenantId, long minuteBucket) {
+        return KNOWLEDGE_RATE + tenantId + ":" + minuteBucket;
+    }
+
+    /**
+     * 知识检索并发计数键（R2）：租户维度在途检索数。
+     *
+     * @param tenantId 租户 ID
+     * @return Redis 键
+     */
+    public static String knowledgeConcurrent(long tenantId) {
+        return KNOWLEDGE_CONCURRENT + tenantId;
     }
 }

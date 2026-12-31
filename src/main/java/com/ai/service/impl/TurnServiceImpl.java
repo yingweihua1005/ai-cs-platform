@@ -90,6 +90,8 @@ public class TurnServiceImpl implements TurnService {
     private final TokenUsageService tokenUsageService;
     /** 轮次取消服务（tasks 2.10）：取消终态收口时清理 turn 级取消标志。 */
     private final TurnCancelService turnCancelService;
+    /** 知识检索诊断收集器（R2 D-R2-6）：工具线程入队、链路层轮次收口统一写 DB。 */
+    private final com.ai.knowledge.KnowledgeDiagnostics knowledgeDiagnostics;
 
     @Qualifier("turnExecutor")
     private final ThreadPoolTaskExecutor turnExecutor;
@@ -198,6 +200,9 @@ public class TurnServiceImpl implements TurnService {
                              String traceId, Long tenantId) {
         String leaseToken = null;
         boolean slotHeld = true;
+        // R2 知识检索诊断收口用的会话 ID 快照：finally 里不再读 DB（那时轮次可能已被并发方收口），
+        // 读到 null 说明本轮在取会话 ID 之前就异常了——那种情况下不可能发生过检索，finally 直接跳过 flush。
+        Long knowledgeDiagSessionId = null;
         // 2026-12-12 修复 3：看门狗在轮次执行期持续续租，防止超过租约 TTL 后被另一实例接管
         SessionLease.Watchdog leaseWatchdog = null;
         try {
@@ -212,6 +217,7 @@ public class TurnServiceImpl implements TurnService {
 
             // 1) 原子获取会话租约（多实例只有一个成功）
             long sessionId = turnRepository.getById(turnId).getSessionId();
+            knowledgeDiagSessionId = sessionId;
             Duration ttl = Duration.ofMillis(properties.getCapacity().getSessionLeaseTtlMs());
             leaseToken = sessionLease.tryAcquire(sessionId, ttl);
             if (leaseToken == null) {
@@ -429,6 +435,22 @@ public class TurnServiceImpl implements TurnService {
             log.error("轮次执行异常：turnId={} err={}", turnId, e.getClass().getSimpleName(), e);
             failTurn(turnId, tenantId, e instanceof BizException biz ? biz.getErrorCode().getCode() : ErrorCode.INTERNAL_ERROR.getCode());
         } finally {
+            // R2 知识检索诊断收口（D-R2-6）：必须放在 finally 而不是各终态分支里——
+            // ① 单标签轮与混合轮（join 之后）都在这里，此时写 detail_json 不会有并行分支并发写；
+            // ② 覆盖正常/取消/异常全部路径，分支执行体 streamAgent 里一律不 flush
+            //    （混合轮并行分支并发写会互相覆盖，putArray 是替换语义）。
+            // sessionId 为 null 表示本轮在取会话 ID 前就异常了，不可能发生过检索，直接跳过。
+            // 必须在 TenantContext.clear() 之前：诊断落库依赖 MyBatis 租户拦截器读到的身份。
+            try {
+                if (knowledgeDiagSessionId != null) {
+                    knowledgeDiagnostics.flushTurn(turnId, tenantId, knowledgeDiagSessionId,
+                            identity.getUserId());
+                }
+            } finally {
+                // unregister 兜底：flushTurn 已原子取走条目，这里再清一次只为覆盖
+                // 「走到 flush 之前就异常」的极端路径，防止条目残留
+                knowledgeDiagnostics.unregister(turnId);
+            }
             // 5) 先停看门狗（避免 release 后看门狗再续一个已释放的租约），再释放租约与配额
             if (leaseWatchdog != null) {
                 leaseWatchdog.stop();

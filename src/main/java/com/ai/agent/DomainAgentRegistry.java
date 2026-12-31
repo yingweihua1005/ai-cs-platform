@@ -80,6 +80,16 @@ public class DomainAgentRegistry {
     /** 跨会话摘要查询（2026-12-12）：领域 Agent 与主 Agent 共用同一摘要注入语义。 */
     private final com.ai.service.SessionSummaryQueryService sessionSummaryQueryService;
 
+    /**
+     * 平台自研知识检索工具（R2）：总开关开启时注册进每个领域 Agent。
+     *
+     * <p>注册点在 {@code mcpToolRegistrar.registerDomain} <b>之后</b>——因此<b>不受</b>
+     * 领域 {@code exclude-tools} 过滤影响：{@code exclude-tools} 的语义是「禁用本领域不该看到的
+     * MCP server 工具」，而 {@code search_knowledge} 是平台自研本地工具、不是 MCP 工具，
+     * 用 MCP 的黑名单去禁它属于语义错配（D3 用户拍板：领域 Agent 也挂）。
+     */
+    private final com.ai.knowledge.KnowledgeTools knowledgeTools;
+
     /** 注入诊断服务（V12）：摘要注入写 trace，与主 Runtime 同表，经 service 访问。 */
     private final com.ai.service.MemoryDiagnosticsService memoryDiagnosticsService;
 
@@ -133,6 +143,14 @@ public class DomainAgentRegistry {
         Toolkit toolkit = new Toolkit();
         Set<String> excluded = mcpToolRegistrar.registerDomain(toolkit, domain);
 
+        // R2 知识检索：总开关开启时挂 search_knowledge（D3 用户拍板：领域 Agent 也挂）。
+        // 放在 registerDomain 之后注册：exclude-tools 只作用于 MCP 工具，不该屏蔽平台自研本地工具。
+        // 本地工具沿用 @Tool(name=...) 原名，不带 MCP 客户端前缀。
+        boolean knowledgeEnabled = Boolean.TRUE.equals(properties.getKnowledge().getEnabled());
+        if (knowledgeEnabled) {
+            toolkit.registerTool(knowledgeTools);
+        }
+
         // 领域 Agent 保持独立的系统提示、迭代上限和工具集。
         AiCsProperties.Model model = properties.getModel();
         OpenAIChatModel primary = buildModel(model.getPrimary());
@@ -162,7 +180,8 @@ public class DomainAgentRegistry {
         HarnessAgent agent = HarnessAgent.builder()
                 .name(domain.getId() + "-agent")
                 .description("领域智能体：" + domain.getId())
-                .sysPrompt(domainPrompt(domain))
+                .sysPrompt(domainPrompt(domain) + (knowledgeEnabled
+                        ? com.ai.knowledge.KnowledgePrompt.SEGMENT : ""))
                 .model(primary)
                 .fallbackModel(buildModel(model.getSmall()))
                 .distributedStore(sharedStore())

@@ -158,14 +158,40 @@ URL 中的凭证、query 原文（query 可能含 PII）。原因分类与诊断
 - **写入侧**（工具线程）：`record(turnId, 记录)`——从 `RuntimeContext` 取 `turnId`
   （`HarnessAgentRuntime.java:520` 已 `ctx.put("turnId", turnId)`，工具线程读得到），
   入队。无 `turnId`（离线工具调试）时丢弃并 WARN，不影响检索本身。
-- **收口侧**（轮次执行线程）：与 `ToolCallCollector.flush()` 同一时机
-  （`HarnessAgentRuntime.java:616-623` 工具节点落库处）调 `flush(turnId)`，
-  取出全部记录交 `DiagnosticRecorder.recordNode` 写入 `knowledge` 数组，随后注销该 turnId。
+- **收口侧**（**链路层轮次执行线程**，2026-12-31 实现期修正落点）：在链路层的
+  轮次收口 `finally` 里调 `flushTurn(turnId, tenantId, sessionId, userId)`，
+  取出全部记录交 `DiagnosticRecorder.recordNode` 写入 `knowledge` 数组，随后 `unregister`。
+  **不在 `streamAgent` 内收口**——见下方「实现期修正：收口点从 `streamAgent` 移到链路层」。
 - **混合轮**：分支线程只入队（按 turnId，天然跨分支汇聚），**不写 DB**；
-  写入由轮次执行线程在 join 汇合后统一执行——满足 §5「不在分支线程并发写同一行」。
+  写入由链路层在 join 汇合后统一执行——满足 §5「不在分支线程并发写同一行」。
 - **生命周期与容量**：条目随轮次注册/注销；单 turn 记录数上限 50（与
   `ToolCallCollector.MAX_NODES` 同款防御性上限）；`finally` 中必须注销
   （正常/异常/取消三路径，与 `RunningTurnRegistry.unregister` 同款纪律）。
+
+**实现期修正：收口点从 `streamAgent` 移到链路层（2026-12-31）**
+
+原设计写「与 `ToolCallCollector.flush()` 同一收口点（`HarnessAgentRuntime.java:616-623`）」，
+实现期核实后**该落点不成立**：`streamAgent` 是**分支级**执行体——混合轮的并行分支
+（`TurnChatServiceImpl.executeMixedSse` / `TurnServiceImpl.executeMixedTurn` 的
+`SubtaskExecutor`）全都在它里面跑。若在 `streamAgent` 内 flush，并行分支会并发写同一行
+`detail_json`，正好踩中被否方案里那条「`putArray` 是替换语义、互相覆盖」。
+
+修正后的落点（两条链路一致）：
+
+| 链路 | 收口位置 | 为什么安全 |
+|---|---|---|
+| 合并式 `TurnChatServiceImpl.executeBound` | `finally`，在 `TenantContext.clear()` **之前** | 单标签轮同步返回后；混合轮在 `executeMixedSse` 内 join 之后；两条路径都必经 `finally` |
+| 分离式 `TurnServiceImpl.executeTurn` | `finally`，在 `TenantContext.clear()` **之前** | 同上；`sessionId` 在取租约时快照，finally 不再读 DB |
+
+放在 `finally` 而非各终态分支的三个理由：① 覆盖正常/取消/异常/CAS 未命中**全部**路径
+（各终态分支都有提前 `return`，逐处埋点必漏）；② 混合轮天然在 join 之后；
+③ 必须在 `TenantContext.clear()` 之前——诊断落库依赖 MyBatis 租户拦截器读到的身份。
+
+**残留条目的有界自愈**（实现期补）：混合轮分支超时被编排器降级后，底层任务可能仍在跑并
+**迟到入队**（此时链路层已 flush + unregister）。迟到的记录会重新建出一个没人清理的条目，
+因此注册表用 `ConcurrentSkipListMap` 按 turnId 有序存放，超过 512 条时**淘汰最小（最老）的
+turnId**——turnId 自增，最小即最老，淘汰它不会误伤在途轮次。有这道上限后，最坏情况只是
+丢诊断（观测降级），不会内存泄漏。
 
 **为什么不违反「无 JVM 内存态」红线**：CONSTITUTION §4.1 禁止的是「需要全局一致的状态放进程内存」。
 本收集器的条目生命周期 = 一次轮次执行，不承载跨请求的计数/窗口/去重/限流；
@@ -281,14 +307,16 @@ Pod 崩溃时随进程消失，诊断数据本就只是观测证据（DB 里的 
 1. **工具线程**：`KnowledgeDiagnostics.record(turnId, 记录)` 只把记录入队到 per-turn 的
    `ConcurrentLinkedQueue`；`turnId` 从 `RuntimeContext` 读（`HarnessAgentRuntime.java:520`
    已 `ctx.put("turnId", turnId)`）；读不到 turnId 时丢弃该条并 WARN。
-2. **轮次执行线程**：`HarnessAgentRuntime.java:616-623` 的 `toolCollector.flush()` 同一收口
-   点追加 `knowledgeDiagnostics.flush(turnId)`，由它统一调 `DiagnosticRecorder.recordNode`
-   写入；随后在收口 `finally` 调 `unregister(turnId)` 注销条目（正常/异常/取消三路径都要注销）。
+2. **链路层轮次执行线程**：`finally` 里调 `flushTurn(turnId, tenantId, sessionId, userId)`
+   统一写 `DiagnosticRecorder.recordNode`，随后 `unregister(turnId)` 兜底清理
+   （正常/异常/取消三路径都经 `finally`，逐终态分支埋点必漏）。
+   **不在 `streamAgent` 内 flush**——它是分支级执行体，混合轮并行分支并发写会互相覆盖
+   （落点修正理由见 §2 D-R2-6「实现期修正」）。
 
 混合轮（多分支并行）的并行分支线程**只入队、不写 DB**——`turnId` 天然跨分支汇聚，join 汇合
-后由轮次线程一次性写入，规避 `DiagnosticRecorder.putArray` 的替换语义导致的互相覆盖
+后由链路层一次性写入，规避 `DiagnosticRecorder.putArray` 的替换语义导致的互相覆盖
 （`DiagnosticRecorder.java:302-310` 已明确该风险）。单 turn 记录数上限 50，与
-`ToolCallCollector.MAX_NODES` 对齐。
+`ToolCallCollector.MAX_NODES` 对齐；注册表条目数上限 512（超限淘汰最老 turnId）。
 
 ```json
 "knowledge": [
@@ -356,6 +384,8 @@ Pod 崩溃时随进程消失，诊断数据本就只是观测证据（DB 里的 
 | 19 | ArchUnit 规则③：`com.ai.knowledge` 若依赖 repository 会违规 | `ArchConventionsTest.java:81-84`（白名单为 service / repository / agent / channel / config） |
 | 20 | 8083 检索有 L5 答案缓存（`trace.cacheHit` 可观测） | `KnowledgeRetrievalService.java:119-125` |
 | 21 | R3 已合入 main | `git log`：`e984e90 merge: 合并 R3 意图路由与多智能体编排` |
+| 22 | **探活端点的鉴权失败必须立即终止、不得进重试循环**（2026-12-31 实现期实测发现） | 初版把 401/403 的 `throw` 写在 `try` 块内，被 `catch (Exception)` 吞掉转成「可重试失败」——注释写「凭证错误不重试」而实现重试 3 次，且最终异常只打 `getClass().getSimpleName()`，把「请核对 KB_CS_SECRET」这个唯一运维线索丢了。已改为：状态码判定移出 `try`（只有网络层故障才重试），并抽出 `sleepBetweenProbes` 让两条重试分支共用退避与中断处理。两条单测分别锁死「401 只打一次」与「500 重试满 3 次」 |
+| 23 | 8083 冷启动首调耗时远超热态（2026-12-31 连续 8 次实测） | 冷启动首调 `elapsedMs=4791`（端到端 4.93s），热态第 2~8 次 394~433ms。据此把 `timeout-ms` 默认由 3000 改为 8000，并把 TCP 连接超时与请求超时解耦（`CONNECT_TIMEOUT_MS=2000` 固定），理由见 §11.2 Q5 |
 
 **前置缺口（需在实现期处理，非阻塞）**：
 
@@ -457,8 +487,27 @@ Pod 崩溃时随进程消失，诊断数据本就只是观测证据（DB 里的 
 | Q2 | `budget` 默认值 | 4000 字符（8083 `DEFAULT_BUDGET`） | 单次注入的上下文体积 |
 | Q3 | 平台侧每租户检索频率上限 | 60 次/分钟 | 与 8083 qps=100 的关系（§8） |
 | Q4 | 平台侧每租户并发检索上限 | 8 | 慢查询堆积保护 |
-| Q5 | 单次检索超时 | 3000ms（实测 8083 耗时 440~1105ms，留 2~3 倍余量；超时后重试 1 次） | 与轮次整体延迟预算的关系 |
+| Q5 | 单次检索超时 | **8000ms**（2026-12-31 实测修正，见下） | 与轮次整体延迟预算的关系 |
 | Q6 | 熔断器阈值 | 滑动窗口 10 次、失败率 ≥50%、等待 30s、半开 3 次 | 故障收敛速度 |
+
+**Q5 实现期修正（2026-12-31 实测取证）**：原定 3000ms 的依据是「实测 440~1105ms」，
+但那是**热态**数据。同 query 连续 8 次实测（`POST /api/v1/integration/context/pack`）：
+
+| 次序 | 8083 `elapsedMs` | 端到端 |
+|---|---|---|
+| 冷启动首调 | **4791** | 4.93s |
+| 热态第 2~8 次 | 394~433 | 0.40~0.43s |
+
+3000ms 默认值会在**冷启动首调必然超时**——而那一调正好是最需要知识的第一问，打掉等于
+「重启后首问必无依据」，且模型会按 `KnowledgeUnavailableException` 如实告知「检索不可用」，
+表现为「每次重启后第一问都答不上政策」。改为 8000ms 的三条依据：
+
+1. 覆盖冷启动首调 4791ms 并留 1.6 倍余量；
+2. 上界受混合轮分支超时 15s（`multi-agent.subtask-timeout-seconds`）约束：
+   一次检索最多 `max-attempts=2` 次尝试 + 退避 200ms，8000×2+200 仍远小于 15s；
+3. **TCP 连接超时与请求超时解耦**（`CONNECT_TIMEOUT_MS=2000` 固定）：请求超时放大后若仍取
+   一半作连接超时，端口不通这类硬失败会被拖成 4 秒才发现，而它在熔断统计里与「8083 慢」
+   同权重，会拖慢熔断收敛。
 
 **说明**：Q2~Q6 均有默认值，不阻塞实现；如需调整，改配置即可（全部进 `application.yml`，
 环境变量可覆盖）。

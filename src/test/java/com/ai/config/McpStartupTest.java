@@ -46,7 +46,8 @@ class McpStartupTest {
         second.setId(first.getId());
         var properties = new AiCsProperties();
         properties.getMcp().setClients(List.of(first, second));
-        var validator = new StartupConfigValidator(properties, new StandardEnvironment(), null, null, null);
+        var validator = new StartupConfigValidator(properties, new StandardEnvironment(),
+                null, null, null, null);
         String error = assertThrows(IllegalStateException.class, validator::afterPropertiesSet).getMessage();
         assertTrue(error.contains("clients[0].id"));
         assertTrue(error.contains("重复 id"));
@@ -80,7 +81,7 @@ class McpStartupTest {
         properties.getMcp().setStartupBackoffMs(0);
         properties.getMcp().setTimeoutMs(0);
         StartupConfigValidator validator = new StartupConfigValidator(properties,
-                new StandardEnvironment(), null, null, null);
+                new StandardEnvironment(), null, null, null, null);
         String error = assertThrows(IllegalStateException.class, validator::afterPropertiesSet).getMessage();
         assertTrue(error.contains("startup-max-attempts"));
         assertTrue(error.contains("startup-backoff-ms"));

@@ -113,6 +113,9 @@ public class HarnessAgentRuntime {
     /** 平台自研记忆工具（M2）。 */
     private final MemoryTools memoryTools;
 
+    /** 平台自研知识检索工具（R2）：enabled=true 时注册进主 Agent 与全部领域 Agent。 */
+    private final com.ai.knowledge.KnowledgeTools knowledgeTools;
+
     /** Redis：取中间件跨线程传来的本轮召回命中 id（M2）。 */
     private final StringRedisTemplate redisTemplate;
 
@@ -230,9 +233,16 @@ public class HarnessAgentRuntime {
 
         // M2 长期记忆：平台自研工具注册进 Toolkit；禁 SDK 文件式记忆（D2 方案 C 替换）。
         // filesystem 仍保留：它承载 AGENTS.md / skills / 压缩归档，与长期记忆是两条通道。
+        // R2 知识检索：总开关决定工具是否注册、prompt 段是否追加（关闭时与 R2 前逐字节一致）。
+        boolean knowledgeEnabled = Boolean.TRUE.equals(properties.getKnowledge().getEnabled());
         Toolkit toolkit = new Toolkit();
         // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
         toolkit.registerTool(memoryTools);
+        // R2 知识检索工具：只在总开关开启时注册（关闭时工具集与 R2 前逐字节一致）。
+        // 本地工具沿用 @Tool(name=...) 原名，不带 MCP 客户端前缀（toolPrefix 只作用于 MCP 工具）。
+        if (knowledgeEnabled) {
+            toolkit.registerTool(knowledgeTools);
+        }
         // 全部来源校验通过后才装入 MCP 工具，记忆工具沿用本地实现。
         mcpToolRegistrar.registerAll(toolkit);
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
@@ -255,10 +265,18 @@ public class HarnessAgentRuntime {
         // disableSubagents（R3 spec「模型无派活权」）：多智能体总开关开启时，主 Agent 也不得
         // 派生子任务——任务分发只在应用层（路由器/编排器），Agent 之间不得互相调用。
         // 总开关关闭时不加：保持 R1 行为逐字节一致（灰度回退语义，不引入行为差异）。
+        // R2 知识检索：总开关开启时才注册工具 + 追加 prompt 段。
+        // 关闭时 sysPrompt 与工具集都与 R2 前逐字节一致（spec Req 9 灰度回退语义）：
+        // 若把知识段写进基础 prompt，关闭后模型会看到「调用 search_knowledge」的指令
+        // 却找不到该工具，产生「工具不存在」的困惑甚至幻觉。
+        // 约定段文本用 KnowledgePrompt.SEGMENT 单点定义，与领域 Agent 逐字节同源（防两处漂移）。
+        String sysPrompt = knowledgeEnabled
+                ? SYSTEM_PROMPT + com.ai.knowledge.KnowledgePrompt.SEGMENT : SYSTEM_PROMPT;
+
         HarnessAgent.Builder builder = HarnessAgent.builder()
                 .name("ai-cs-agent")
                 .description("公司级智能客服智能体")
-                .sysPrompt(SYSTEM_PROMPT)
+                .sysPrompt(sysPrompt)
                 .model(primary)
                 .fallbackModel(fallback)
                 // 底座门面
@@ -520,6 +538,11 @@ public class HarnessAgentRuntime {
         ctx.put("turnId", turnId);
         // 工具诊断采集器：每轮一个实例（短生命周期对象，不跨轮共享，免疫线程池复用串轮）
         ToolCallCollector toolCollector = new ToolCallCollector();
+        // R2 知识检索诊断**不在这里收口**：本方法是分支级执行体，混合轮的并行分支都在里面跑，
+        // 而 KnowledgeDiagnostics.flushTurn 要写 detail_json（putArray 是替换语义，
+        // 分支并发写会互相覆盖）。检索记录由工具线程入队（turnId 天然跨分支汇聚），
+        // 统一由链路层在轮次收口 finally 里 flush——那里必然在 join 之后，且覆盖
+        // 正常/取消/异常全部路径。
         // tasks 2.10：注册本分支执行句柄，供 Pub/Sub 取消广播定位本进程内的 SDK 中断目标。
         // 取消意图在 Redis，本表只是指向本进程正在跑的 agent 的执行凭证，不承载跨实例状态。
         runningTurnRegistry.register(turnId, sessionKey, target, userKey);
