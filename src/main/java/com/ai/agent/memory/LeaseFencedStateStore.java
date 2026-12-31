@@ -1,5 +1,6 @@
 package com.ai.agent.memory;
 
+import com.ai.diagnostic.TurnTrace;
 import com.ai.common.BizException;
 import com.ai.common.ErrorCode;
 import com.ai.common.RedisKeys;
@@ -51,7 +52,7 @@ public class LeaseFencedStateStore implements MiddlewareBase {
 
     /** 给一次 SDK 调用附上持有者令牌。调用方在所有退出路径上关闭凭证。 */
     public Permit open(RuntimeContext context, String leaseToken) {
-        Permit permit = new Permit(leaseToken);
+        Permit permit = new Permit(leaseToken, TurnTrace.from(context));
         context.put(PERMIT_ATTRIBUTE, permit);
         return permit;
     }
@@ -96,7 +97,10 @@ public class LeaseFencedStateStore implements MiddlewareBase {
         private AgentState state;
         private boolean closed;
 
-        private Permit(String token) {
+        private final TurnTrace.Span parent;
+
+        private Permit(String token, TurnTrace.Span parent) {
+            this.parent = parent;
             this.token = java.util.Objects.requireNonNull(token, "会话租约令牌不能为空");
         }
 
@@ -104,6 +108,14 @@ public class LeaseFencedStateStore implements MiddlewareBase {
         private synchronized void bind(AgentState current) {
             if (closed) {
                 throw new BizException(ErrorCode.SESSION_BUSY);
+            }
+            // SDK 在首个推理中间件前已追加一条本轮 USER。后续工具循环不可重复计为历史。
+            if (state == null) {
+                var check = parent.child("SHORT_TERM", "短期记忆 · 会话上下文");
+                int count = current.getContext().size();
+                int history = Math.max(0, count - 1);
+                check.attr("messages", count).attr("historyMessages", history)
+                        .finish("OK", history == 0 ? "未发现历史，检查冷恢复" : "复用历史 " + history + " 条");
             }
             if (state != null && state != current) {
                 permits.remove(state, this);
@@ -137,6 +149,20 @@ public class LeaseFencedStateStore implements MiddlewareBase {
             if (permit == null) {
                 throw new BizException(ErrorCode.SESSION_BUSY);
             }
+            var write = permit.parent.child("STATE_SAVE", "短期记忆 · 写回 Redis")
+                    .attr("messages", ((AgentState) value).getContext().size()).attr("priorVersion", version);
+            try {
+                long saved = saveState(user, session, key, value, version, permit);
+                write.attr("savedVersion", saved).finish("OK", "会话状态已写回");
+                return saved;
+            } catch (RuntimeException failure) {
+                write.finish("FAILED", failure instanceof BizException ? "会话租约或版本校验失败" : "会话状态写回异常");
+                throw failure;
+            }
+        }
+
+        /** 只在租约和版本同时有效时写入。 */
+        private long saveState(String user, String session, String key, State value, long version, Permit permit) {
             String slot = KEY_PREFIX + user + "/" + session;
             String payload = slot + ":" + key;
             Long result = redis.execute(SAVE, List.of(payload, payload + ":ver", slot + ":_keys", leaseKey(session)),
@@ -163,7 +189,22 @@ public class LeaseFencedStateStore implements MiddlewareBase {
         @Override public boolean supportsVersioning() { return delegate.supportsVersioning(); }
         /** 从原 Redis 槽位读取版本化状态。 */
         @Override public <T extends State> VersionedState<T> getVersioned(String u, String s, String k, Class<T> type) {
-            return delegate.getVersioned(u, s, k, type);
+            if (!AGENT_STATE.equals(k) || !isBusinessSession(s)) {
+                return delegate.getVersioned(u, s, k, type);
+            }
+            var read = TurnTrace.current().child("STATE_LOAD", "短期记忆 · 读取 Redis");
+            try {
+                VersionedState<T> loaded = delegate.getVersioned(u, s, k, type);
+                read.attr("priorVersion", loaded.version());
+                if (loaded.value() instanceof AgentState state) {
+                    read.attr("historyMessages", state.getContext().size());
+                }
+                read.finish("OK", loaded.isPresent() ? "命中会话状态" : "未找到版本化会话状态");
+                return loaded;
+            } catch (RuntimeException failure) {
+                read.finish("FAILED", "会话状态读取异常");
+                throw failure;
+            }
         }
         /** 列表状态使用 SDK 原有存储语义；业务 AgentState 通过单值入口保存。 */
         @Override public void save(String u, String s, String k, List<? extends State> values) {

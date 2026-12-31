@@ -28,6 +28,13 @@ public class DiagnosticView {
     private Integer calls;
     private String availability;
     private String delivery;
+    /** 只读详情查询当下的会话状态，不代表本轮已执行异步任务。 */
+    private Boolean distillationEnabled;
+    private Boolean memoryEnabled;
+    private Boolean modelDebug;
+    private String sessionState;
+    private String distillationState;
+    private Integer writtenMemories;
     private Integer version;
     @JsonIgnore
     private String stored;

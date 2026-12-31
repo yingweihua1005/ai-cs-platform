@@ -58,7 +58,8 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
             "output_recheck", "routeV2", "hasSnapshot", "reason", "tools", "tool", "elapsed_ms", "knowledge",
             "outcome", "decision", "attempts", "incomplete", "usage", "total", "calls", "stage", "durations", "wallMs",
             "cumulativeMs", "MODEL", "RAG", "MCP", "GUARD", "HTTP", "SMALL_MODEL", "answerType", "knowledgeEnabled",
-            "intentProvided", "domain", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck", "verified");
+            "intentProvided", "domain", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck", "verified",
+            "historyMessages", "priorVersion", "savedVersion");
     private static final DefaultRedisScript<Long> LIMIT = new DefaultRedisScript<>("""
             local v=redis.call('incr',KEYS[1])
             if v==1 then redis.call('pexpire',KEYS[1],ARGV[1]) end
@@ -70,9 +71,14 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
     private final MeterRegistry metrics;
     private final StringRedisTemplate redis;
     private final Semaphore permits;
+    private final com.ai.service.ModelMessageStore messages;
+    private final com.ai.config.AiCsProperties config;
 
     public DiagnosticQueryServiceImpl(DiagnosticQueryRepository repository, DiagnosticSettings settings,
-            ObjectMapper json, MeterRegistry metrics, StringRedisTemplate redis) {
+            ObjectMapper json, MeterRegistry metrics, StringRedisTemplate redis,
+            com.ai.service.ModelMessageStore messages, com.ai.config.AiCsProperties config) {
+        this.messages = messages;
+        this.config = config;
         this.repository = repository;
         this.settings = settings;
         this.json = json;
@@ -150,12 +156,26 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
     }
 
     @Override
+    public JsonNode messages(long turnId, int seq) {
+        return read("model", turnId, caller -> {
+            DiagnosticView view = repository.detail(caller, turnId);
+            if (view == null) {
+                throw new BizException(ErrorCode.NOT_FOUND);
+            }
+            return messages.load(caller, turnId, seq, view);
+        });
+    }
+
+    @Override
     public DiagnosticView detail(long turnId) {
         return read("detail", turnId, caller -> {
             DiagnosticView view = repository.detail(caller, turnId);
             if (view == null) {
                 throw new BizException(ErrorCode.NOT_FOUND);
             }
+            view.setDistillationEnabled(Boolean.TRUE.equals(config.getDistillation().getEnabled()));
+            view.setModelDebug(settings.modelAllowed(caller.getTenantId(), caller.getUserId()));
+            view.setMemoryEnabled(Boolean.TRUE.equals(config.getMemory().getEnabled()));
             return project(view);
         });
     }

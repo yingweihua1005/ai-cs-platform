@@ -29,13 +29,14 @@ public interface DiagnosticQueryMapper {
                  WHEN c.snapshot_state IN ('SAVED','RECOVERED') AND d.turn_id IS NULL THEN 'MISSING'
                  WHEN c.snapshot_state IS NOT NULL THEN c.snapshot_state ELSE 'MISSING' END AS availability
             """;
-    String OWNER = """
+    String JOINS = """
              FROM turn t
              LEFT JOIN turn_diagnostic d ON d.turn_id=t.id AND d.tenant_id=t.tenant_id
                AND d.user_id=t.user_id AND d.session_id=t.session_id
              LEFT JOIN turn_completion c ON c.turn_id=t.id AND c.tenant_id=t.tenant_id
-             WHERE t.tenant_id=#{tenant} AND t.user_id=#{user}
             """;
+    String SUBJECT = " WHERE t.tenant_id=#{tenant} AND t.user_id=#{user} ";
+    String OWNER = JOINS + SUBJECT;
 
     /**
      * 账号被禁用、撤销授权或过期，下次请求生效。
@@ -99,10 +100,16 @@ public interface DiagnosticQueryMapper {
      */
     @Options(timeout = 1)
     @Select("SELECT " + FIELDS + """
-            ,IF(d.expires_at<=NOW(),NULL,d.detail_json) AS `stored`,
+            ,s.status AS sessionState,ss.status AS distillationState,
+            CASE WHEN ss.status='DISTILL_DONE' AND JSON_VALID(ss.summary_json)
+              THEN JSON_LENGTH(ss.summary_json,'$.memories') END AS writtenMemories,
+            IF(d.expires_at<=NOW(),NULL,d.detail_json) AS `stored`,
             (SELECT COUNT(*) FROM turn n WHERE n.tenant_id=#{tenant} AND n.user_id=#{user}
               AND n.session_id=t.session_id AND
               (n.created_at>t.created_at OR (n.created_at=t.created_at AND n.id>t.id))) AS newerRounds
-            """ + OWNER + " AND t.id=#{turn}")
+            """ + JOINS + """
+             LEFT JOIN session s ON s.id=t.session_id AND s.tenant_id=t.tenant_id AND s.user_id=t.user_id
+             LEFT JOIN session_summary ss ON ss.session_id=s.id AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id
+            """ + SUBJECT + " AND t.id=#{turn}")
     DiagnosticView detail(long tenant, String user, long turn);
 }

@@ -154,6 +154,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p1-a5">New Capabilities</a></li>
 <li class="lv3"><a href="#p1-a6">Modified Capabilities</a></li>
 <li class="lv2"><a href="#p1-a7">Impact</a></li>
+<li class="lv2"><a href="#p1-a8">补充需求 · 模型报文核对</a></li>
 <li><a href="#part2">用户路径与排查实例</a></li>
 <li class="lv2"><a href="#p2-a2">默认工作路径</a></li>
 <li class="lv2"><a href="#p2-a3">用三条真实记录检验界面判断</a></li>
@@ -204,6 +205,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p5-a8">Scenario: AT-DQ-05 诊断可用性与幂等读取</a></li>
 <li class="lv3"><a href="#p5-a9">Requirement: 数据最小化与隐私</a></li>
 <li class="lv4"><a href="#p5-a10">Scenario: AT-DQ-06 嵌套载荷与恶意标签</a></li>
+<li class="lv3"><a href="#p5-a11">Requirement: 定向临时模型原文</a></li>
+<li class="lv4"><a href="#p5-a12">Scenario: AT-DQ-07 仅指定主体按节点查询</a></li>
 <li><a href="#part6">诊断面板</a></li>
 <li class="lv2"><a href="#p6-a1">ADDED Requirements</a></li>
 <li class="lv3"><a href="#p6-a2">Requirement: 同一应用内交付</a></li>
@@ -219,6 +222,10 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p6-a12">Scenario: AT-UI-10 节点输入输出</a></li>
 <li class="lv4"><a href="#p6-a13">Scenario: AT-UI-06 手机、键盘与长内容</a></li>
 <li class="lv4"><a href="#p6-a14">Scenario: AT-UI-07 真实数据和禁用状态</a></li>
+<li class="lv3"><a href="#p6-a15">Requirement: 模型消息对照</a></li>
+<li class="lv4"><a href="#p6-a16">Scenario: AT-UI-11 展开真实模型报文</a></li>
+<li class="lv3"><a href="#p6-a17">Requirement: 短期记忆和后续处理</a></li>
+<li class="lv4"><a href="#p6-a18">Scenario: AT-UI-12 同会话追问与轮后状态</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -248,6 +255,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <p><strong>真实依赖。</strong> JDK 21、Spring Boot、AgentScope、平台独立 MySQL / Redis / Kafka、已配置的真实主模型与小模型、MCP、8083 知识服务、既有 Prometheus 和浏览器。主模型和守卫使用的小模型允许同名，测试记录角色与端点来源。受阻时写明失败点，禁止替身。既有 8080、8083 服务、库及键空间不做改动。</p>
 <p><strong>首期不交付。</strong> 不读取下游内部日志或数据库，不推测 8083 内部分段，不部署 Langfuse、Collector 或新追踪集群。不改变召回排序、模型指令、引用编号或审批策略。不开放跨用户质检、报文导出、模型内部推理查看、自动事实裁决、全局看板及评测回放。</p>
 <p><strong>完成定义。</strong> 四份规格全部场景有可追溯测试或真实运行证据；两条 SSE 和多实例的终态、故障、性能与隔离门槛均达到设计要求。每组重跑 R1 第 11 组、OpenSpec 严格校验与 HTML 同步检查。原型演示和历史样本仅为设计依据，不能用来勾选实现任务。</p>
+<h2 id="p1-a8">补充需求 · 模型报文核对</h2>
+<p>获准本地联调的本人需要逐次核对送往模型的 messages、模型返回文本与工具参数，判断意图缺失发生在生成还是平台校验阶段。按用户要求展示消息原文，包括业务提示、历史、工具结果，不做内容脱敏。普通诊断、日志、长期存储和其他账号维持现有边界。</p>
+<p>本人排查多轮对话时还需看到短期记忆从何而来、是否写回、回答提交与交付进度，以及会话级异步蒸馏现状，避免把长期记忆开关误读成对话没有上下文。</p>
 </section>
 <section class="part" id="part2">
 <div class="part-head"><div class="part-name">用户路径与排查实例</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/overview.md</div></div>
@@ -358,9 +368,13 @@ li.gwt-a .kw { color: #6b21a8; }
 <h4 id="p5-a8" class="scn">Scenario: AT-DQ-05 诊断可用性与幂等读取</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别读取执行中、封存中、完整、部分、补记、已过期、写入失败及无明细记录</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">响应区分有据可查的各状态，未知原因不凭空分类。不可读依赖返回服务错误；重复查询不触发重搜、模型调用或状态变更</span></li></ul>
 <h3 id="p5-a9" class="req">Requirement: 数据最小化与隐私</h3>
-<p>系统 MUST 在采集、持久化、查询和日志各边界控制敏感数据。不得输出密钥、签名、未脱敏个人信息、完整模型报文、内部推理和系统提示全文。</p>
+<p>系统 MUST 在常规诊断采集、持久化、查询和日志各边界控制敏感数据。不得输出密钥、签名、未脱敏个人信息、完整模型报文、内部推理和系统提示全文。</p>
 <h4 id="p5-a10" class="scn">Scenario: AT-DQ-06 嵌套载荷与恶意标签</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">标题、摘要、异常和嵌套 JSON 含敏感字段、手机号、长数字 ID、未闭合片段或 HTML</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">仅保留字段白名单，按树脱敏，不安全片段省略，结构标识类型不变，序列化合法，页面按文本展示，日志与指标无敏感内容。历史复核理由、未知报文及异常响应正文不下发，保留可证的阶段、状态和异常类型</span></li></ul>
+<h3 id="p5-a11" class="req">Requirement: 定向临时模型原文</h3>
+<p>系统 MUST 将本机联调原文与常规诊断隔离，默认关闭，校验指定账号、有效诊断授权、轮次归属及节点，按执行代次加密限时保存。</p>
+<h4 id="p5-a12" class="scn">Scenario: AT-DQ-07 仅指定主体按节点查询</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">授权联调账号在开启后完成模型调用并读取对应节点</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">返回实际消息内容，不脱敏，不含请求头、隐藏推理和错误响应体。其他主体不能获取，原文不进入常规快照与日志，30 分钟过期，超限和失败不得影响回答</span></li></ul>
 </section>
 <section class="part" id="part6">
 <div class="part-head"><div class="part-name">诊断面板</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/diagnostic-panel/spec.md</div></div>
@@ -391,10 +405,18 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别在 320、390、800、1024、1440 像素宽和键盘环境打开长名称及多层分支</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">桌面双栏，窄屏用会话选择器和单列树；状态、结论与耗时无需横向滚动可读，焦点可见，键盘可选择、展开及返回，状态不只靠颜色</span></li></ul>
 <h4 id="p6-a14" class="scn">Scenario: AT-UI-07 真实数据和禁用状态</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">追踪详情关闭、未授予诊断权限或真实服务不可用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">正常聊天仍可用，未授权不显示入口且接口拒绝访问，未采集明确标记；页面无假数据、前端工具清单或模型业务映射</span></li></ul>
+<h3 id="p6-a15" class="req">Requirement: 模型消息对照</h3>
+<p>面板 MUST 让本机获准联调账号按尝试查看模型的实际输入和输出。</p>
+<h4 id="p6-a16" class="scn">Scenario: AT-UI-11 展开真实模型报文</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">展开知识问答的决策、工具回传后的模型节点或旁路模型节点</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">按原顺序显示并可分别复制 messages 和返回结果，能核对工具名、参数、调用关联与正文。明确区分未采集、过期或不完整，不从业务答复反推。切换轮次不遗留原文</span></li></ul>
+<h3 id="p6-a17" class="req">Requirement: 短期记忆和后续处理</h3>
+<p>系统 MUST 将短期会话、复核上下文、长期记忆、会话摘要及异步蒸馏区分展示。</p>
+<h4 id="p6-a18" class="scn">Scenario: AT-UI-12 同会话追问与轮后状态</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">新会话提问后继续追问并刷新诊断</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">可核对短期记忆条数、冷恢复或热命中、压缩判定、实际写回与终态提交，以及封存后的交付和会话蒸馏状态。未执行操作无成功耗时，不把关闭会话后才可能触发的任务归入每轮</span></li></ul>
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 15:48:56 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+生成时间：2026-12-31 16:06:46 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

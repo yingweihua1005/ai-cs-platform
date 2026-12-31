@@ -114,6 +114,7 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
             // 热状态命中：零查询、零注入，这是绝大多数正常轮次的路径
             return next.apply(input);
         }
+        var recovery = com.ai.diagnostic.TurnTrace.from(ctx).child("HISTORY", "短期记忆 · 从 MySQL 恢复");
         long tenantId = resolveTenantId(rc);
         int limit = properties.getContext().getRecoveryTurnLimit();
         List<Msg> history;
@@ -139,6 +140,7 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
         } catch (Exception e) {
             // 恢复是尽力而为：DB 故障不该阻断对话，按空上下文继续（fail-open 于恢复子系统，
             // 但主链的 Redis fail-closed 在更上层已经保证，不会变成无状态裸聊）
+            recovery.finish("FAILED", "读取历史轮次失败，未恢复上下文");
             log.warn("会话状态冷启动恢复失败，按空上下文继续：session={} err={}",
                     sessionId, e.getClass().getSimpleName());
             return next.apply(input);
@@ -157,9 +159,9 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
             log.warn("冷启动恢复受 token 预算裁剪：session={} tenant={} droppedMsgs={} keptMsgs={}",
                     sessionId, tenantId, droppedMsgs, history.size());
         }
-        com.ai.diagnostic.TurnTrace.from(ctx).child("HISTORY", "历史恢复")
+        recovery
                 .attr("restored", history.size()).attr("removed", droppedMsgs)
-                .finish("OK", droppedMsgs > 0 ? "按预算裁剪" : "已加载");
+                .finish("OK", droppedMsgs > 0 ? "按预算裁剪" : history.isEmpty() ? "无可恢复的成功轮次" : "已恢复历史");
         if (history.isEmpty()) {
             // 库里没有可恢复的成功轮次（首次提问的正常情况），或整批超预算被丢弃：
             // 两种都不注入，按原上下文继续。绝不为了「有历史」而塞超预算内容。

@@ -43,6 +43,7 @@ public class TurnCompletion {
     private final TurnRepository turns;
     private final KnowledgeDiagnostics knowledge;
     private final SessionLease leases;
+    private final ModelMessageStore messages;
     private final com.ai.config.AiCsProperties config;
     private final TurnEventPublisher publisher;
     private final TransactionTemplate transaction;
@@ -57,7 +58,9 @@ public class TurnCompletion {
     /** 容量在启动时固定，满载拒绝，禁止回退到调用线程执行无界 SQL。 */
     public TurnCompletion(DiagnosticSettings settings, MeterRegistry metrics, CompletionRepository repository,
                           TurnRepository turns, KnowledgeDiagnostics knowledge, TransactionTemplate transaction,
-                          TurnEventPublisher publisher, SessionLease leases, com.ai.config.AiCsProperties config) {
+                          TurnEventPublisher publisher, SessionLease leases, com.ai.config.AiCsProperties config,
+                          ModelMessageStore messages) {
+        this.messages = messages;
         this.leases = leases;
         this.config = config;
         this.publisher = publisher;
@@ -147,7 +150,10 @@ public class TurnCompletion {
         }
         TurnTrace trace = TurnTrace.current().trace();
         return Boolean.TRUE.equals(transaction.execute(tx -> {
+            var commit = TurnTrace.current().child("COMMIT", "提交轮次结果")
+                    .attr("hasSnapshot", route != null);
             if (!update.getAsBoolean()) {
+                commit.finish("FAILED", "终态已变更，本次未提交");
                 return false;
             }
             Turn turn = turns.getById(id);
@@ -157,6 +163,7 @@ public class TurnCompletion {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override
                     public void afterCommit() {
+                        commit.finish("OK", "答复与轮次状态已提交");
                         persist(turn, trace);
                     }
                 });
@@ -178,6 +185,7 @@ public class TurnCompletion {
                 try {
                     if (repository.save(turn.getId(), 0, value, settings.getRetentionDays())) {
                         savedWrites.increment();
+                        messages.save(turn.getId(), trace);
                     }
                 } finally {
                     TenantContext.clear();

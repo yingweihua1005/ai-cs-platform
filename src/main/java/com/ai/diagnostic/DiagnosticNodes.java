@@ -129,6 +129,9 @@ public final class DiagnosticNodes {
             case "TURN", "LEASE", "QUEUE", "CONTEXT", "GUARD", "ROUTE", "AGENT", "OUTPUT":
                 lifecycle(row, in, out);
                 break;
+            case "STATE_LOAD", "SHORT_TERM", "STATE_SAVE", "COMPACT", "COMMIT":
+                stateStep(type, a, in, out);
+                break;
             case MODEL_TYPE, "SMALL_MODEL":
                 inference(row, in, out, model);
                 break;
@@ -179,6 +182,30 @@ public final class DiagnosticNodes {
             text(out, "结论", note);
         }
         value(out, "状态", row.path(STATUS));
+    }
+
+    /** 区分 SDK 上下文计数、Redis 状态版本与 MySQL 业务提交。 */
+    private void stateStep(String type, JsonNode a, ObjectNode in, ObjectNode out) {
+        switch (type) {
+            case "STATE_LOAD":
+                value(out, "会话版本", a.path("priorVersion"));
+                value(out, "历史消息数", a.path("historyMessages"));
+                break;
+            case "SHORT_TERM", "STATE_SAVE", "COMPACT":
+                value(in, "上下文消息数", a.path("messages"));
+                value(in, "写入前版本", a.path("priorVersion"));
+                value(in, "压缩前估算 Token", a.path("input"));
+                value(out, "历史消息数", a.path("historyMessages"));
+                value(out, "写回版本", a.path("savedVersion"));
+                value(out, "压缩后消息数", a.path("count"));
+                break;
+            case "COMMIT":
+                value(in, "含接续快照", a.path("hasSnapshot"));
+                text(out, "轮次终态", view.getStatus());
+                break;
+            default:
+                break;
+        }
     }
 
     /** 仅用业务终态的脱敏摘要。中断及安全替换不回显原始生成内容。 */
@@ -238,6 +265,7 @@ public final class DiagnosticNodes {
             text(in, QUESTION, view.getQuestion());
         }
         value(in, "消息数", a.path("messages"));
+        value(in, "过滤的历史工具消息数", a.path("removed"));
         value(in, "可用工具数", a.path("availableTools"));
         value(in, "输入 Token", a.path("input"));
         value(in, "缓存 Token", a.path("cached"));

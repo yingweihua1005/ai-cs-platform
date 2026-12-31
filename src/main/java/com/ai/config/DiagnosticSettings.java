@@ -21,10 +21,29 @@ public class DiagnosticSettings {
     /** 运维抓取专用，配置后普通会话凭证不得访问指标。 */
     @lombok.ToString.Exclude
     private String scrapeToken;
+    private static final String ACCOUNT_PATTERN = "[0-9]+:[0-9]+";
+    private static final int KEY_BYTES = 32;
+    private String modelAccount;
+    @lombok.ToString.Exclude
+    private String modelKey;
+    @org.springframework.beans.factory.annotation.Value("${server.address:}")
+    private String bindAddress;
+
+    /** 明文调试仅接受明确的单一主体，开关关闭时不分配采集器。 */
+    public boolean modelAllowed(Long tenant, String user) {
+        return enabled && capture && readable && modelKey != null && (tenant + ":" + user).equals(modelAccount);
+    }
 
     /** 配置值不回显，禁止把误配的短口令作为抓取凭证。 */
     @jakarta.annotation.PostConstruct
     void validateScrapeToken() {
+        if (modelAccount != null || modelKey != null) {
+            boolean local = "127.0.0.1".equals(bindAddress) || "::1".equals(bindAddress);
+            if (!local || modelAccount == null || !modelAccount.matches(ACCOUNT_PATTERN)
+                    || modelKey == null || java.util.Base64.getDecoder().decode(modelKey).length != KEY_BYTES) {
+                throw new IllegalStateException("本机模型调试需要回环地址、单一账号和 32 字节密钥");
+            }
+        }
         if (scrapeToken != null && !scrapeToken.matches(SCRAPE_PATTERN)) {
             throw new IllegalStateException("诊断抓取凭证格式不合规");
         }

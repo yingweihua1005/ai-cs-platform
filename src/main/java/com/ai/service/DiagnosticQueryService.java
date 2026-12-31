@@ -1,6 +1,7 @@
 package com.ai.service;
 
 import com.ai.dto.DiagnosticView;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 
 /**
@@ -39,4 +40,12 @@ public interface DiagnosticQueryService {
      * @return 本人轮次详情，越权或缺失统一不可见
      */
     DiagnosticView detail(long turnId);
+
+    /**
+     * 按执行序号读取当前主体的模型消息。
+     * @param turnId 本人轮次
+     * @param seq 模型节点编号
+     * @return 调试时按发送顺序排列的模型消息，无原文时为空数组
+     */
+    JsonNode messages(long turnId, int seq);
 }

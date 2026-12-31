@@ -181,8 +181,10 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
         final String userId = sep > 0 ? userKey.substring(sep + 1) : userKey;
 
         // G3 前置：已熔断的会话本轮直接跳过压缩，对话主链照常。
+        var check = com.ai.diagnostic.TurnTrace.from(ctx).child("COMPACT", "短期记忆 · 上下文压缩");
         long failures = counter.get(jedis, tenantId, userId, sessionId);
         if (failures >= maxConsecutiveFailures) {
+            check.finish("FAILED", "连续失败，熔断期间保留原上下文");
             circuitOpenCounter.increment();
             log.warn("压缩熔断中（连续失败 {} >= {}），跳过本轮压缩：tenant={} user={} session={}",
                     failures, maxConsecutiveFailures, tenantId, userId, sessionId);
@@ -203,6 +205,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
         final Msg sys = systemMsg;
         final int originalTokens = TokenCounterUtil.calculateToken(conversation);
 
+        check.attr("messages", conversation.size()).attr("input", originalTokens);
         MemoryFlushManager flushManager = new MemoryFlushManager(wsManagerRef.get(), compactionModel);
         ConversationCompactor compactor = new ConversationCompactor(compactionModel, flushManager);
 
@@ -210,6 +213,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                 .compactIfNeeded(rc, conversation, config, agent.getName(), sessionId)
                 .onErrorResume(error -> {
                     // 压缩调用异常：不提交 + 告警 + 失败计数 +1（不熔断主链）。
+                    check.finish("FAILED", "压缩异常，保留原上下文");
                     exceptionCounter.increment();
                     log.warn("压缩调用异常，保留原上下文：session={} err={}",
                             sessionId, error.getMessage());
@@ -218,6 +222,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                 })
                 .flatMapMany(opt -> {
                     if (opt.isEmpty()) {
+                        check.finish("OK", "未触发压缩，保留原上下文");
                         // 未触发 / 安全 cutoff=0：本轮无压缩，不算失败。
                         return next.apply(input);
                     }
@@ -226,6 +231,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                     // ---- 三道守卫：任一不过则不提交，保留原上下文 ----
                     String reject = guard(originalTokens, compacted);
                     if (reject != null) {
+                        check.finish("FAILED", "压缩结果未通过校验，保留原上下文");
                         recordReject(reject);
                         long n = counter.increment(jedis, tenantId, userId, sessionId, failureTtl);
                         log.warn("压缩守卫拒绝提交（保留原上下文）：session={} reason={} "
@@ -238,6 +244,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                     // ---- 唯一提交点（复制 SDK applyToContext，SDK 版本是 private） ----
                     AgentState state = RuntimeContext.resolveAgentState(rc, reActAgent);
                     if (state == null) {
+                        check.finish("FAILED", "会话状态缺失，未提交压缩");
                         log.warn("压缩守卫：AgentState 为空，跳过提交：session={}", sessionId);
                         return next.apply(input);
                     }
@@ -245,6 +252,7 @@ public class GuardedCompactionMiddleware implements MiddlewareBase {
                     ctxList.clear();
                     ctxList.addAll(compacted);
                     counter.reset(jedis, tenantId, userId, sessionId);
+                    check.attr("count", compacted.size()).finish("OK", "已更新压缩上下文");
                     submittedCounter.increment();
                     log.info("压缩守卫通过并提交：session={} originalTokens={} compactedTokens={} "
                                     + "msgs={}->{}",

@@ -64,7 +64,7 @@
     const r=await fetch('/api/diagnostics/'+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
     if(r.status===429 && retry && !signal.aborted){
       // 同一用户的其他页面或实例也会消耗全局额度，只补一次读取，不复用旧详情。
-      $('#top').textContent='查询较频繁，稍后自动重试…';
+      if(!path.includes('/models/'))$('#top').textContent='查询较频繁，稍后自动重试…';
       await new Promise(resolve=>setTimeout(resolve,2100));
       signal.throwIfAborted();
       return get(path,signal,false);
@@ -198,6 +198,84 @@
     setTimeout(()=>{el.textContent='复制 JSON';},2000);
   }
 
+  // 每次只向服务端索取用户展开的节点。折叠、换轮后不复用上次的原文。
+  function modelPanel(view,r,box){
+    let revision=0;
+    function render(parent,title,data,output){
+      const part=node('section','io-box '+(output?'wire-out':'wire-in'));
+      const head=node('div','between io-title');
+      const copy=button('复制 JSON',()=>copyFields(copy,data));
+      copy.setAttribute('aria-label','复制'+title+' JSON');
+      head.append(node('b','',title),copy);
+      const pre=node('pre','',JSON.stringify(data,null,2));
+      pre.tabIndex=0;
+      part.append(head,pre);
+      parent.append(part);
+    }
+    async function show(){
+      const current=++revision, signal=request.signal;
+      box.textContent='正在读取本次模型报文…';
+      try{
+        const calls=await get('turns/'+view.turnId+'/models/'+r.seq,signal);
+        if(signal.aborted || current!==revision)return;
+        box.replaceChildren();
+        if(!calls.length){
+          box.textContent='该节点未采集原文或已超过 30 分钟，请重新提问后查看。';
+          return;
+        }
+        calls.forEach((call,index)=>{
+          const title=node('div','wire-info');
+          title.append(node('b','',calls.length>1?'第 '+(index+1)+' 次请求':'模型原文'),
+            node('span','dim','未脱敏 · 仅临时保留 30 分钟'));
+          box.append(title);
+          if(call.problem){
+            box.append(node('p','warn',call.problem==='LIMIT'?'报文超过采集上限':'报文解析不完整'));
+            return;
+          }
+          const pair=node('div','io-pair');
+          render(pair,'输入 messages · '+call.messages.length,call.messages,false);
+          if(call.output?.message){
+            render(pair,call.output.finish_reason?'模型返回':'模型返回 · 不完整',call.output,true);
+          }else{
+            pair.append(node('p','dim','未收到可展示的模型返回消息'));
+          }
+          box.append(pair);
+        });
+      }catch(e){
+        if(signal.aborted || current!==revision)return;
+        if(['401','403'].includes(e.message)){denied('登录失效或无诊断权限，请重新登录。');return;}
+        box.replaceChildren(node('span','warn','模型报文暂时无法读取　'),button('重试',show));
+      }
+    }
+    return (hide,bulk)=>{
+      revision++;
+      box.replaceChildren();
+      if(hide)return;
+      if(!view.modelDebug){box.textContent='当前账号未开启模型原文调试';return;}
+      if(bulk)box.append(button('查看模型原文',show));
+      else show();
+    };
+  }
+
+  // 这是查询时的会话进度，不能填进已封存的轮次耗时。
+  function followUp(view,rows){
+    const block=node('section','follow-up');
+    const saved=rows.filter(r=>r.type==='STATE_SAVE');
+    const state={DISTILL_DONE:'已生成摘要',DISTILL_PENDING:'处理中',DISTILL_FAILED:'处理失败'};
+    const current=state[view.distillationState]||(view.sessionState==='ACTIVE'?'会话尚未关闭':'暂无任务记录');
+    const written=view.writtenMemories==null?'':'，写入 '+view.writtenMemories+' 条记忆';
+    const distill=view.distillationEnabled?current+written:'未启用'+(view.distillationState?'，历史记录'+current+written:'');
+    const last=saved.at(-1);
+    let memory=last?last.status==='OK'?'已写回 '+(last.attributes?.messages??'—')+' 条消息':describe(last.status):'无写回记录';
+    if(saved.some(r=>r.status==='FAILED'))memory='有写回失败';
+    for(const [title,value] of [['短期记忆',memory],['轮次诊断',describe(view.availability)],
+        ['回答交付',describe(view.delivery)],['会话蒸馏 · 当前',distill]]){
+      const item=node('div','');item.append(node('small','dim',title),node('b','',value));block.append(item);
+    }
+    block.append(node('small','dim','长期记忆当前'+(view.memoryEnabled?'已启用':'未启用')+'。会话关闭后才可能异步蒸馏，刷新可查看最新状态。'));
+    return block;
+  }
+
   function payloads(r){
     const pair=node('div','io-pair');
     for(const [key,title,cls] of [['inputs','输入','io-in'],['outputs','输出','io-out']]){
@@ -302,7 +380,12 @@
     const response=node('details','response');
     response.append(node('summary','','回答摘要 · '+refs.length+' 个引用　/　交付 '+describe(view.delivery)));
     const answer=node('p','',view.answer||'无可展示摘要');response.append(answer);
-    top.append(response);
+    top.append(response,followUp(view,rows));
+    // 计量和请求是两个事实来源，重试或异常期间可能不一致，不能用某个数字掩盖差异。
+    const usages=attempts.filter(r=>r.attributes?.input!=null && r.attributes?.output!=null).length;
+    if(view.calls!=null && usages>view.calls){
+      top.append(node('div','hint','用量记录不一致 · '+usages+' 个模型节点返回用量，轮次账本仅记录 '+view.calls+' 次。请核对计量日志。'));
+    }
     if(!rows.length){
       notice.append(node('div','hint',describe(view.availability)+'。无法还原调用时间轴。'));
       fields(panel,data.guard);
@@ -335,7 +418,12 @@
         const chained=derived.get(r.seq);
         const level=disabled?'neutral':tone(r.status),extra=node('div','expand');
         const line=button('',()=>toggle(!extra.hidden),'line '+level);
-        const toggle=hide=>{extra.hidden=hide;line.setAttribute('aria-expanded',String(!hide));};
+        const wire=['MODEL','SMALL_MODEL'].includes(r.type)?node('div','wire'):null;
+        const update=wire?modelPanel(view,r,wire):null;
+        const toggle=(hide,bulk=false)=>{
+          extra.hidden=hide;line.setAttribute('aria-expanded',String(!hide));
+          update?.(hide,bulk);
+        };
         controls.set(r.seq,{line,toggle,extra,wrapper,parent});
         if(children.has(r.seq)){
           const fold=button('−',()=>{
@@ -366,7 +454,9 @@
           node('span','','分支 '+(r.branchId||'未记录')));
         if(r.startOffsetMs!=null)meta.append(node('span','','开始于 +'+ms(r.startOffsetMs)));
         if(chained)meta.append(button('定位原因 #'+chained,()=>reveal(chained)));
-        extra.append(meta,payloads(r));
+        extra.append(meta);
+        if(wire)extra.append(wire,node('b','dim','调用摘要'));
+        extra.append(payloads(r));
         if(r.type==='TURN')fields(extra,{requestTraceId:data.requestTraceId,answerType:data.answerType});
         const origin=r.attributes?.choiceSeq||r.attributes?.selectedBy;
         if(origin)extra.append(button('定位上游节点 '+origin+' →',()=>reveal(origin)));
@@ -382,6 +472,7 @@
       for(const [seq,c] of controls){
         const parent=controls.get(c.parent);
         c.wrapper.hidden=Boolean(parent?.wrapper.hidden || folded.has(c.parent));
+        if(c.wrapper.hidden && c.extra.querySelector('.wire'))c.toggle(true);
         if(c.fold){
           c.fold.textContent=folded.has(seq)?'+':'−';
           c.fold.setAttribute('aria-expanded',String(!folded.has(seq)));
@@ -444,7 +535,7 @@
       }
       answer.append(view.answer.slice(start));
     }
-    $('#openAll').onclick=()=>{folded.clear();syncBranches();controls.forEach(c=>c.toggle(false));};
+    $('#openAll').onclick=()=>{folded.clear();syncBranches();controls.forEach(c=>c.toggle(false,true));};
     $('#closeAll').onclick=()=>controls.forEach(c=>c.toggle(true));
   }
   $('#search').onsubmit=e=>{e.preventDefault();page=1;drawer(false);load({refresh:true,push:true});};

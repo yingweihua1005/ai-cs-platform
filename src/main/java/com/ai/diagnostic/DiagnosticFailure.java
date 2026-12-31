@@ -19,6 +19,7 @@ final class DiagnosticFailure {
     private static final String SIDE_LIMIT = "旁路模型 HTTP 429";
     private static final String SIDE_HTTP = "旁路模型 HTTP [45][0-9]{2}";
     private static final String PLATFORM = "ai-cs-platform";
+    private static final Set<String> STATE_STEPS = Set.of("STATE_LOAD", "STATE_SAVE", "HISTORY", "COMPACT", "COMMIT");
     private static final Set<String> LOCAL = Set.of("LOCAL_QUOTA", "QUOTA_UNAVAILABLE", "CIRCUIT_OPEN");
     private static final Map<String, String> ROUTING = Map.ofEntries(
             Map.entry("MISSING_INTENT", "模型提议的工具调用缺少必填的意图声明 _intent"),
@@ -84,6 +85,12 @@ final class DiagnosticFailure {
                 return "RAG 知识服务";
             case RAG:
                 return LOCAL.contains(note) ? PLATFORM + " · 检索准入" : PLATFORM + " · 知识检索";
+            case "COMMIT", "HISTORY":
+                return PLATFORM + " · MySQL";
+            case "SHORT_TERM", "COMPACT":
+                return PLATFORM + " · AgentScope";
+            case "STATE_LOAD":
+            case "STATE_SAVE":
             case "LEASE":
                 return PLATFORM + " · Redis";
             default:
@@ -93,6 +100,9 @@ final class DiagnosticFailure {
 
     /** @return 受控原因文案。无法区分网络、服务端和客户端时不推测。 */
     static String cause(String type, String note) {
+        if (STATE_STEPS.contains(type) && !note.isBlank()) {
+            return note;
+        }
         if (HTTP.equals(type) || RAG.equals(type)) {
             return KNOWLEDGE.getOrDefault(note, "知识检索失败，未记录具体错误");
         }

@@ -364,9 +364,9 @@ public class HarnessAgentRuntime {
                                 .retryOn(ExecutionConfig.RETRYABLE_ERRORS)
                                 .build())
                         .build());
-        if (ep.getProxyHost() != null && !ep.getProxyHost().isBlank()) {
-            builder.proxy(ProxyConfig.http(ep.getProxyHost(), ep.getProxyPort()));
-        }
+        ProxyConfig proxy = ep.getProxyHost() == null || ep.getProxyHost().isBlank()
+                ? null : ProxyConfig.http(ep.getProxyHost(), ep.getProxyPort());
+        builder.httpTransport(new com.ai.diagnostic.ModelTransport(proxy));
         return builder.build();
     }
 
@@ -404,7 +404,9 @@ public class HarnessAgentRuntime {
         boolean cancelled = false;
         int eventCount = 0;
         int pollEvery = properties.getTurn().getCancelPollEveryEvents();
-        try (LeaseFencedStateStore.Permit permit = leaseFencedStateStore.open(ctx, leaseToken)) {
+        // SDK 在订阅线程上激活会话并读取版本；异步保存由 Permit 的显式引用关联。
+        try (var scope = agentSpan.enter();
+             LeaseFencedStateStore.Permit permit = leaseFencedStateStore.open(ctx, leaseToken)) {
             // 结构隔离（tasks §5.3，spec Requirement「结构隔离与输出侧防护」）：
             // 用户原文统一包裹进 <user_input> 标签——两条链路共用本方法，单一收口（D-G-3）。
             // wrap 内部先把用户文本里的 </user_input> 闭合变体转义，防标签内逃逸到"系统层"。

@@ -43,6 +43,12 @@ public class DiagnosticController {
         return ApiResponse.success(service.turns(id, page, size));
     }
 
+    /** 按需读取本人模型节点，不把原文并入普通详情。 */
+    @GetMapping("/turns/{id}/models/{seq}")
+    public ApiResponse<com.fasterxml.jackson.databind.JsonNode> messages(@PathVariable long id, @PathVariable int seq) {
+        return ApiResponse.success(service.messages(id, seq));
+    }
+
     /** 单轮诊断只读，不触发模型、检索或补写。 */
     @GetMapping("/turns/{id}")
     public ApiResponse<DiagnosticView> detail(@PathVariable long id) {

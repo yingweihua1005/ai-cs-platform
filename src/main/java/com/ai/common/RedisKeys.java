@@ -16,6 +16,9 @@ public final class RedisKeys {
     /** 全局键前缀：与同实例其他系统隔离。 */
     public static final String PREFIX = "aics:";
 
+    /** 本机授权调试的临时报文，使用独立密钥加密。 */
+    public static final String MODEL_MESSAGES = PREFIX + "diagnostic:model:";
+
     /** 会话租约前缀，后接 sessionId：SET NX PX 获取，终态释放，TTL 兜底自愈。 */
     public static final String SESSION_LEASE = PREFIX + "lease:session:";
 

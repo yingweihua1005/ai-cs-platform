@@ -34,7 +34,7 @@ public final class TurnTrace {
             "hits", "input", "intent", "limit", "memoryCount", "messages", "model", "output", "query",
             "removed", "restored", "selectedBy", "state", "truncated", "stage", "attempts", "total",
             "intentProvided", "domain", "action", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck",
-            "verified", "decision");
+            "verified", "decision", "historyMessages", "priorVersion", "savedVersion", "hasSnapshot");
     private static final String TRACE_PATTERN = "[a-fA-F0-9]{32}";
     private static final String NORMAL = "NORMAL";
     private static final String ROUTE = "routeV2";
@@ -60,6 +60,12 @@ public final class TurnTrace {
     private final DiagnosticSettings settings;
     private final MeterRegistry metrics;
     private final Turn turn;
+    private final ModelMessages modelMessages;
+
+    /** 独立于常规诊断，封存后仅交给加密写入器。 */
+    public ModelMessages modelMessages() {
+        return modelMessages;
+    }
     private final ObjectNode detail = JsonNodeFactory.instance.objectNode();
     private final ArrayNode nodes = detail.putArray("nodes");
     private final Span root;
@@ -77,6 +83,7 @@ public final class TurnTrace {
     /** 起点在入口受理时取得，持久化成功后才创建本轮采集器。 */
     public TurnTrace(Turn turn, long start, DiagnosticSettings settings, MeterRegistry metrics) {
         this.turn = turn;
+        modelMessages = settings.modelAllowed(turn.getTenantId(), turn.getUserId()) ? new ModelMessages() : null;
         this.start = start;
         this.settings = settings;
         this.metrics = metrics;
@@ -370,6 +377,11 @@ public final class TurnTrace {
             parentSequence = node == null ? 0 : node.path("parentSeq").asInt();
             sequence = node == null ? 0 : node.path("seq").asInt();
             branchId = node == null ? "" : node.path("branchId").asText();
+        }
+
+        /** 未配置或节点超限时不读取正文。 */
+        public ModelMessages.Attempt modelRequest(String body) {
+            return trace == null || trace.modelMessages == null ? null : trace.modelMessages.start(sequence, body);
         }
 
         public int seq() {

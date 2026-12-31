@@ -75,7 +75,9 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
         return Flux.defer(() -> {
             var parent = com.ai.diagnostic.TurnTrace.from(context);
             var model = parent.child("MODEL", run.finalPass() ? "主模型 · 汇总答复" : "主模型 · 决策");
-            model.attr("messages", messages.size()).attr("availableTools", schemas.size());
+            // 路由层额外插入一条系统指令。只计算历史中成对移除的旧调用和回执。
+            model.attr("messages", messages.size()).attr("availableTools", schemas.size())
+                    .attr("removed", input.messages().size() + 1 - messages.size());
             context.put("diagnostic.model", model);
             return next.apply(new ReasoningInput(messages, schemas, input.options()))
                     .doOnNext(event -> {

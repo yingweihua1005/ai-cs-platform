@@ -164,6 +164,7 @@ public class ModelGateway {
                         .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
                         .build();
                 com.ai.diagnostic.TurnTrace.current().attr("attempts", attempt);
+                var capture = com.ai.diagnostic.TurnTrace.current().modelRequest(body);
                 HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
                 int status = response.statusCode();
                 if (status >= 400) {
@@ -182,7 +183,7 @@ public class ModelGateway {
                     throw failure;
                 }
                 // 状态正常：解析响应（流式逐行 / 非流式单行）
-                return parseResponse(response.body(), stream, deltaSink);
+                return parseResponse(response.body(), stream, deltaSink, capture);
             } catch (IOException e) {
                 lastFailure = new ModelCallException("网络异常 model=" + endpoint.getModelId() + " : " + e.getClass().getSimpleName(), true);
                 if (attempt < maxAttempts) {
@@ -218,7 +219,8 @@ public class ModelGateway {
     }
 
     /** 逐行解析 SSE 或非流式 JSON，拼接文本、提取 usage / finishReason。 */
-    private ModelCallResult parseResponse(Stream<String> lines, boolean stream, Consumer<String> deltaSink)
+    private ModelCallResult parseResponse(Stream<String> lines, boolean stream, Consumer<String> deltaSink,
+                                          com.ai.diagnostic.ModelMessages.Attempt capture)
             throws ModelCallException {
         StringBuilder text = new StringBuilder();
         ModelUsage usage = null;
@@ -241,6 +243,9 @@ public class ModelGateway {
                 }
                 try {
                     JsonNode root = objectMapper.readTree(payload);
+                    if (capture != null) {
+                        capture.accept(payload);
+                    }
                     JsonNode error = root.get("error");
                     if (error != null && !error.isNull()) {
                         throw new ModelCallException("模型返回错误事件", false);
