@@ -215,8 +215,10 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p6-a8">Requirement: 逐节点阅读和证据定位</a></li>
 <li class="lv4"><a href="#p6-a9">Scenario: AT-UI-04 折叠也能阅读</a></li>
 <li class="lv4"><a href="#p6-a10">Scenario: AT-UI-05 根因与引用是不同问题</a></li>
-<li class="lv4"><a href="#p6-a11">Scenario: AT-UI-06 手机、键盘与长内容</a></li>
-<li class="lv4"><a href="#p6-a12">Scenario: AT-UI-07 真实数据和禁用状态</a></li>
+<li class="lv4"><a href="#p6-a11">Scenario: AT-UI-09 服务、失败点与影响</a></li>
+<li class="lv4"><a href="#p6-a12">Scenario: AT-UI-10 节点输入输出</a></li>
+<li class="lv4"><a href="#p6-a13">Scenario: AT-UI-06 手机、键盘与长内容</a></li>
+<li class="lv4"><a href="#p6-a14">Scenario: AT-UI-07 真实数据和禁用状态</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -381,14 +383,18 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同时查看模型、并行工具和知识检索</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">行内呈现类型、中文名称、缩进、时段、耗时、文字状态与一句结论；无起点不画伪时间条。展开多个节点可见脱敏输入输出、目标、原因及关联，支持全部收展</span></li></ul>
 <h4 id="p6-a10" class="scn">Scenario: AT-UI-05 根因与引用是不同问题</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型鉴权失败，或另一轮执行成功但存在引用歧义</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">优先展开首个有依据的失败，衍生错误不重复告警；引用风险单独提示，能从标号跳至来源再返回原句。无明确原因时不推断根因</span></li></ul>
-<h4 id="p6-a11" class="scn">Scenario: AT-UI-06 手机、键盘与长内容</h4>
+<h4 id="p6-a11" class="scn">Scenario: AT-UI-09 服务、失败点与影响</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">模型已提议检索但缺少意图声明，平台拒绝调用并发送答复，或外部调用失败</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">在瀑布树上方展示服务、节点、中文原因、影响与定位操作。区分模型返回、平台校验、工具执行、重试恢复和答复交付。不把未执行的调用标为下游故障，不把父节点重复计为独立失败。未知原因明示证据不足</span></li></ul>
+<h4 id="p6-a12" class="scn">Scenario: AT-UI-10 节点输入输出</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">展开旧轮次、模型、授权、工具、检索和安全处理等节点</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">分栏呈现可核实的脱敏输入和输出值，窄屏纵向排列，可分别复制安全 JSON。保留零值和布尔值，明确区分未采集、未执行、未启用、已隐藏。不能将提问当作检索参数或把最终答复当作模型原文</span></li></ul>
+<h4 id="p6-a13" class="scn">Scenario: AT-UI-06 手机、键盘与长内容</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别在 320、390、800、1024、1440 像素宽和键盘环境打开长名称及多层分支</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">桌面双栏，窄屏用会话选择器和单列树；状态、结论与耗时无需横向滚动可读，焦点可见，键盘可选择、展开及返回，状态不只靠颜色</span></li></ul>
-<h4 id="p6-a12" class="scn">Scenario: AT-UI-07 真实数据和禁用状态</h4>
+<h4 id="p6-a14" class="scn">Scenario: AT-UI-07 真实数据和禁用状态</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">追踪详情关闭、未授予诊断权限或真实服务不可用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">正常聊天仍可用，未授权不显示入口且接口拒绝访问，未采集明确标记；页面无假数据、前端工具清单或模型业务映射</span></li></ul>
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 14:56:35 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+生成时间：2026-12-31 15:48:56 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

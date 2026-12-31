@@ -170,11 +170,13 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
                     choice.attr("selectedBy", model.seq());
                 }
                 choice.selected(call.getId());
+                choice.attr("intentProvided", call.getInput().get(RouteTools.INTENT) != null);
                 choice.finish("OK", "模型提议调用");
             }
             var validation = parent.child("VALIDATE", "意图与工具授权");
             try {
                 var approved = run.approve(input.toolCalls(), tools);
+                run.describeApproval(validation);
                 for (var call : approved) {
                     if (tools.knowledge(call.getName()) && call.getInput().get("query") instanceof String value) {
                         parent.approvedQuery(value, call.getId());

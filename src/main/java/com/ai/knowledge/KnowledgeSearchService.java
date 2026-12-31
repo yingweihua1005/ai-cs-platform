@@ -82,12 +82,18 @@ public class KnowledgeSearchService {
             int maxAttempts = Math.max(1, properties.getKnowledge().getMaxAttempts());
             for (int i = 1; i <= maxAttempts; i++) {
                 attempts = i;
+                int attempt = i;
                 try {
                     // 把单次尝试交给熔断器统计：成功/失败都会被记录，用于计算失败率
                     KnowledgePackResult result = circuitBreaker.executeSupplier(() -> {
                         var http = com.ai.diagnostic.TurnTrace.current().child("HTTP", "知识服务 · context/pack");
-                        try {
+                        var cfg = properties.getKnowledge();
+                        http.attr("attempt", attempt).attr("topK", cfg.getTopK())
+                                .attr("budget", cfg.getBudget()).attr("timeoutMs", cfg.getTimeoutMs());
+                        try (var ignored = http.enter()) {
                             KnowledgePackResult pack = client.search(query);
+                            http.attr("blockCount", pack.blockCount())
+                                    .attr("decision", KnowledgeMetrics.decisionLabel(pack.decision()));
                             http.finish("OK", "知识服务已响应");
                             return pack;
                         } catch (KnowledgeUnavailableException failure) {

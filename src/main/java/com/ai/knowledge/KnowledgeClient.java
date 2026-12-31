@@ -168,6 +168,8 @@ public class KnowledgeClient {
             throw new KnowledgeUnavailableException(Reason.CONNECT, e.getClass().getSimpleName(), e);
         }
 
+        // 仅记录本次真实 HTTP 状态，不采集请求头和响应正文。
+        com.ai.diagnostic.TurnTrace.current().attr("httpStatus", response.statusCode());
         return parseResponse(response);
     }
 

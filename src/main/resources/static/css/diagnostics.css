@@ -188,3 +188,44 @@ header a{color:inherit;text-decoration:none;font-size:13px}
 .citation{display:inline;font-weight:650;color:#1756bc;padding:0 3px;border-radius:3px;background:#e5efff}
 .track{overflow:hidden}
 @media(max-width:650px){.group .mark{padding-left:20px}.fold{left:6px}.child.group .mark:before{display:none}}
+
+/* 业务结束与实际调用分开表达。故障说明保留节点及服务名称，窄屏自动换行。 */
+.neutral{color:#536881;--wash:#eef2f7;--bar:#a5b3c3}
+.round .pill{margin-left:6px;font-size:11px}
+.incident{border:1px solid var(--edge);background:var(--wash);border-radius:9px;padding:10px 14px 12px;margin:10px 0 14px;overflow-wrap:anywhere}
+.incident .between{align-items:baseline;gap:8px}
+.incident-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-size:14px}
+.incident-title>*{min-width:0}
+.incident .sep{opacity:.45}
+.alarm{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;color:white;background:var(--bar);font-weight:700;font-size:13px}
+.incident .link{white-space:nowrap;flex:none;color:inherit;border:1px solid var(--edge);padding:3px 9px;background:#ffffffb0}
+.incident .link:hover{background:white}
+.incident .why,.incident .effect{padding-left:26px}
+.incident .why{color:#37252c;font-weight:550;margin:3px 0}
+.incident .effect{font-size:13px;color:#614851}
+.other-issues{font-size:13px;color:var(--mute);margin:0 0 12px}
+.node-meta{column-gap:16px;margin-bottom:10px}
+.node-meta b{font-weight:600;color:var(--ink)}
+.node-meta .link,.io-title .link{margin:0;font-size:12px;padding:3px 5px}
+.io-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:6px 0 10px}
+.io-box{min-width:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.io-title{padding:6px 10px 6px 14px;background:#f1f6ff;border-bottom:1px solid #e4ecf8;color:#2455aa;min-height:38px}
+.io-out .io-title{background:#edf8f6;color:#096b5a}
+.line.err+.expand .io-out .io-title{background:#fff2f1;color:#a22b38}
+.io-values{margin:0;padding:10px 14px;display:grid;grid-template-columns:minmax(64px,30%) minmax(0,1fr);gap:6px 10px;align-items:baseline;line-height:1.6}
+.io-values dt{color:var(--mute);font-size:12px}
+.io-values dd{margin:0;white-space:pre-wrap;color:var(--ink);max-height:180px;overflow:auto}
+.io-box .dim,.io-box pre{margin:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.io-box pre{max-height:180px;overflow:auto}
+@media(max-width:750px){
+  .io-pair{grid-template-columns:minmax(0,1fr);gap:8px}
+  .expand{padding:10px}
+  .incident .between{align-items:flex-start}
+  .incident .why,.incident .effect{padding-left:0}
+  .incident-title{gap:4px 7px;font-size:13px}
+  .incident-title .sep{display:none}
+  .incident-title b{width:100%}
+  .incident .link{padding:4px;font-size:12px}
+  .incident .why{font-size:13px;margin:7px 0}
+  .incident .effect{font-size:12px}
+}

@@ -92,10 +92,13 @@ public final class TracedTool implements AgentTool {
         try {
             Mono<ToolResultBlock> response = delegate.callAsync(ToolCallParam.builder(param).input(merged).build());
             Mono<ToolResultBlock> verified = scope == null ? response
-                    : response.map(result -> scope.verifyReceipt(param, result));
+                    : response.map(result -> scope.verifyReceipt(param, result, remote));
             return verified.doOnSuccess(result -> {
                 String state = result == null ? "EMPTY" : String.valueOf(result.getState());
                 boolean error = "ERROR".equals(state) || result == null;
+                if (scope != null) {
+                    remote.attr("verified", !error);
+                }
                 remote.attr("state", state).finish(error ? "FAILED" : "OK",
                         error ? "未取得可核验的工具结果" : "工具已返回");
             }).doOnError(error -> remote.finish("FAILED", "工具请求失败"))

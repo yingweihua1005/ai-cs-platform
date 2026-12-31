@@ -122,6 +122,109 @@
       drawer(false);
     }
   }
+  // 只汇总同一条父链上的连带错误。不同分支即使是同名工具也各自保留。
+  function diagnose(rows){
+    const byId=new Map(rows.map(r=>[r.seq,r])), derived=new Map(), attempts=new Map();
+    const failed=rows.filter(r=>r.status==='FAILED')
+      .sort((a,b)=>(a.startOffsetMs??Infinity)-(b.startOffsetMs??Infinity)||a.seq-b.seq);
+    for(const r of failed){
+      if(r.type==='HTTP' && byId.get(r.parentSeq)?.type==='RAG'){
+        if(!attempts.has(r.parentSeq))attempts.set(r.parentSeq,[]);
+        attempts.get(r.parentSeq).push(r);
+      }
+      let parent=byId.get(r.parentSeq);
+      for(let depth=0;parent && depth<12;depth++){
+        if(parent.status==='FAILED' && (parent.type==='TURN' ||
+            parent.type==='RAG' && r.type==='HTTP' || parent.type==='TOOL' && r.type==='MCP' ||
+            parent.type==='AGENT' && (parent.note===r.note || ['MODEL','VALIDATE','MCP','TOOL'].includes(r.type)))){
+          derived.set(parent.seq,r.seq);
+        }
+        parent=byId.get(parent.parentSeq);
+      }
+    }
+    const problems=[];
+    for(const r of failed){
+      if(derived.has(r.seq))continue;
+      const retries=r.type==='HTTP'?attempts.get(r.parentSeq):null;
+      if(retries && r!==retries[0])continue;
+      const recovered=Boolean(retries && byId.get(r.parentSeq)?.status==='OK');
+      const impact=recovered?'后续重试已取得检索结果。':retries?.length>1?
+        '同次检索有 '+retries.length+' 次请求失败，可展开各次尝试核对。':r.impact;
+      problems.push({r,recovered,impact});
+    }
+    // 有未解决的故障时优先定位，重试成功仍保留提示。
+    problems.sort((a,b)=>Number(a.recovered)-Number(b.recovered));
+    return {problems,derived};
+  }
+
+  function outcome(view,problems){
+    if(view.status!=='SUCCEEDED')return [describe(view.status),tone(view.status)];
+    const active=problems.filter(p=>!p.recovered);
+    if(active.some(p=>p.r.type==='VALIDATE'))return ['调用被拦截','err'];
+    if(view.detail?.answerType==='BLOCKED')return ['已拦截','warn'];
+    if(active.length)return ['存在异常','warn'];
+    if(problems.length)return ['重试恢复','warn'];
+    return [view.detail?.completeness==='COMPLETE'?'成功':'已结束',view.detail?.completeness==='COMPLETE'?'ok':'neutral'];
+  }
+
+  function incident(problem,reveal){
+    const {r,recovered,impact}=problem;
+    const box=node('section','incident '+(recovered?'warn':'err'));
+    const head=node('div','between');
+    const title=node('div','incident-title');
+    title.append(node('span','alarm',recovered?'↻':'!'),node('strong','',recovered?'重试已恢复':r.service||'服务未记录'),
+      node('span','sep','/'),node('b','','#'+r.seq+' '+r.name));
+    head.append(title,button('定位节点 ↓',()=>reveal(r.seq)));
+    box.append(head,node('p','why',r.cause||'该步骤失败，未记录具体原因'));
+    const context=[r.inputs?.['模型'],r.inputs?.['提议工具'],impact].filter(Boolean);
+    if(context.length)box.append(node('p','effect',context.join('  ·  ')));
+    return box;
+  }
+
+  async function copyFields(el,data){
+    const value=JSON.stringify(data,null,2);
+    try{
+      await navigator.clipboard.writeText(value);
+      el.textContent='已复制';
+    }catch{
+      // 浏览器禁用剪贴板时仍可手动复制同一份脱敏数据。
+      const section=el.closest('.io-box');
+      let pre=section.querySelector('pre');
+      if(!pre){pre=node('pre','',value);pre.tabIndex=0;section.append(pre);}
+      const range=document.createRange();range.selectNodeContents(pre);
+      const selected=window.getSelection();selected.removeAllRanges();selected.addRange(range);
+      el.textContent='已选中，请手动复制';
+    }
+    setTimeout(()=>{el.textContent='复制 JSON';},2000);
+  }
+
+  function payloads(r){
+    const pair=node('div','io-pair');
+    for(const [key,title,cls] of [['inputs','输入','io-in'],['outputs','输出','io-out']]){
+      const section=node('section','io-box '+cls);
+      const head=node('div','between io-title');
+      head.append(node('b','',title));
+      section.append(head);
+      const data=r[key]||{},items=Object.entries(data);
+      if(items.length){
+        const copy=button('复制 JSON',()=>copyFields(copy,data));
+        copy.setAttribute('aria-label','复制'+r.name+title+' JSON');
+        head.append(copy);
+        const dl=node('dl','io-values');
+        for(const [name,value] of items){
+          const display=typeof value==='boolean'?(value?'是':'否'):
+            ['状态','结论','判定','交付'].includes(name)?describe(String(value)):String(value);
+          dl.append(node('dt','',name),node('dd',name==='错误码'?'mono':'',display));
+        }
+        section.append(dl);
+      }else{
+        section.append(node('p','dim',r.note==='未启用'?'未启用，无调用数据':'该节点未记录可展示的'+title+'值'));
+      }
+      pair.append(section);
+    }
+    return pair;
+  }
+
   function drawList(){
     const nav=$('nav'),pos=$('aside').scrollTop;
     nav.replaceChildren();$('#pages').replaceChildren();
@@ -132,14 +235,22 @@
       const heading=node('span','between');
       heading.append(node('small','','会话 '+s.sessionId),node('small','',s.createdAt?.replace('T',' ').slice(5,16)));
       const line=node('span','meta');
-      line.append(node('span','pill '+tone(s.status),describe(s.status)),
+      const [result,level]=s.turnId===selection?.turnId?outcome(selection,diagnose(selection.detail?.nodes||[]).problems)
+        :s.status==='SUCCEEDED'?['已结束','neutral']:[describe(s.status),tone(s.status)];
+      line.append(node('span','pill '+level,result),
         document.createTextNode((s.rounds?s.rounds+' 轮 · ':'')+'#'+s.turnId));
       item.append(heading,node('b','',s.question||'轮次 #'+s.turnId),node('span','excerpt',s.answer||describe(s.availability)),line);
       nav.append(item);
       if(!chosen || (currentRounds.length===1 && roundPage===1))return;
       currentRounds.forEach(r=>{
         const b=button('#'+r.turnId+'　'+(r.question||describe(r.status)),()=>load({id:r.turnId,push:true,round:roundPage}),'round');
-        b.setAttribute('aria-current',String(r.turnId===selection.turnId));nav.append(b);
+        const selected=r.turnId===selection.turnId;
+        b.setAttribute('aria-current',String(selected));
+        if(selected){
+          const [label,style]=outcome(selection,diagnose(selection.detail?.nodes||[]).problems);
+          if(style==='err'||style==='warn')b.append(node('span','pill '+style,label));
+        }
+        nav.append(b);
       });
       if(roundPage>1)nav.append(button('较新轮次',()=>load({id:selection.turnId,round:roundPage-1}),'round'));
       if(currentRounds.length===20)nav.append(button('更早轮次',()=>load({id:selection.turnId,round:roundPage+1}),'round'));
@@ -165,19 +276,22 @@
     const q=node('div','q');q.append(node('small','','用户提问'),node('b','',view.question||'无可展示摘要'));
     const stats=node('div','stats');
     const rows=data.nodes||[],refs=data.references||[];
+    const {problems,derived}=diagnose(rows);
+    const [result,resultTone]=outcome(view,problems);
     const rag=data.durations?.RAG;
-    const items=[['执行状态',describe(view.status)],['整轮用时',ms(view.totalMs)],['模型首段',ms(data.firstModelTextMs)],
+    const items=[['处理结果',result],['整轮用时',ms(view.totalMs)],['模型首段',ms(data.firstModelTextMs)],
       ['知识检索',data.knowledgeEnabled===false?'已关闭':rag?ms(rag.wallMs):data.completeness==='COMPLETE'?'未发起':'—'],
       ['Token 用量',view.calls && view.tokens!=null?view.tokens.toLocaleString('zh-CN'):'—']];
     items.forEach(([title,text],i)=>{
-      const stat=node('div','stat');stat.append(node('small','',title),node('b',i?'':tone(view.status),text));stats.append(stat);
+      const stat=node('div','stat');stat.append(node('small','',title),node('b',i?'':resultTone,text));stats.append(stat);
     });
     top.append(heading,q,stats);
     const facts=[];
     // 旧快照把部分汇总答复归入澄清，优先采用已留存的路由结论。
     const answerType=data.answerType==='CLARIFY' && data.routeV2?.reason==='PARTIAL_FAILURE'?'PARTIAL_ANSWER':data.answerType;
-    if(answerType)facts.push(describe(answerType));
-    if(data.routeV2?.intent)facts.push('意图 '+data.routeV2.intent);
+    if(answerType && result!=='调用被拦截')facts.push(describe(answerType));
+    if(view.status==='SUCCEEDED' && problems.length)facts.push('回复流程已结束');
+    if(data.routeV2?.intent && result!=='调用被拦截')facts.push('意图 '+data.routeV2.intent);
     if(view.firstWriteMs!=null)facts.push('服务端首次发布正文 '+ms(view.firstWriteMs));
     const attempts=rows.filter(r=>r.type==='MODEL');
     if(attempts.length){
@@ -217,7 +331,9 @@
         if(controls.has(r.seq))continue;
         const wrapper=node('div','node'+(depth?' child':''));
         wrapper.style.setProperty('--depth',Math.min(depth,3));
-        const level=tone(r.status),extra=node('div','expand');
+        const disabled=r.note==='未启用';
+        const chained=derived.get(r.seq);
+        const level=disabled?'neutral':tone(r.status),extra=node('div','expand');
         const line=button('',()=>toggle(!extra.hidden),'line '+level);
         const toggle=hide=>{extra.hidden=hide;line.setAttribute('aria-expanded',String(!hide));};
         controls.set(r.seq,{line,toggle,extra,wrapper,parent});
@@ -239,13 +355,19 @@
           const range=node('i');range.style.left=100*r.startOffsetMs/duration+'%';
           range.style.width=100*r.elapsedMs/duration+'%';bar.append(range);
         }
-        const note=r.note===r.status?'业务执行已结束':describe(r.note||r.reasonCode);
-        line.append(mark,bar,node('span','time',ms(r.elapsedMs)),node('span','pill '+level,describe(r.status)),
+        const note=chained?'受节点 #'+chained+' 影响':r.cause||
+          (r.note===r.status?'业务执行已结束':describe(r.note||r.reasonCode));
+        const badge=disabled?'未启用':chained?'受影响':r.type==='CHOICE' && r.status==='OK'?'已提议':
+          r.type==='TURN' && r.status==='SUCCEEDED'?'已结束':describe(r.status);
+        line.append(mark,bar,node('span','time',ms(r.elapsedMs)),node('span','pill '+level,badge),
           node('span','caret','›'),node('span','desc '+level,note));
-        extra.append(node('p','dim','节点 '+r.seq+'　·　开始于 +'+ms(r.startOffsetMs)+'　·　'+note));
-        fields(extra,{branchId:r.branchId,...r.attributes});
+        const meta=node('div','meta node-meta');
+        meta.append(node('b','',r.service||'服务未记录'),node('span','','节点 #'+r.seq),
+          node('span','','分支 '+(r.branchId||'未记录')));
+        if(r.startOffsetMs!=null)meta.append(node('span','','开始于 +'+ms(r.startOffsetMs)));
+        if(chained)meta.append(button('定位原因 #'+chained,()=>reveal(chained)));
+        extra.append(meta,payloads(r));
         if(r.type==='TURN')fields(extra,{requestTraceId:data.requestTraceId,answerType:data.answerType});
-        if(r.type==='ROUTE')fields(extra,data.routeV2);
         const origin=r.attributes?.choiceSeq||r.attributes?.selectedBy;
         if(origin)extra.append(button('定位上游节点 '+origin+' →',()=>reveal(origin)));
         for(const b of r.attributes?.blocks||[]){
@@ -271,19 +393,17 @@
       if(!c)return;
       let ancestor=c.parent;
       while(ancestor && controls.has(ancestor)){folded.delete(ancestor);ancestor=controls.get(ancestor).parent;}
-      syncBranches();c.toggle(false);c.line.focus();
+      syncBranches();c.toggle(false);c.line.focus({preventScroll:true});c.wrapper.scrollIntoView({block:'start'});
     };
-    // 一次工具失败只定位一次，具体重试保留在子行。无失败子项的专员超时也需要可定位。
-    const failures=new Set(rows.filter(r=>r.status==='FAILED').map(r=>r.seq));
-    const failed=rows.filter(r=>{
-      if(r.status!=='FAILED'||r.type==='TURN')return false;
-      if(r.type==='AGENT' && children.get(r.seq)?.some(c=>c.status==='FAILED'))return false;
-      return r.type!=='HTTP'||!failures.has(r.parentSeq);
-    });
-    if(failed.length){
-      controls.get(failed[0].seq)?.toggle(false);
-      const hint=node('div','hint err','首次失败 · '+failed[0].name+'　'+describe(failed[0].note)+'　');
-      let i=0;hint.append(button('定位失败节点',()=>reveal(failed[i++%failed.length].seq)));notice.append(hint);
+    if(problems.length){
+      controls.get(problems[0].r.seq)?.toggle(false);
+      notice.append(incident(problems[0],reveal));
+      if(problems.length>1){
+        const rest=node('details','other-issues');
+        rest.append(node('summary','','另有 '+(problems.length-1)+' 条异常记录'));
+        problems.slice(1).forEach(p=>rest.append(incident(p,reveal)));
+        notice.append(rest);
+      }
     }
     if(data.completeness==='PARTIAL')notice.append(node('div','hint warn','明细经过裁剪，仅展示已保留的执行证据。'));
     const links=new Map();

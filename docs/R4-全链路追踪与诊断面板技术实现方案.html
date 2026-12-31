@@ -178,11 +178,12 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p2-a11">10. 最终交付</a></li>
 <li class="lv2"><a href="#p2-a12">11. 横切门禁（每一组交付前重跑）</a></li>
 <li class="lv2"><a href="#p2-a13">工作区验收进度（2026-12-31）</a></li>
-<li class="lv2"><a href="#p2-a14">2026-12-31 故障与告警验收增量</a></li>
-<li class="lv3"><a href="#p2-a15">实际故障和修复证据</a></li>
-<li class="lv3"><a href="#p2-a16">告警和恢复记录</a></li>
-<li class="lv3"><a href="#p2-a17">14:22 回归与当时的未通过项</a></li>
-<li class="lv3"><a href="#p2-a18">2026-12-31 异常、历史、隐私与 PMD 复验</a></li>
+<li class="lv3"><a href="#p2-a14">节点详情补验（基于 3112bed）</a></li>
+<li class="lv2"><a href="#p2-a15">2026-12-31 故障与告警验收增量</a></li>
+<li class="lv3"><a href="#p2-a16">实际故障和修复证据</a></li>
+<li class="lv3"><a href="#p2-a17">告警和恢复记录</a></li>
+<li class="lv3"><a href="#p2-a18">14:22 回归与当时的未通过项</a></li>
+<li class="lv3"><a href="#p2-a19">2026-12-31 异常、历史、隐私与 PMD 复验</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -280,7 +281,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </table>
 <ul><li>每页默认 20 最多 50，默认最近 7 天，按时间筛选最多 31 天，精确编号可独立查归属。关键词只查脱敏短字段，限制 2 至 64 字符，参数绑定并使用 INSTR 字面匹配。限制查询时间和深分页范围，超界提示缩小时间窗。禁止从原始回答、模型报文或 detail_json 全表搜索。旧记录可按编号定位，缺安全摘要时不加入文本命中。</li><li>先选本人轮次再按会话聚合；用满足筛选的最新一轮定位，同时保留真实最近活动和总轮数。分页前设置 PageHelper，在 finally 清理。接口错误约定为参数错误 400、未认证 401、功能未授权 403、查无或他人对象统一 404、配额超限 429、共享授权依赖或审计故障 503。禁止返回数据库异常。</li><li>审计只记操作者受控标识、操作类型、目标标识、判定、时间、请求号，拒绝请求不记录原始非法参数。网关和应用访问日志均不记查询串、凭证和原文。详情关闭或撤权后不再提供敏感内容。原文权限不可验证时不显示标题等受限元数据。页面按共享额度节流，其他客户端占用额度出现 429 时仅在一个窗口后重试一次，选择变化时中止旧请求。</li><li>入采集器前按类型抽取安全字段，嵌套 JSON 先解析再逐字段脱敏，失败整段丢弃。过滤凭证、签名、手机号、证件号、地址和业务长号，结构键与展示文本分开处理。异常只允许分类与安全模板。持久化前和历史读取再审查。前端只用 textContent 等安全文本接口，不渲染未经处理的 HTML 或外部 URL。</li></ul>
 <h3 id="p1-a11">D6. 页面与交互</h3>
-<ul><li>桌面从 1024 px 起使用双栏，左宽约 280 至 340 px，会话栏与右侧独立滚动。首屏直接看最近一轮。左栏整行点击，展开本会话多轮问答。右侧顶部固定问题和轮次，下一行排总耗时、首段、调用、检索、用量与状态。重要提示最多先显示首项与剩余数，避免挤走树。</li><li>节点行按层次线、类型、中文标题、同轴时间条、耗时、文字状态和摘要排布。展开详情和折叠子树各有按钮。先展示可核实的首个失败，分支连带异常用同一来源关联，引用风险单列。点编号跳到当次检索和匹配块，返回恢复原句与焦点。无可靠时间不画条，过短条保留精确数值。</li><li>小于 1024 px 会话改为可返回的选择器，节点换行、限制深缩进，触屏按钮保留操作面积。原生按钮支持 Tab、回车、空格，弹层 Escape 返回，aria-expanded 标记展开状态。320 px 可阅读长中文、无空格工具名和多层并行。</li><li>从回答携带 turnId 进入，地址只允许安全标识。筛选词、展开集合及滚动位置仅留页面内存，返回按选择恢复，退出清除。AbortController 取消旧查询，响应再核对选择代次。权限过期立即清空，后台页返回重新校验。加载、空列表、未采集、已过期、失败及重试分别呈现。禁用入口不得影响聊天。</li></ul>
+<ul><li>桌面从 1024 px 起使用双栏，左宽约 280 至 340 px，会话栏与右侧独立滚动。首屏直接看最近一轮。左栏整行点击，展开本会话多轮问答。右侧顶部固定问题和轮次，下一行排总耗时、首段、调用、检索、用量与状态。重要提示最多先显示首项与剩余数，避免挤走树。</li><li>节点行按层次线、类型、中文标题、同轴时间条、耗时、文字状态和摘要排布。展开详情和折叠子树各有按钮。先展示可核实的首个失败，分支连带异常用同一来源关联，引用风险单列。点编号跳到当次检索和匹配块，返回恢复原句与焦点。无可靠时间不画条，过短条保留精确数值。</li><li>AT-UI-09、10 沿用单轮授权查询。只在白名单投影后按节点类型组织服务、输入、输出与失败说明。利用同父节点的批次边界、选择序号、后续模型可见性关联证据。平台拒绝不归因下游，同次重试按检索分组，成功重试单独提示。业务终态与链路异常及交付状态分别展示。</li><li>新轮次增加意图声明是否提交、校验通过的单项动作与关联类型、检索请求参数上限、实际尝试号、收到的 HTTP 状态码以及 MCP 回执核验分类。历史只读已有摘要，不更新快照。禁止写入原始模型输入、思维链、工具报文和未审核答复。展开值和复制 JSON 共用同一份安全投影，不附加原文查询。</li><li>小于 1024 px 会话改为可返回的选择器，节点换行、限制深缩进，触屏按钮保留操作面积。原生按钮支持 Tab、回车、空格，弹层 Escape 返回，aria-expanded 标记展开状态。320 px 可阅读长中文、无空格工具名和多层并行。</li><li>从回答携带 turnId 进入，地址只允许安全标识。筛选词、展开集合及滚动位置仅留页面内存，返回按选择恢复，退出清除。AbortController 取消旧查询，响应再核对选择代次。权限过期立即清空，后台页返回重新校验。加载、空列表、未采集、已过期、失败及重试分别呈现。禁用入口不得影响聊天。</li></ul>
 <h3 id="p1-a12">D7. 容量、运行与故障矩阵</h3>
 <p>以下数值为本次提交确认的初始验收目标，尚未实测。均集中配置、启动检查正值及上下限，超限必须显式拒绝或标记裁剪。不能用降低目标掩盖测试失败。</p>
 <table>
@@ -339,7 +340,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p2-a6">5. 查询与权限</h2>
 <ul><li class="task done"><span class="box"></span><span class="txt">5.1 实现授权和审计。判据为三个入口身份矩阵及撤权测试通过，依赖故障拒绝，审计不含关键词或凭证。覆盖 AT-DQ-01、AT-DQ-02。</span></li><li class="task done"><span class="box"></span><span class="txt">5.2 实现会话与轮次分页。判据为同秒排序和多页无重漏、历史命中正确、异常清页及 EXPLAIN 结果可查。覆盖 AT-DQ-03。</span></li><li class="task done"><span class="box"></span><span class="txt">5.3 实现详情投影和旧版读取。判据为旧 RUNNING 不覆盖终态，各种缺失状态有证据，重复 GET 不产生业务写入。覆盖 AT-DQ-04、AT-DQ-05。</span></li><li class="task done"><span class="box"></span><span class="txt">5.4 验证隐私边界。判据为嵌套敏感字段、异常与恶意标签在库、日志、接口、浏览器、指标五处检查通过。覆盖 AT-DQ-06。</span></li></ul>
 <h2 id="p2-a7">6. 正式控制台</h2>
-<ul><li class="task done"><span class="box"></span><span class="txt">6.1 接入回答直达和双栏选择。判据为多轮会话只占一行，历史命中直达正确轮，返回保留位置。覆盖 AT-UI-01、AT-UI-02。</span></li><li class="task done"><span class="box"></span><span class="txt">6.2 接入真实瀑布树。判据为父子、并行和未知时长与接口一致，原位多行展开和全收展可操作。覆盖 AT-UI-04。</span></li><li class="task done"><span class="box"></span><span class="txt">6.3 接入失败和引用定位。判据为优先展开首个有依据的失败，标号到证据再返回原句，歧义单列。覆盖 AT-UI-05。</span></li><li class="task done"><span class="box"></span><span class="txt">6.4 实现异步切换与禁用处理。判据为旧响应不覆盖，撤权清空详情，无权不显示入口且直接调用拒绝。覆盖 AT-UI-03、AT-UI-07。</span></li><li class="task done"><span class="box"></span><span class="txt">6.5 完成窄屏和键盘交互。判据为五档宽度无页面横向溢出，纯键盘可选择、展开、返回，截图与断言齐全。覆盖 AT-UI-06。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">6.1 接入回答直达和双栏选择。判据为多轮会话只占一行，历史命中直达正确轮，返回保留位置。覆盖 AT-UI-01、AT-UI-02。</span></li><li class="task done"><span class="box"></span><span class="txt">6.2 接入真实瀑布树。判据为父子、并行和未知时长与接口一致，原位多行展开和全收展可操作。覆盖 AT-UI-04。</span></li><li class="task done"><span class="box"></span><span class="txt">6.3 接入失败和引用定位。判据为优先展开首个有依据的失败，标号到证据再返回原句，歧义单列。覆盖 AT-UI-05。</span></li><li class="task done"><span class="box"></span><span class="txt">6.4 实现异步切换与禁用处理。判据为旧响应不覆盖，撤权清空详情，无权不显示入口且直接调用拒绝。覆盖 AT-UI-03、AT-UI-07。</span></li><li class="task done"><span class="box"></span><span class="txt">6.5 完成窄屏和键盘交互。判据为五档宽度无页面横向溢出，纯键盘可选择、展开、返回，截图与断言齐全。覆盖 AT-UI-06。</span></li><li class="task done"><span class="box"></span><span class="txt">6.6 补齐 AT-UI-04、05 中的节点输入输出和故障解释。按 AT-UI-09、10 回归授权拦截、实际检索、历史兼容、分栏复制与定位。</span></li></ul>
 <h2 id="p2-a8">7. 生产控制</h2>
 <ul><li class="task"><span class="box"></span><span class="txt">7.1 实现容量与租户隔离。判据为配置越界启动失败，满载拒绝明确且不会拖垮第二租户。覆盖 AT-TR-12。</span></li><li class="task"><span class="box"></span><span class="txt">7.2 接入指标告警。判据为 Prometheus 实际抓取 D7 各指标，触发及恢复记录齐全，标签基数受控。覆盖 AT-TR-12。</span></li><li class="task"><span class="box"></span><span class="txt">7.3 实现排空与开关。判据为就绪先摘流，进度可接管，关明细不影响业务，回退不改变 V2 模式。覆盖 AT-TR-11、AT-TR-12。</span></li></ul>
 <h2 id="p2-a9">8. 真实 E2E</h2>
@@ -353,6 +354,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <h2 id="p2-a12">11. 横切门禁（每一组交付前重跑）</h2>
 <ul><li class="task"><span class="box"></span><span class="txt">11.1 检查类、方法与关键分支中文注释。判据为改动清单逐项复核无缺失。</span></li><li class="task done"><span class="box"></span><span class="txt">11.2 检查阿里 Java 规范。判据为 JDK 21 下 mvn -o -s tools/maven-settings.xml pmd:check 违规为零，存量违规仍记录为未通过。</span></li><li class="task done"><span class="box"></span><span class="txt">11.3 检查 Lombok。判据为敏感字段均有 @ToString.Exclude，输出断言无凭证。</span></li><li class="task done"><span class="box"></span><span class="txt">11.4 排查替身。判据为无模拟模型、假端点、伪数据库或占位分支，运行记录可核实真实依赖。</span></li><li class="task done"><span class="box"></span><span class="txt">11.5 检查全局状态。判据为无 JVM 内存跨请求一致性依赖，双实例接管断言通过。</span></li><li class="task done"><span class="box"></span><span class="txt">11.6 检查启动与故障。判据为错误配置和共享故障逐项符合 D7，无静默降级。</span></li><li class="task done"><span class="box"></span><span class="txt">11.7 检查幂等与唯一性。判据为同键并发无额外执行，终态、事件和扣额唯一。</span></li><li class="task done"><span class="box"></span><span class="txt">11.8 检查隐私。判据为源码、产物、日志及存储扫描无密钥或明文个人信息。</span></li><li class="task"><span class="box"></span><span class="txt">11.9 检查追溯。判据为场景与带 AT 编号的可执行测试双向无孤儿，mvn -o -s tools/maven-settings.xml test 和 openspec validate --all --strict 通过。</span></li><li class="task done"><span class="box"></span><span class="txt">11.10 检查文档同步。判据为 python3 tools/render-docs.py 后 python3 tools/render-docs.py --check 退出码为零，git diff --check 通过。</span></li></ul>
 <h2 id="p2-a13">工作区验收进度（2026-12-31）</h2>
+<h3 id="p2-a14">节点详情补验（基于 3112bed）</h3>
+<ul><li>原开发库、同一 7070 进程，诊断查询使用本人授权。原面板在 verify_node_details.py 首个故障信息断言失败。更新后 Chrome 查看第 579 轮只显示一项平台校验异常，定位操作能恢复父树并聚焦节点 12。保留模型、提议工具和 MISSING_INTENT，未用用户提问补造未执行的检索参数。</li><li>第 600 轮使用已存的 V2 证据回看。新提交“积分规则是什么”第 618 轮真实调用 8083 一次，HTTP 200、4 块、3 个引用有本轮模型可见性记录。两次主模型推理。浏览器验证输入输出、复制 JSON、收展、键盘定位及 320、390、800、1024、1440 五档宽度。历史中未采集的字段保持缺失。</li><li>JDK 21 离线 Maven 317 项通过。另跑 RouteMcpIT 的 registeredReadOnlyDetailIsBoundToTheApprovedObject 与 approvedTasksHaveSeparateDomainScopes 两项通过。tools/check-pmd.py 报告问题和执行错误均为 0。模型 401、超时、配额与回执不匹配的新增解释按投影测试验证，本轮未向共用环境注入故障。全库严格校验仍有独立变更 r4-tool-side-effect-governance 缺规格增量。</li></ul>
 <p><strong>范围和环境</strong>。原 ai-cs-platform 目录，基线 b41df49 加当前工作区，尚未提交。保留并行开发的意图识别 V2、V13 和浏览器测试基座。共享改动重点为两个轮次入口、V2 校验和前驱收口、HarnessAgentRuntime、TracedTool、文档渲染器及 Maven 测试隔离。未恢复旧的多 Agent 与备用路由。追踪迁移为 V14、V15，无重号。仅本机隔离库实际应用 V1 至 V15。Redis 使用本次测试实例，Kafka、8081 和 8083 使用真实依赖。模型使用本机配置的 DeepSeek。诊断功能在 7070 的同一应用包内，17147 仅作同一程序的临时测试副本。</p>
 <p><strong>可复验入口</strong>。JDK 21，使用 tools/maven-settings.xml 及隔离库的 AICS_IT_DB_URL 等配置。可运行 <code>mvn -o -s tools/maven-settings.xml test pmd:check</code>、<code>python3 src/test/diagnostics/verify_live.py</code> 和 <code>python3 src/test/diagnostics/verify_panel.py</code>。HTTP 与浏览器脚本所需账号通过进程环境提供。以下编号都属于隔离测试库，原库 548 等历史轮不计作新版验收。分项记录仅说明已验证范围。</p>
 <table>
@@ -373,9 +376,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <p><strong>首次交付前回归</strong>。补上独立连接池后，隔离库用 1.4 秒慢写验证。75 轮等待 210.56 ms 超标，重启期间轮询中断，后续由数据库核实已补记。预注册指标并扣除取消和唤醒余量后，76 轮等待 190.78 ms，业务先交付，随后补记为 RECOVERED，最终终态事件一条。故障触发器已移除。仅为故障样本，不能推算容量分位。</p>
 <ul><li>84 轮分离式、85 轮合并式、86 轮跨副本取消及原协议续读和重放已复验。85 轮无检索，未标为命中。87 轮暴露同账号跨客户端占用限流额度导致回退失败。88 轮使用第二个真实登录客户端主动触发 429，等待一个窗口后仅重试一次，恢复选中轮次，五档视口和键盘操作均通过。88 轮 2,004 ms，19 个节点，5 块对齐后继模型输入，3 个回答标号。临时副本停止后 7070 登录和面板页面返回 200，匿名详情 401，授权详情 SUCCEEDED、SAVED、PUBLISHED，待处理进度 0 行。</li><li>JDK 21 默认测试 299 项通过，无失败、错误及跳过。PMD 进程成功且规则违规为 0，但分析器输出 111 次 aktStatus 迭代上限错误，11.2 保留待核查。已去掉回归中发现的连接租约令牌日志，完整隐私验收仍未通过。诊断 OpenSpec 独立严格校验通过，13 条需求和 35 个场景与任务及两份 HTML 编号集合一致。全仓 6 项通过、1 项失败，r4-tool-side-effect-governance 缺规格增量。未代改其他变更，未将编号覆盖等同于场景通过。</li></ul>
 <p><strong>首轮回归时的发布限制（后续进度见下节）</strong>。不同副本开关一致性校验、诊断与交付故障的完整分类和退避、跨通道回执、告警、回滚与压测尚有缺口。快照写入有专用连接池，最大 4 连接。尚需在目标负载验证资源曲线。当前已实现的提交进度和终态事件分别持久化，依靠唯一序号与重投收敛，尚须覆盖中间崩溃窗口。全量门禁未通过前继续保留待验项目，不出具自测报告。</p>
-<h2 id="p2-a14">2026-12-31 故障与告警验收增量</h2>
+<h2 id="p2-a15">2026-12-31 故障与告警验收增量</h2>
 <p><strong>范围</strong>。用户暂缓容量压测，8.6 未通过。下列为任务过程证据，非全量发布结论。原工程 b41df49 加当前工作区，同一 Spring Boot 应用。时间为北京时间。临时双副本使用本次独占的 MySQL 8.4、Redis 7.2、Kafka 3.9.0、Prometheus 2.53.0 与 Alertmanager 0.28.1。测试副本补偿扫描周期为 2 秒，默认配置仍为 15 秒。轮次号 1 至 32 仅对应这次隔离库。未中断任何共用依赖，未向人员、企业微信或外部系统发送告警。</p>
-<h3 id="p2-a15">实际故障和修复证据</h3>
+<h3 id="p2-a16">实际故障和修复证据</h3>
 <table>
 <thead>
 <tr><th>任务及场景</th><th>故障、修复与复测</th></tr>
@@ -393,7 +396,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>5.4、AT-DQ-06</td><td>第 32 轮使用嵌套敏感字段及无执行能力的标签标记。核查快照、两实例应用日志、详情 JSON、Chrome 展开后的 DOM 和指标，未检出原标记或抓取凭证。异常报文全集及所有历史介质未验。</td></tr>
 </tbody>
 </table>
-<h3 id="p2-a16">告警和恢复记录</h3>
+<h3 id="p2-a17">告警和恢复记录</h3>
 <p>8.8、AT-TR-14。执行 ops/diagnostics 目录的 promtool check rules rules.yml 与 promtool test rules tests.yml，15 条规则、15 组时序断言通过。时序断言用于阈值边界，不算实际故障。下表为 Prometheus firing 与本机 Alertmanager active 的实测。可用 src/test/diagnostics/verify_alerts.py 复核，处置步骤见 ops/diagnostics/README.md。</p>
 <table>
 <thead>
@@ -409,9 +412,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <tr><td>覆盖边界</td><td>指标缺失、探针本身停滞、重试耗尽、孤儿告警、持续裁剪及迟到告警仅验证规则逻辑。实际值班渠道路由、接收人和恢复通知仍需在获授权的目标环境验收。</td></tr>
 </tbody>
 </table>
-<h3 id="p2-a17">14:22 回归与当时的未通过项</h3>
+<h3 id="p2-a18">14:22 回归与当时的未通过项</h3>
 <ul><li>14:22:47 终检。隔离库无遗留触发器，无 RUNNING 或 PENDING 业务行，两个领取时间非空的进度为零，分离式终态行数不为一的轮次为零，合并式事件行数为零。采集器和故障依赖仅用于本机测试。</li><li>7070 原工程本机隔离库已升级 V16，旧 88 和新 124 轮 SUCCEEDED、SAVED、PUBLISHED。第 124 轮真实浏览器实测 19 个节点、3 个引用，回跳、键盘、429 重试和五档视口验证通过。匿名详情及普通会话抓取均 401，专用抓取与就绪均 200。凭证仅经本机测试进程环境提供，不入库。</li><li>最终运行 JDK 21，mvn -o -s tools/maven-settings.xml test pmd:check。306 项测试，失败、错误、跳过均为零。PMD 违规为零，但 PMD 6.55.0 SequenceChecker 仍记录 111 次迭代上限错误。保留 11.2 风险，未过滤错误或降低规则。未把 Maven 中的局部测试当作真服务证据。</li><li>诊断 OpenSpec 13 条需求、38 个场景。全仓严格校验仍有另一变更 r4-tool-side-effect-governance 缺少规格增量，不改动其业务设计。保留未复核的历史迁移、迟到写竞争、模型及工具异常组合、同秒翻页、完整隐私扫描与渠道回执等未勾选项。暂缓容量测试，未出具最终自测报告。</li></ul>
-<h3 id="p2-a18">2026-12-31 异常、历史、隐私与 PMD 复验</h3>
+<h3 id="p2-a19">2026-12-31 异常、历史、隐私与 PMD 复验</h3>
 <p>在原工程 b41df49 加当前工作区执行，未提交。上节历史结论按时间保留。只使用同一应用的本机副本，历史库、备份恢复库及 7070 验收库彼此隔离。使用真实 DeepSeek、8081、8083、MySQL 和 Redis。业务编号没有发给外部模型。容量压测、外部值班通知暂缓。</p>
 <table>
 <thead>
@@ -435,7 +438,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 14:57:38 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+生成时间：2026-12-31 15:48:56 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

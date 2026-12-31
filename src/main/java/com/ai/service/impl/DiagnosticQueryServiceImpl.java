@@ -57,7 +57,8 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
             "block", "state", "guard", "action", "review", "content_review", "verdict", "latencyMs",
             "output_recheck", "routeV2", "hasSnapshot", "reason", "tools", "tool", "elapsed_ms", "knowledge",
             "outcome", "decision", "attempts", "incomplete", "usage", "total", "calls", "stage", "durations", "wallMs",
-            "cumulativeMs", "MODEL", "RAG", "MCP", "GUARD", "HTTP", "SMALL_MODEL", "answerType", "knowledgeEnabled");
+            "cumulativeMs", "MODEL", "RAG", "MCP", "GUARD", "HTTP", "SMALL_MODEL", "answerType", "knowledgeEnabled",
+            "intentProvided", "domain", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck", "verified");
     private static final DefaultRedisScript<Long> LIMIT = new DefaultRedisScript<>("""
             local v=redis.call('incr',KEYS[1])
             if v==1 then redis.call('pexpire',KEYS[1],ARGV[1]) end
@@ -177,6 +178,7 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
                     return view;
                 }
                 view.setDetail(safe(data, 0));
+                com.ai.diagnostic.DiagnosticNodes.describe(view);
                 if (PARTIAL.equals(data.path(COMPLETENESS).asText())) {
                     view.setAvailability(PARTIAL);
                 }

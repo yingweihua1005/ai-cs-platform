@@ -192,9 +192,16 @@ public final class DomainScope implements MiddlewareBase {
     }
 
     /** @return 只回喂脱敏且与本步对象和回执契约一致的内容。失败保留未完成状态，禁止提交。 */
-    public synchronized ToolResultBlock verifyReceipt(ToolCallParam param, ToolResultBlock result) {
+    public ToolResultBlock verifyReceipt(ToolCallParam param, ToolResultBlock result) {
+        return verifyReceipt(param, result, TurnTrace.current());
+    }
+
+    /** 只记录校验过程中的确定分支，不持久化业务编号、回执正文或异常信息。 */
+    public synchronized ToolResultBlock verifyReceipt(ToolCallParam param, ToolResultBlock result,
+                                                       TurnTrace.Span remote) {
         active();
         boolean accepted = result.getState() == ToolResultState.RUNNING || result.getState() == ToolResultState.SUCCESS;
+        String reason = accepted ? "RECEIPT_SHAPE" : "REMOTE_ERROR";
         if (matches(param) && dispatched && accepted && !result.isSuspended()
                 && result.getOutput() != null && result.getOutput().size() == 1
                 && result.getOutput().getFirst() instanceof TextBlock text && text.getText() != null) {
@@ -205,15 +212,23 @@ public final class DomainScope implements MiddlewareBase {
             }
             try {
                 var data = RouteRun.JSON.readTree(body);
-                if (data != null && target.equals(data.path(read.receiptId()).textValue())
-                        && !data.path(read.receiptStatus()).asText("").isBlank()) {
+                if (data == null || !data.hasNonNull(read.receiptId())) {
+                    reason = "RECEIPT_NO_ID";
+                } else if (!target.equals(data.path(read.receiptId()).textValue())) {
+                    reason = "RECEIPT_MISMATCH";
+                } else if (data.path(read.receiptStatus()).asText("").isBlank()) {
+                    reason = "RECEIPT_NO_STATUS";
+                } else {
                     pending = null;
                     return ToolResultBlock.text(UserInputTag.wrap(PiiPatterns.mask(body)));
                 }
             } catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
-                // 解析失败只返回受控错误，避免泄露原始响应。
+                reason = "RECEIPT_FORMAT";
             }
+        } else if (!matches(param) || !dispatched) {
+            reason = "RECEIPT_UNBOUND";
         }
+        remote.attr("receiptCheck", reason);
         closed = true;
         return ToolResultBlock.error("无法核实本次查询结果。");
     }

@@ -32,7 +32,9 @@ public final class TurnTrace {
     private static final Set<String> ALLOWED_ATTRIBUTES = Set.of("availableTools", "blockCount", "cached",
             "callId", "candidates", "choiceSeq", "confidence", "count", "droppedBlocks", "historyTurns",
             "hits", "input", "intent", "limit", "memoryCount", "messages", "model", "output", "query",
-            "removed", "restored", "selectedBy", "state", "truncated", "stage", "attempts", "total");
+            "removed", "restored", "selectedBy", "state", "truncated", "stage", "attempts", "total",
+            "intentProvided", "domain", "action", "relation", "attempt", "topK", "budget", "timeoutMs", "httpStatus", "receiptCheck",
+            "verified", "decision");
     private static final String TRACE_PATTERN = "[a-fA-F0-9]{32}";
     private static final String NORMAL = "NORMAL";
     private static final String ROUTE = "routeV2";

@@ -185,6 +185,15 @@ public final class RouteRun {
         return clean;
     }
 
+    /** 仅将已通过整批校验的单一动作投影为受控枚举，混合批次不把一个动作归给所有选择。 */
+    void describeApproval(com.ai.diagnostic.TurnTrace.Span validation) {
+        if (finalPass && steps.size() == 1) {
+            var decision = steps.values().iterator().next().decision();
+            validation.attr("domain", decision.domain()).attr("action", decision.action().name())
+                    .attr("relation", decision.relation().name());
+        }
+    }
+
     /** SDK 同时消费结构化参数和原始文本。两者必须一致，移除决策字段后重建原始文本。 */
     private ToolUseBlock strip(ToolUseBlock call, Map<String, Object> args) {
         checkContent(call);
