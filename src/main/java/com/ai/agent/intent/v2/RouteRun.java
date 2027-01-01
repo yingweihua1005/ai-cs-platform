@@ -24,6 +24,11 @@ public final class RouteRun {
             new com.fasterxml.jackson.databind.ObjectMapper()
                     .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+    /** 仅记录固定原因，避免在异常中携带内部调用参数。 */
+    static final String PROTOCOL_ERROR = "模型正文包含 DSML 工具标记";
+    /** 兼容全角或半角竖线及闭合标签，普通文本提及 DSML 不触发。 */
+    private static final java.util.regex.Pattern TOOL_MARKUP = java.util.regex.Pattern.compile(
+            "(?i)</?\\s*[｜|]++\\s*DSML\\s*[｜|]");
     static final String FOCUS = "F1";
     static final String PENDING = "P1";
     private static final int DELEGATION_FIELDS = 2;
@@ -331,6 +336,7 @@ public final class RouteRun {
             case ASK:
                 if (d.action() != RouteDecision.Action.DETAIL || DomainCatalog.GENERAL.equals(d.domain())
                         || question.isBlank() || question.length() > MAX_QUESTION_LENGTH
+                        || TOOL_MARKUP.matcher(question).find()
                         || d.relation() == RouteDecision.Relation.SUPPLY
                         || d.relation() == RouteDecision.Relation.FOLLOW_UP) {
                     throw new RejectedException("ASK_ACTION");
@@ -420,8 +426,35 @@ public final class RouteRun {
         return rejectionReply;
     }
 
-    /** @return 审核前只允许最终可见答复，纯控制保留已批准的追问。 */
+    /**
+     * 在进入会话或交付用户前拒绝协议正文，不从中提取或执行任何参数。
+     * @param text 已按顺序合并的模型文本或最终组装答复
+     * @throws IllegalStateException 包含工具标记时由运行时按模型失败收口
+     */
+    static void checkAnswer(CharSequence text) {
+        if (TOOL_MARKUP.matcher(text).find()) {
+            throw new IllegalStateException(PROTOCOL_ERROR);
+        }
+    }
+
+    /**
+     * 复检最终答复，覆盖 SDK 终态校正和控制、部分失败等非增量文本来源。
+     * @param candidate SDK 最终正文
+     * @return 允许进入输出审核的文本
+     * @throws IllegalStateException 组装结果包含 DSML 工具标记
+     */
     public synchronized String answer(String candidate) {
+        String result = assemble(candidate);
+        checkAnswer(result);
+        return result;
+    }
+
+    /**
+     * 根据批次回执选择答复，纯控制只保留已批准的追问。
+     * @param candidate SDK 最终正文
+     * @return 尚需检查内部协议的组装结果
+     */
+    private String assemble(String candidate) {
         if (rejection != null) {
             return rejectionReply();
         }
@@ -499,11 +532,6 @@ public final class RouteRun {
         }
         return finalPass && mixed() && steps.values().stream().anyMatch(Step::delegated)
                 ? "orchestrator" : "main";
-    }
-
-    /** @return 汇总阶段禁止再次扩大查询。 */
-    String finalInstruction() {
-        return finalPass ? "按任务顺序汇总各项领域子 Agent 或工具结果，不混用对象。失败项不得推测。原样保留追问。" : "";
     }
 
     /** @return 只有本地控制和知识查询无需远端分支回执。 */
