@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>登录 · AI 智能体平台</title>
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/app.css?v=@console.revision@">
 </head>
 <body>
 <div class="login-page">
@@ -28,10 +28,11 @@
 <script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
 <script>
 (function ($) {
+  if (location.search === '?v=@console.revision@') { history.replaceState(null, '', '/login'); }
   // 已登录则直接回对话页（登录页是公开页，不做 401 拦截）。
   // 凭证存 localStorage：多标签页/刷新后保持，且不出现在 URL 中（tasks 10.2）。
   if (localStorage.getItem('aics_token')) {
-    location.replace('/');
+    location.replace('/?v=@console.revision@');
     return;
   }
 
@@ -54,7 +55,7 @@
         // 成功：保存凭证与账号标识后跳对话页；失败分支不清空已输入的租户与账号。
         localStorage.setItem('aics_token', res.data.token);
         localStorage.setItem('aics_who', $('#username').val());
-        location.replace('/');
+        location.replace('/?v=@console.revision@');
       } else {
         $('#loginErr').text((res && res.message) || '登录失败');
         $btn.prop('disabled', false);

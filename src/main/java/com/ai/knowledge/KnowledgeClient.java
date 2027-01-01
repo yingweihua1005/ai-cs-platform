@@ -153,7 +153,6 @@ public class KnowledgeClient {
 
         HttpResponse<String> response;
         try {
-            com.ai.diagnostic.TurnTrace.current().authorize(properties.getEvaluation().isEnabled());
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (HttpTimeoutException e) {
             // 超时与连接失败必须分开归因：超时说明 8083 在跑但慢，连接失败说明它没起来

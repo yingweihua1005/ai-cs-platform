@@ -47,7 +47,9 @@ def fingerprint(root):
 def build(root):
     """离线打包并在目标目录记录实际构建时的提交与摘要。"""
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-    subprocess.run(['mvn', '-o', '-s', str(CS / 'tools/maven-settings.xml'), 'package'], cwd=root, check=True)
+    # 侧栏版本随制品固化，禁止运行时读取可变工作目录的 HEAD。
+    props = ['-Dconsole.revision=' + revision[:8]] if root == CS else []
+    subprocess.run(['mvn', '-o', '-s', str(CS / 'tools/maven-settings.xml'), *props, 'package'], cwd=root, check=True)
     stamp = dict(revision=revision, artifact=fingerprint(root))
     (root / 'target/eval-build.json').write_text(json.dumps(stamp))
 
@@ -61,29 +63,33 @@ def verified(root):
 
 
 def settings(root):
-    """仅向当前子进程注入当前工程的原配置及评测模式参数。"""
+    """仅向当前子进程注入当前工程的原配置及评测通道参数。"""
     env = {k: v for k, v in os.environ.items()
            if k in ('HOME', 'JAVA_HOME', 'PATH', 'LANG', 'LC_ALL', 'USER', 'TMPDIR')}
     env.update(read_env(root))
     stamp = verified(CS)
     digest = stamp['artifact']['digest']
     if root == CS:
+        # 原配置优先。旧版 .env 缺少企微租户时仅接受启动者显式传入的绑定，不猜测租户。
+        if 'AICS_WECOM_TENANT_ID' in os.environ:
+            env.setdefault('AICS_WECOM_TENANT_ID', os.environ['AICS_WECOM_TENANT_ID'])
         url = urlsplit(env['AICS_DB_URL'].removeprefix('jdbc:'))
         if (url.hostname, url.port, url.path) != ('localhost', 3306, '/ai_cs_platform'):
             raise SystemExit('客服原库地址不符')
         env.update(SERVER_ADDRESS='127.0.0.1', SERVER_PORT='7070', AI_CS_EVALUATION_ENABLED='true',
                    AI_CS_EVALUATION_BUILD=digest, AI_CS_EVALUATION_REVISION=stamp['revision'],
-                   AICS_WECOM_ENABLED='false', AICS_MEMORY_ENABLED='false', AICS_DISTILLATION_ENABLED='false',
-                   AICS_MEMORY_SUMMARY_INJECTION_ENABLED='false', AICS_GUARD_ENABLED='true',
-                   AICS_DIAGNOSTICS_ENABLED='true', AICS_DIAGNOSTICS_CAPTURE='true',
-                   AICS_DIAGNOSTICS_READABLE='false')
+                   AICS_GUARD_ENABLED='true',
+                   AICS_DIAGNOSTICS_ENABLED='true', AICS_DIAGNOSTICS_CAPTURE='true')
     else:
         verified(EVAL)
         if (env['AQP_DB_NAME'], env['AQP_DB_PORT']) != ('agent_eval_platform', '3306'):
             raise SystemExit('评测原库地址不符')
-        env.update(AQP_AGENT_PROTOCOL='AICS-EVAL/1', AQP_AGENT_PORT='7070',
-                   AQP_AGENT_USER=env['AQP_AICS_USER'], AQP_AGENT_PASSWORD=env['AQP_AICS_PASSWORD'],
-                   AQP_BUILD=digest, AQP_SIMULATION='false', AQP_COMPARE_TARGETS='')
+        # 多目标工作台只更新客服的制品摘要，保留其他目标、默认协议和比较配置。
+        env.update(AQP_AICS_BUILD=digest, AQP_SIMULATION='false')
+        if env.get('AQP_AGENT_PROTOCOL') == 'AICS-EVAL/1':
+            # 兼容以客服为唯一目标的旧版启动配置。
+            env.update(AQP_AGENT_PORT='7070', AQP_AGENT_USER=env['AQP_AICS_USER'],
+                       AQP_AGENT_PASSWORD=env['AQP_AICS_PASSWORD'], AQP_BUILD=digest)
     return env
 
 
@@ -92,10 +98,13 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['build']:
         for repo in (CS, EVAL):
             build(repo)
+    elif sys.argv[1:] == ['build-cs']:
+        # 只更新客服制品，避免联调时覆盖工作台正在开发的版本。
+        build(CS)
     elif sys.argv[1:] in (['cs'], ['eval']):
         repo = CS if sys.argv[1] == 'cs' else EVAL
         config = settings(repo)
         os.chdir(repo)
         os.execve(Path(config['JAVA_HOME']) / 'bin/java', ['java', '-jar', str(jar(repo))], config)
     else:
-        raise SystemExit('python3 tools/evaluation.py build | cs | eval')
+        raise SystemExit('python3 tools/evaluation.py build | build-cs | cs | eval')

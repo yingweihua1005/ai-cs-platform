@@ -46,9 +46,9 @@ public class TurnRateLimiter {
             return 1
             """, Long.class);
 
-    /** 按会话申请、续期或释放。普通部署保留原配额键，专用部署禁止合并式问答。 */
+    /** 按会话申请、续期或释放。普通租户保留原配额键，评测租户禁止合并式问答。 */
     public boolean slot(long tenant, long session, String operation) {
-        if (!properties.getEvaluation().isEnabled()) {
+        if (!properties.getEvaluation().reserved(tenant)) {
             if (RELEASE.equals(operation)) {
                 releaseTenantSlot(tenant);
                 return true;

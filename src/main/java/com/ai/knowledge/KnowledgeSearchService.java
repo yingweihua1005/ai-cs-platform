@@ -91,6 +91,8 @@ public class KnowledgeSearchService {
                         http.attr("attempt", attempt).attr("topK", cfg.getTopK())
                                 .attr("budget", cfg.getBudget()).attr("timeoutMs", cfg.getTimeoutMs());
                         try (var ignored = http.enter()) {
+                            // SDK 可能切换线程，使用平台注入的租户，每次重试都要核权。
+                            http.authorize(properties.getEvaluation().reserved(tenantId));
                             KnowledgePackResult pack = client.search(query);
                             http.attr("blockCount", pack.blockCount())
                                     .attr("decision", KnowledgeMetrics.decisionLabel(pack.decision()));

@@ -427,6 +427,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv3"><a href="#p12-a47">Requirement: 前端无跨请求进程内状态依赖</a></li>
 <li class="lv4"><a href="#p12-a48">Scenario: 多实例下会话连续</a></li>
 <li class="lv4"><a href="#p12-a49">Scenario: 事件流跨实例续读</a></li>
+<li class="lv3"><a href="#p12-a50">Requirement: 发布后浏览器自动校验版本</a></li>
+<li class="lv4"><a href="#p12-a51">Scenario: AT-WEB-108 携旧缓存访问新构建</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -1035,10 +1037,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">服务以 2 个实例运行，前端请求被负载均衡分发</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户登录、提交提问、订阅事件、切换会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">全部功能正常，凭证与会话状态由共享存储承载，不出现「换实例就丢登录」或「换实例事件流中断」</span></li></ul>
 <h4 id="p12-a49" class="scn">Scenario: 事件流跨实例续读</h4>
 <ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">用户在实例 1 提交提问并开始订阅</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">后续事件由实例 2 产生</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">页面仍能收到完整事件流直至终态</span></li></ul>
+<h3 id="p12-a50" class="req">Requirement: 发布后浏览器自动校验版本</h3>
+<p>系统 MUST 按实际内容校验页面、脚本与样式，不使用固定的打包时间判定内容相同。版本展示 MUST 与本次构建一致。</p>
+<h4 id="p12-a51" class="scn">Scenario: AT-WEB-108 携旧缓存访问新构建</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">浏览器携带旧包修改时间或不同的内容标签访问控制台</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">返回新内容，当前内容标签可命中 304，普通刷新显示新建会话及管理入口，侧栏与更新页显示相同的版本与构建标识</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">若旧版资源仍在本地新鲜期，首次普通刷新或打开带构建号的入口后，页面、脚本和样式均加载当前版本，不要求清除浏览器数据</span></li></ul>
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 18:22:51 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2027-01-01 22:57:36 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

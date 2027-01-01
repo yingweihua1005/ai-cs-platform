@@ -201,7 +201,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv4"><a href="#p4-a17">Scenario: AT-EV-12 更正与无关问题</a></li>
 <li><a href="#part5">授权查询</a></li>
 <li class="lv2"><a href="#p5-a1">ADDED Requirements</a></li>
-<li class="lv3"><a href="#p5-a2">Requirement: 仅授权本人可读</a></li>
+<li class="lv3"><a href="#p5-a2">Requirement: 后台按租户管理诊断</a></li>
 <li class="lv4"><a href="#p5-a3">Scenario: AT-DQ-01 身份变化或伪造</a></li>
 <li class="lv4"><a href="#p5-a4">Scenario: AT-DQ-02 共享依赖与审计</a></li>
 <li class="lv3"><a href="#p5-a5">Requirement: 对话列表与按轮定位</a></li>
@@ -250,14 +250,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <p>研发从一条答复排查慢调用、兜底或错误引用时，目前要拼接日志、查库并回查知识服务。7070 的三轮实测中，业务已经结束，诊断却仍显示 RUNNING、耗时为零，直接画图会误导排查。</p>
 <h2 id="p1-a3">What Changes</h2>
 <p><strong>交付形态。</strong> 全链路诊断是现有 ai-cs-platform 的一个功能模块。采集、查询和面板都在原 Spring Boot 应用内实现，共用 7070、登录体系、数据库与发布流程。不新增独立服务、监听端口、前端站点、Maven 子工程或部署单元。双实例验证使用同一应用的两个副本。</p>
-<ul><li>在内部控制台提供回答下方的「查看链路」和独立诊断面板。桌面左侧按会话列出对话，右侧直接呈现选中轮的调用链瀑布树。点节点原位展开，一次可对照多步。</li><li>从平台受理到业务终态，统一采集排队、租约、守卫、路由、上下文、模型、工具、检索、分支汇合和输出。分别标识业务结果、答复类型、诊断完整度及交付状态。</li><li>两种 SSE 路径共享封存规则。成功、失败、中断和早退都保留实际发生的节点。诊断失败告警，已提交结果继续交付。客户端重连和同键重放不重复执行。</li><li>回答标号关联到当次检索的证据块。明确区分工具已返回、后续模型实际可见、答案已标注和内容经复核四种事实。</li><li>为内部授权账号增加只读查询，按租户和本人双重隔离。旧数据可读，缺证据明确提示。跨会话列表支持按脱敏内容、编号、状态筛选。</li><li>采集器仅在单轮内存在，跨实例恢复依赖共享存储。节点数、字节、查询和写入时间有界。用双实例、压测、故障注入、优雅停机与脱敏检查验证。</li></ul>
+<ul><li>在内部控制台提供回答下方的「查看链路」和独立诊断面板。桌面左侧按会话列出对话，右侧直接呈现选中轮的调用链瀑布树。点节点原位展开，一次可对照多步。</li><li>从平台受理到业务终态，统一采集排队、租约、守卫、路由、上下文、模型、工具、检索、分支汇合和输出。分别标识业务结果、答复类型、诊断完整度及交付状态。</li><li>两种 SSE 路径共享封存规则。成功、失败、中断和早退都保留实际发生的节点。诊断失败告警，已提交结果继续交付。客户端重连和同键重放不重复执行。</li><li>回答标号关联到当次检索的证据块。明确区分工具已返回、后续模型实际可见、答案已标注和内容经复核四种事实。</li><li>将诊断作为独立后台管理功能，内部控制台登录后可只读查询当前租户的全部普通用户。旧数据可读，缺证据明确提示。跨会话列表支持按脱敏内容、编号、状态筛选。</li><li>采集器仅在单轮内存在，跨实例恢复依赖共享存储。节点数、字节、查询和写入时间有界。用双实例、压测、故障注入、优雅停机与脱敏检查验证。</li></ul>
 <h2 id="p1-a4">Capabilities</h2>
 <h3 id="p1-a5">New Capabilities</h3>
-<ul><li><code>turn-tracing</code>：节点与关联、跨线程传播、时间与用量、分支归属、终态快照及恢复。</li><li><code>diagnostic-evidence</code>：守卫、模型、工具、MCP、RAG 和答案引用的可核对证据。</li><li><code>diagnostic-query</code>：本人权限、会话和轮次查询、历史兼容、审计与信息最小化。</li><li><code>diagnostic-panel</code>：对话列表、回答直达、逐节点瀑布树、异常定位与移动端操作。</li></ul>
+<ul><li><code>turn-tracing</code>：节点与关联、跨线程传播、时间与用量、分支归属、终态快照及恢复。</li><li><code>diagnostic-evidence</code>：守卫、模型、工具、MCP、RAG 和答案引用的可核对证据。</li><li><code>diagnostic-query</code>：租户管理视图、会话和轮次查询、历史兼容、审计与信息最小化。</li><li><code>diagnostic-panel</code>：对话列表、回答直达、逐节点瀑布树、异常定位与移动端操作。</li></ul>
 <h3 id="p1-a6">Modified Capabilities</h3>
 <p>无已归档主规格的替换或删除。四项均增量交付。实现 R1 未完成的可观测基线并遵守 R2 检索保密、R3 分支诊断约束；相关前置变更独立验收和归档。路由 V2 和工具副作用治理各自演进，本变更只观察其实际事件。</p>
 <h2 id="p1-a7">Impact</h2>
-<p><strong>产品与身份。</strong> 平台继续服务接入方后端及渠道。业务数据归相应租户和用户。内部控制台从既有登录凭证解析身份，权限由服务端授予；拥有对话访问权不自动拥有诊断权。普通用户无需知道诊断接口。</p>
+<p><strong>产品与身份。</strong> 平台继续服务接入方后端及渠道。业务数据归相应租户和用户。内部控制台从既有登录凭证解析身份，管理诊断不绑定个人授权。聊天历史、业务操作和临时原文不扩大访问范围。</p>
 <p><strong>涉及范围。</strong> 两条轮次服务、AgentScope 回调、模型网关、MCP 包装、RAG 客户端、诊断存储与终态通知、受控查询及静态控制台。保留现有回答协议、工具发现与身份注入、额度账本和数据库历史行。新增字段、索引和交付进度的迁移须避开并行变更。</p>
 <p><strong>真实依赖。</strong> JDK 21、Spring Boot、AgentScope、平台独立 MySQL / Redis / Kafka、已配置的真实主模型与小模型、MCP、8083 知识服务、既有 Prometheus 和浏览器。主模型和守卫使用的小模型允许同名，测试记录角色与端点来源。受阻时写明失败点，禁止替身。既有 8080、8083 服务、库及键空间不做改动。</p>
 <p><strong>首期不交付。</strong> 不读取下游内部日志或数据库，不推测 8083 内部分段，不部署 Langfuse、Collector 或新追踪集群。不改变召回排序、模型指令、引用编号或审批策略。不开放跨用户质检、报文导出、模型内部推理查看、自动事实裁决、全局看板及评测回放。</p>
@@ -359,7 +359,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <h4 id="p4-a13" class="scn">Scenario: AT-EV-09 历史版本与证据权限</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">来源有新版、权限收回、仅有重搜结果或未绑定历史版本</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不返回无权数据。区分元数据、当轮版本、同词回查与人工复核，不能从命中或置信度直接推断回答正确</span></li></ul>
 <h3 id="p4-a14" class="req">Requirement: 会话蒸馏与新会话召回</h3>
-<p>系统 MUST 在本人诊断中分离轮内执行与关会话后的异步尝试，关联实际写入的记忆和下一会话的注入证据。</p>
+<p>系统 MUST 在租户诊断中分离轮内执行与关会话后的异步尝试，关联实际写入的记忆和下一会话的注入证据。</p>
 <h4 id="p4-a15" class="scn">Scenario: AT-EV-10 关闭、提取及持久化</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一会话关闭两次，定时任务处理会话</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">关闭幂等，原轮次计时不变。可查看最新一次的会话读取、小模型、结构与隐私校验、实际条目写入、向量索引及摘要提交。失败不伪造后续节点，无历史报文时明确标记</span></li></ul>
 <h4 id="p4-a16" class="scn">Scenario: AT-EV-11 新会话召回验证</h4>
@@ -370,14 +370,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <section class="part" id="part5">
 <div class="part-head"><div class="part-name">授权查询</div><div class="part-src">openspec/changes/r4-turn-tracing-diagnostics/specs/diagnostic-query/spec.md</div></div>
 <h2 id="p5-a1">ADDED Requirements</h2>
-<h3 id="p5-a2" class="req">Requirement: 仅授权本人可读</h3>
-<p>系统 MUST 在每次请求按可信登录凭证、当前诊断权限、租户和用户归属联合授权，默认关闭且拒绝跨用户、跨租户读取。诊断权限不隐含原文访问权。</p>
+<h3 id="p5-a2" class="req">Requirement: 后台按租户管理诊断</h3>
+<p>系统 MUST 从可信内部登录凭证取得租户，展示该租户所有普通用户的脱敏诊断，不需要逐账号授权。不得读取其他租户或评测数据，不扩大聊天或模型原文权限。</p>
 <h4 id="p5-a3" class="scn">Scenario: AT-DQ-01 身份变化或伪造</h4>
-<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">凭证无效、无权限、被撤权、同租户他人、异租户或伪造请求参数访问三个查询入口</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">未认证返回 401，其余越界对象与不存在对象统一不可见，不泄漏数量、预览或标识；撤权对下次查询生效</span></li></ul>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">凭证无效、授权记录缺失或过期、同租户他人、异租户或伪造请求参数访问三个查询入口</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">未认证返回 401，普通登录能查询同租户其他用户的诊断，跨租户对象与不存在对象统一不可见。登录失效后拒绝读取，其他用户的聊天正文接口与模型调试接口仍不可访问</span></li></ul>
 <h4 id="p5-a4" class="scn">Scenario: AT-DQ-02 共享依赖与审计</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">鉴权或租户数据源不可用，或一次敏感查询被允许或拒绝</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">依赖不可用时明确拒绝且不返回缓存数据；读操作有脱敏审计，详情响应禁止缓存，诊断读故障不改变原会话</span></li></ul>
 <h3 id="p5-a5" class="req">Requirement: 对话列表与按轮定位</h3>
-<p>系统 SHALL 提供有界的本人会话摘要、会话内轮次和指定轮次详情。列表 MUST 使用 PageHelper 和稳定排序，关键词只匹配授权的脱敏摘要。</p>
+<p>系统 SHALL 提供有界的租户会话摘要和脱敏归属标识、会话内轮次和指定轮次详情。列表 MUST 使用 PageHelper 和稳定排序，关键词只匹配授权的脱敏摘要。</p>
 <h4 id="p5-a6" class="scn">Scenario: AT-DQ-03 相同时间与多轮命中</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一用户多个会话同秒产生记录，关键词只命中某会话的早期回答</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">会话去重且含匹配轮次标识，静态数据翻页无重漏，按编号可定位，列表不返回节点正文，异常后下一请求不串页</span></li></ul>
 <h4 id="p5-a7" class="scn">Scenario: AT-DQ-04 旧数据与当前业务记录矛盾</h4>
@@ -421,7 +421,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <h4 id="p6-a13" class="scn">Scenario: AT-UI-06 手机、键盘与长内容</h4>
 <ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别在 320、390、800、1024、1440 像素宽和键盘环境打开长名称及多层分支</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">桌面双栏，窄屏用会话选择器和单列树；状态、结论与耗时无需横向滚动可读，焦点可见，键盘可选择、展开及返回，状态不只靠颜色</span></li></ul>
 <h4 id="p6-a14" class="scn">Scenario: AT-UI-07 真实数据和禁用状态</h4>
-<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">追踪详情关闭、未授予诊断权限或真实服务不可用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">正常聊天仍可用，未授权不显示入口且接口拒绝访问，未采集明确标记；页面无假数据、前端工具清单或模型业务映射</span></li></ul>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">追踪详情关闭、账号无历史授权记录或真实服务不可用</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">正常聊天仍可用，内部控制台提供固定入口，未采集明确标记，失效凭证不得显示任何数据；页面无假数据、前端工具清单或模型业务映射</span></li></ul>
 <h3 id="p6-a15" class="req">Requirement: 模型消息对照</h3>
 <p>面板 MUST 让本机获准联调账号按尝试查看模型的实际输入和输出。</p>
 <h4 id="p6-a16" class="scn">Scenario: AT-UI-11 展开真实模型报文</h4>
@@ -437,7 +437,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 18:02:42 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
+生成时间：2027-01-01 22:52:29 ｜ 事实源：<code>openspec/changes/r4-turn-tracing-diagnostics/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

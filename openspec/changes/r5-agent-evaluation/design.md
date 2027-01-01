@@ -29,7 +29,7 @@
 2. 使用 JDK 21 构建完整可执行 JAR，登记真实包摘要与 40 位提交号。仅允许回环 127.0.0.1:7070 对接，部署时设置 server.address。使用原项目启动参数和真实依赖。原单机 Redis 必须预置 aics:eval:environment，值等于 environment。若使用认证或逻辑库，两套连接从 spring.data.redis 读取相同参数。当前专用部署不支持 Redis URL、TLS、哨兵和集群。
 3. 由授权管理员在 V17 生效后配置一条 eval_grant。tenant_id、user_id 对应专用 EVAL_ONLY 账号，user_id 为 account.id 的十进制文本。project_key 取评测控制库 aqp_project.project_key，target_key、principal_ref 取稳定别名。设置有效的 grant_version、enabled=1 和 UTC expires_at。撤权停用记录，重新授权递增代次。禁止在脚本中预置有效授权。
 4. 配置 ai.cs.evaluation 下的 enabled、tenant-id、account-id、grant-version、project-key、target-key、principal-ref、environment、build、revision、key-id、channel、signing-key。标识为 1 至 64 位 ASCII 字母、数字、点、横线或下划线。channel 使用 32 至 256 位可见非空格 ASCII，signing-key 为至少 32 个随机字节的 Base64。密钥从原 .env 分别注入，禁止写入版本库或运行记录。
-5. 关闭 ai.cs.memory.enabled、ai.cs.distillation.enabled、ai.cs.wecom.enabled，开启 ai.cs.guard.enabled。开启 aics.diagnostics.enabled 与 capture，关闭 readable。先验签清单，再使用已批准的单轮题核对试次、终态和回执，最后按 tasks.md 做故障演练。
+5. 普通记忆、蒸馏、企微沿用原配置，企微租户不能是评测租户。开启 ai.cs.guard.enabled。开启 aics.diagnostics.enabled 与 capture。普通诊断读取沿用原授权，禁止给评测账号开启模型原文调试。先验签清单，再使用已批准的单轮题核对试次、终态和回执，最后按 tasks.md 做故障演练。
 6. 回退时停用评测目标，阻止新派发，核对在途试次后撤权并隔离专用部署。保留墓碑及获准统计，保留原库及普通入口，不直接删表回退。
 
 ### 验证记录
@@ -53,4 +53,10 @@
 
 ## 本机学习环境
 
-两个原工程各从原 .env 读取原 MySQL 库和服务连接。评测复用原 Redis 逻辑库，使用专用令牌键前缀、全库唯一会话编号和 SESSION 工作区。客服只用 7070，普通模式与评测模式分时启动，切换前先核对在途请求。专用租户与 EVAL_ONLY 账号配合限时授权。接管、补发、积压统计和过期清理在 SQL 分页前按租户分开。评测平台在原项目内按冻结的协议策略区分执行和指标归档。
+两个原工程各从原 .env 读取原 MySQL 库和服务连接。评测复用原 Redis 逻辑库，使用专用令牌键前缀、全库唯一会话编号和 SESSION 工作区。客服只用 7070，普通和评测并行，重启前核对在途请求。专用租户与 EVAL_ONLY 账号配合限时授权。接管、补发、积压统计和过期清理在 SQL 分页前按租户分开。评测平台在原项目内按冻结的协议策略区分执行和指标归档。
+
+## 7070 共用入口（AT-33 至 AT-35）
+
+本机原库按授权租户隔离，取代此前分时启动的约束。生产部署仍需独立环境审批。登录按账号状态及租户、账号主键签发凭证，解析按令牌命名空间读取 Redis 并复核身份。普通请求拒绝保留头、路径及幂等前缀。评测请求核对代次、授权、协议、通道和资源归属。失权拒绝评测，不能回退到普通请求。普通登录和续读不查询评测授权。
+
+按受理身份选择两个独立装配的 Agent。普通使用 USER，评测使用 SESSION，评测不注册记忆工具、召回或摘要中间件。主模型和 MCP 包装器按通道构造，小模型及知识检索按轮次身份复核。异步回调显式捕获已验证的通道，不能依赖工作线程残留身份。普通配额与评测租约分键。普通和评测执行池分别排队、拒绝和停机排空，评测线程数取普通核心线程数与租户上限的较小值，队列上限取租户上限。模型服务、数据库和 Redis 仍是共享依赖。蒸馏在分页前排除授权租户，补偿按两种范围独立取数，继续使用共享存储、租约与 CAS。评测开关关闭时保留普通链路，禁止使用旧评测令牌。

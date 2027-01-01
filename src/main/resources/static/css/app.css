@@ -51,9 +51,9 @@ a:hover { text-decoration: underline; }
   padding: 16px; border-bottom: 1px solid #e5e6eb;
   display: flex; align-items: center; justify-content: space-between; white-space: nowrap;
 }
-.brand .name { font-size: 15px; font-weight: 600; }
+.brand .name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
 .brand .ver {
-  font-size: 11px; font-weight: 400; color: #4e83fd; margin-left: 6px;
+  font-size: 11px; font-weight: 400; color: #265dcc;
   padding: 2px 6px; background: #e8f3ff; border-radius: 4px;
 }
 .brand .ver:hover { text-decoration: underline; }

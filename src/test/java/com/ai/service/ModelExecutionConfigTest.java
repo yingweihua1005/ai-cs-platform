@@ -52,24 +52,25 @@ class ModelExecutionConfigTest {
     }
 
     /** 读取主模型经 SDK 合并后的最终预算，无须启动外部服务。 */
-    private GenerateOptions buildOptions(AiCsProperties props) throws Exception {
+    private GenerateOptions buildOptions(AiCsProperties props, boolean evaluation) throws Exception {
         HarnessAgentRuntime runtime = new HarnessAgentRuntime(
                 props, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null);
         java.lang.reflect.Method m = HarnessAgentRuntime.class
-                .getDeclaredMethod("buildModel", AiCsProperties.Endpoint.class);
+                .getDeclaredMethod("buildModel", AiCsProperties.Endpoint.class, boolean.class);
         m.setAccessible(true);
         OpenAIChatModel model = (OpenAIChatModel) m.invoke(runtime,
-                props.getModel().getPrimary());
+                props.getModel().getPrimary(), evaluation);
         Field f = OpenAIChatModel.class.getDeclaredField("configuredOptions");
         f.setAccessible(true);
         return (GenerateOptions) f.get(model);
     }
 
-    @Test
-    void primaryShouldCarryEndpointTimeoutAndRetry() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void primaryShouldCarryEndpointTimeoutAndRetry(boolean evaluation) throws Exception {
         // 主链路（拍板 D1）：45s 超时、maxRetries=2 → maxAttempts=3（首次 + 2 次重试）
-        GenerateOptions options = buildOptions(props());
+        GenerateOptions options = buildOptions(props(), evaluation);
         ExecutionConfig exec = options.getExecutionConfig();
         assertNotNull(exec, "主链路必须显式携带 ExecutionConfig，不能落 SDK 默认 5 分钟/3 次");
         assertEquals(Duration.ofMillis(45_000), exec.getTimeout());
@@ -77,10 +78,11 @@ class ModelExecutionConfigTest {
         assertNotNull(exec.getRetryOn(), "retryOn 必须显式设置（4xx 不重试语义靠它保证）");
     }
 
-    @Test
-    void backoffShouldBeBounded() throws Exception {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void backoffShouldBeBounded(boolean evaluation) throws Exception {
         // 退避写死 1s 起 / 8s 封顶（拍板 D4）：断言上界防止误配成 SDK 默认的 30s
-        GenerateOptions options = buildOptions(props());
+        GenerateOptions options = buildOptions(props(), evaluation);
         ExecutionConfig exec = options.getExecutionConfig();
         assertEquals(Duration.ofSeconds(1), exec.getInitialBackoff());
         assertEquals(Duration.ofSeconds(8), exec.getMaxBackoff());

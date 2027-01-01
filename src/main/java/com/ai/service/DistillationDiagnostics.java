@@ -64,7 +64,7 @@ public class DistillationDiagnostics {
         }
     }
 
-    /** 只在本人轮次查询通过后读取，原文不可随元数据返回。 */
+    /** 只在租户内轮次查询通过后按实际归属读取，原文不可随元数据返回。 */
     public String read(TenantContext.Identity owner, String session) {
         return redis.opsForValue().get(key(owner, session));
     }

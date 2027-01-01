@@ -48,14 +48,12 @@ public class SseHeartbeat {
 
     /** 心跳间隔（毫秒），来自 ai.cs.capacity.sse-heartbeat-ms（已存在且有启动校验）。 */
     private final long heartbeatMs;
-    private final boolean evaluation;
 
     /**
      * 构造：读配置建池。间隔配置非法时启动校验已拦截（fail-fast），此处不再重复校验。
      */
     @SuppressWarnings("PMD.ThreadPoolCreationRule")
     public SseHeartbeat(AiCsProperties properties) {
-        this.evaluation = properties.getEvaluation().isEnabled();
         this.heartbeatMs = properties.getCapacity().getSseHeartbeatMs();
         // 命名线程 + daemon：日志可辨识；停机不阻塞 JVM 退出
         this.scheduler = Executors.newScheduledThreadPool(2, r -> {
@@ -82,10 +80,10 @@ public class SseHeartbeat {
 
     /** 评测订阅最长五秒重新核权一次。核权失败立即关闭并停止订阅。 */
     public ScheduledFuture<?> start(SseEmitter emitter, long turnId, Runnable check) {
-        long period = evaluation ? Math.min(heartbeatMs, 5000L) : heartbeatMs;
+        long period = check != null ? Math.min(heartbeatMs, 5000L) : heartbeatMs;
         return scheduler.scheduleWithFixedDelay(() -> {
             try {
-                if (evaluation && check != null) {
+                if (check != null) {
                     check.run();
                 }
                 // 心跳帧：seq=0（不推进前端游标），payload 为空串保持结构统一
@@ -97,7 +95,7 @@ public class SseHeartbeat {
                 // ScheduledThreadPoolExecutor 的文档行为——固定延迟任务抛异常时
                 // 仅抑制【本任务】的后续执行（其他连接的心跳不受影响），
                 // 实现"发送失败即停止本连接心跳"的自取消语义。
-                if (evaluation) {
+                if (check != null) {
                     emitter.complete();
                 }
                 log.debug("SSE heartbeat send failed (client gone), stop heartbeating: turnId={} err={}",

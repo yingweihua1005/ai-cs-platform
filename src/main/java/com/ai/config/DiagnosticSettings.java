@@ -52,6 +52,7 @@ public class DiagnosticSettings {
     private static final String SCRAPE_PATTERN = "[A-Za-z0-9_-]{32,128}";
     private boolean enabled;
     private boolean capture = true;
+    /** 兼容旧配置，仅用于本机临时模型原文调试，普通管理视图不依赖此开关。 */
     private boolean readable;
     @Min(1) @Max(365)
     private int retentionDays = 14;

@@ -4,15 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>诊断面板 · AI 客服平台</title>
-<link rel="stylesheet" href="/css/diagnostics.css">
-<script defer src="/js/diagnostics.js"></script>
+<link rel="stylesheet" href="/css/diagnostics.css?v=@console.revision@">
+<script defer src="/js/diagnostics.js?v=@console.revision@"></script>
 </head>
 <body><div class="frame">
 <header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 9v10q0 4 4 4h10M9 14h14" stroke="#71e0d1" stroke-width="2" fill="none"/><g fill="white"><circle cx="9" cy="8" r="3"/><circle cx="23" cy="14" r="3"/><circle cx="23" cy="23" r="3"/></g></svg><h1>诊断面板</h1></div>
-<a href="/">返回对话</a></header>
+<a href="/?v=@console.revision@">返回对话</a></header>
 <button class="mob" id="choose" aria-expanded="false" aria-controls="side">选择对话　⌄</button>
 <div class="layout">
-<aside id="side"><div class="sidehead"><div class="between"><h2>对话列表</h2><button class="link" id="reset">重置</button></div>
+<aside id="side"><div class="sidehead"><div class="between"><h2>租户全部会话</h2><button class="link" id="reset">重置</button></div>
 <form id="search"><input type="search" id="keyword" maxlength="64" aria-label="关键词或轮次号" placeholder="输入关键词或 #轮次号">
 <select id="status" aria-label="按结果筛选"><option value="">全部状态</option><option value="SUCCEEDED">成功</option><option value="FAILED">失败</option><option value="INTERRUPTED">已中断</option><option value="RUNNING">执行中</option></select>
 <div class="between filters"><select id="period" aria-label="时间范围"><option value="7">近 7 天</option><option value="14">近 14 天</option><option value="31">近 31 天</option></select><button class="submit">搜索</button></div></form></div>

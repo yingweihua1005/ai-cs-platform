@@ -171,6 +171,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p1-a22">7. 测试策略（实现后执行，本阶段不出报告）</a></li>
 <li class="lv2"><a href="#p1-a23">8. 风险与待确认项</a></li>
 <li class="lv2"><a href="#p1-a24">9. 容量与高可用目标</a></li>
+<li class="lv3"><a href="#p1-a25">控制台发布与缓存（AT-WEB-108）</a></li>
 <li><a href="#part2">任务清单（可执行、可追溯到验收场景）</a></li>
 <li class="lv2"><a href="#p2-a2">0. 工程与 SDD 骨架</a></li>
 <li class="lv2"><a href="#p2-a3">1. 数据层与租户（tenant-auth）</a></li>
@@ -186,6 +187,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <li class="lv2"><a href="#p2-a13">10. 网页控制台（web-console）</a></li>
 <li class="lv2"><a href="#p2-a14">11. 横切门禁（每一组交付前都必须重跑，不是最后才做）</a></li>
 <li class="lv2"><a href="#p2-a15">12. E2E 自测与测试报告（最后执行）</a></li>
+<li class="lv2"><a href="#p2-a16">控制台升级回归</a></li>
 </ul>
 </nav>
 <main class="main">
@@ -462,6 +464,8 @@ li.gwt-a .kw { color: #6b21a8; }
 <p><strong>验收方式（不依赖具体数值即可执行）</strong>：</p>
 <ol><li>多实例压测：按目标并发施压，验证错误率、延迟分位、内存与连接数稳定在上限内， 无状态错乱、无重复执行、无事件丢失。</li><li>故障注入：随机 kill 实例，验证服务不中断、在途轮次收口、租约可接管。</li><li>优雅停机：验证流量平滑转移、在途轮次收口、租约主动释放。</li><li>订阅放大验证：并发 SSE 订阅数增长时，数据库查询量不随之线性增长。</li><li>租户隔离验证：单租户打满容量时其他租户仍可用。</li></ol>
 <p><strong>未验证即未通过</strong>：单实例测试结果不得作为高可用能力通过的依据。</p>
+<h3 id="p1-a25">控制台发布与缓存（AT-WEB-108）</h3>
+<p>控制台 HTML、JS、CSS 以内容 ETag 重验证，禁用可复现 JAR 的固定 Last-Modified。只缓存静态壳，诊断接口继续 no-store。版本名与历史记录集中在 releases.js，构建时注入 Git 提交短号，常规 Maven 未指定提交时显示构建时间。所有实例使用同一制品。 旧包没有显式缓存策略，浏览器可能不发请求。首次升级支持普通刷新或带构建号的入口，页面引用的自有脚本、样式和跳转链接携带同一构建号，不清理浏览器全站数据。</p>
 </section>
 <section class="part" id="part2">
 <div class="part-head"><div class="part-name">任务清单（可执行、可追溯到验收场景）</div><div class="part-src">tasks.md</div></div>
@@ -510,10 +514,14 @@ li.gwt-a .kw { color: #6b21a8; }
 <ul><li class="task"><span class="box"></span><span class="txt">11.1 三层中文注释：类级（职责/生命周期/并发语义）、方法级（参数/返回/异常与降级/幂等/跨线程）、 方法体内关键分支（为什么这么判断、降级理由、关键常量由来、多实例状态归属）。 判据：抽查无裸方法；改逻辑未同步注释视为未完成。</span></li><li class="task"><span class="box"></span><span class="txt">11.2 阿里 Java 规范违规清零。 判据：静态检查违规数为 0；重点项（线程池不用 <code>Executors</code>、<code>ThreadLocal</code> 回收、日志占位符、 禁止 <code>SELECT *</code>、异常不吞）全部满足。</span></li><li class="task"><span class="box"></span><span class="txt">11.3 Lombok 安全：含密钥/凭证的字段（<code>apiKey</code>/<code>secret</code>/<code>password</code>/<code>token</code>）必须加 <code>@ToString.Exclude</code>； <code>maven-compiler-plugin</code> 必须声明 <code>annotationProcessorPaths</code>。 判据：抽查所有敏感字段均有该注解；实测 <code>toString()</code> 输出不含密钥明文； 编译后 <code>javap</code> 确认 Lombok 生成的访问器存在（不是静默失效）。</span></li><li class="task"><span class="box"></span><span class="txt">11.4 无替身：无硬编码假数据、无内存 Map 冒充数据库、无模拟模型、无空返回/占位实现绕过阻塞。 判据：遇到环境阻塞时停下如实报告，不自造接口；代码中无「临时替身」标记残留。</span></li><li class="task"><span class="box"></span><span class="txt">11.5 无 JVM 内存态承载全局一致状态。 判据：与 9.1 审查清单一致；新增共享状态必须落 Redis/MySQL/Kafka。</span></li><li class="task"><span class="box"></span><span class="txt">11.6 fail-fast / fail-closed 按矩阵执行，无静默降级。 判据：关键依赖缺失启动失败；共享存储故障拒绝服务；非关键依赖降级有告警。</span></li><li class="task"><span class="box"></span><span class="txt">11.7 幂等与多实例语义：重复请求不产生重复副作用；序号/ID 全局唯一。 判据：重复提交、重复消费、重复关闭三类均有幂等验证。</span></li><li class="task"><span class="box"></span><span class="txt">11.8 安全与隐私基线：日志与落库无密钥、无未脱敏 PII。 判据：抽查日志与诊断详情；密钥只出现在配置中。</span></li><li class="task"><span class="box"></span><span class="txt">11.9 规格追溯：每条 Requirement 的验收场景都有对应测试或真实运行记录。 判据：抽查若干条 <code>Scenario</code> 能定位到测试方法名或验证记录；无孤儿场景。</span></li><li class="task"><span class="box"></span><span class="txt">11.10 文档同步：工件与 HTML 一致。 判据：<code>python3 tools/render-docs.py --check</code> 通过；<code>openspec validate --all --strict</code> 通过。 （进度备注 2026-12-06：今日随合并式链路交付重跑均通过；本条为每次交付的常设门禁， 以最近一次重跑结果为准，不随单项任务勾选。）</span></li></ul>
 <h2 id="p2-a15">12. E2E 自测与测试报告（最后执行）</h2>
 <ul><li class="task"><span class="box"></span><span class="txt">12.1 按 <code>design.md</code> §7 跑完单元/集成/E2E 全场景，两个真实模型 + 真实 MCP server 均在线。 判据：全场景有真实运行记录；模型与 MCP 均为真实服务。</span></li><li class="task"><span class="box"></span><span class="txt">12.2 起 2 个实例（7070 / 7071）共享 Redis+MySQL，完成多实例 E2E 与故障转移验证， 含企微长连接选主与主备接管（<strong>渠道是唯一有单点语义的部分，必须实测</strong>）。 判据：双实例下功能与单实例一致；kill 主实例后渠道自动接管。</span></li><li class="task"><span class="box"></span><span class="txt">12.3 容量压测：按 <code>design.md</code> §9 目标并发施压，记录错误率、延迟分位、内存与连接数曲线。 判据：验证无状态错乱、无重复执行、无事件丢失；阈值若为占位值须在报告中标注。</span></li><li class="task"><span class="box"></span><span class="txt">12.4 故障注入：随机 kill 实例、断开 Redis/Kafka，验证降级矩阵与自愈行为符合设计。 判据：每种故障的实际行为与 <code>design.md</code> §5.1 一致，有证据。</span></li><li class="task"><span class="box"></span><span class="txt">12.5 优雅停机验证：流量平滑转移、在途轮次收口、租约主动释放。 判据：停机期间无请求失败（超出预期窗口的除外并说明）。</span></li><li class="task"><span class="box"></span><span class="txt">12.6 输出 <code>docs/R1-测试报告.md</code>，逐项标注「已端到端验证 / 仅验证局部 / 未验证」及证据。 判据：报告覆盖全部 12 组任务；未验证项如实列出，不得省略。</span></li><li class="task"><span class="box"></span><span class="txt">12.7 <code>openspec validate r1-core-agent-loop --strict</code> 通过后 <code>openspec archive</code>，增量规格合入主规格。 判据：归档成功；<code>openspec/specs/</code> 下出现 11 个 capability 的主规格。</span></li></ul>
+<h2 id="p2-a16">控制台升级回归</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">AT-WEB-108。带旧时间戳及旧标签访问新包、同内容重验证、复用旧浏览器缓存检查新版入口及版本记录，再验证普通问答与工作台真实执行。</span></li></ul>
+<p>2027-01-01，7070 制品 6e7b02dc 端到端复测。旧包在 Chrome 的首页、脚本与样式命中磁盘缓存，脚本及样式传输 0 字节，侧栏仍显示 vR1。只设置服务端新响应头不足以使已缓存的依赖立刻过期。使用 tools/console-upgrade-e2e.py 复用升级前的专用浏览器目录，保留登录态，普通刷新一次。确认新建会话、历史、诊断入口均可见，侧栏与更新记录一致显示 vR5 · 6e7b02dc。另用新浏览器验证 /?v=6e7b02dc 入口、登录及诊断跳转。9 个路径的旧日期与失效标签均返回 200，当前标签返回 304。</p>
+<p>tools/session-history-e2e.py --live --session 4139 --foreign 4138 实测 40 条会话、切换、双标签和身份隔离。新建 4202，在 RUNNING 时刷新，1271 成功结束，模型调用 1 次。关闭后重读正常，继续提交返回 409。同期评测见 r5-agent-evaluation 本日 AT-33 记录。</p>
 </section>
 
 <div class="footer">
-生成时间：2026-12-31 18:22:51 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2027-01-01 23:01:53 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

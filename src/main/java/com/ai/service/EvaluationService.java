@@ -24,7 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * 专用部署的评测授权、清单生成与只读试次核账。所有业务状态由共享库提供。
+ * 独立通道的评测授权、清单生成与只读试次核账。所有业务状态由共享库提供。
  * @author ai-cs-platform
  */
 @Service
@@ -54,7 +54,7 @@ public class EvaluationService {
     private final org.springframework.transaction.support.TransactionTemplate tx;
     private final ObjectMapper json = new ObjectMapper().enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
 
-    /** 启用时禁止复用普通部署的记忆与渠道，拒绝缺失身份和密钥的配置。 */
+    /** 共用实例须保留评测租户，拒绝渠道冲突、缺失身份和密钥。 */
     @jakarta.annotation.PostConstruct
     public void validate() {
         var c = properties.getEvaluation();
@@ -78,20 +78,18 @@ public class EvaluationService {
                 || c.getChannel().equals(c.getSigningKey()) || c.getSigningKey() == null) {
             throw new IllegalStateException("评测通道与签名配置不合法");
         }
-        if (!Boolean.FALSE.equals(properties.getMemory().getEnabled())
-                || !Boolean.FALSE.equals(properties.getDistillation().getEnabled())
-                || !Boolean.FALSE.equals(properties.getWecom().getEnabled())
-                || !Boolean.TRUE.equals(properties.getGuard().getEnabled())) {
-            throw new IllegalStateException("请禁用记忆、蒸馏、企微并启用守卫");
+        if (Boolean.TRUE.equals(properties.getWecom().getEnabled()) && c.reserved(properties.getWecom().getTenantId())) {
+            throw new IllegalStateException("企微不能使用评测租户");
         }
-        if (!diagnostics.isEnabled() || !diagnostics.isCapture() || diagnostics.isReadable()) {
+        if (!Boolean.TRUE.equals(properties.getGuard().getEnabled()) || !diagnostics.isEnabled()
+                || !diagnostics.isCapture() || diagnostics.modelAllowed(c.getTenantId(), Long.toString(c.getAccountId()))) {
             throw new IllegalStateException("离线评测部署配置或隔离条件不完整");
         }
         EvaluationWire.sign("manifest", c.getKeyId(), "", c.getSigningKey());
         verifyArtifact(c.getBuild());
     }
 
-    /** 专用部署必须运行完整可追溯的 Spring Boot 包，拒绝散装 class 或自报不符的摘要。 */
+    /** 启用评测时必须运行完整可追溯的 Spring Boot 包，拒绝散装 class 或自报不符的摘要。 */
     private void verifyArtifact(String expected) {
         var jar = new org.springframework.boot.system.ApplicationHome(EvaluationService.class).getSource();
         if (jar == null || !jar.isFile()) {
@@ -112,16 +110,15 @@ public class EvaluationService {
     public void authorize() {
         var c = properties.getEvaluation();
         var identity = TenantContext.current();
-        if (!c.isEnabled() || identity == null || c.getTenantId() != identity.getTenantId()
-                || !Long.toString(c.getAccountId()).equals(identity.getUserId()) || !trials.active(c)) {
+        if (identity == null || !c.accepts(identity.getTenantId(), identity.getUserId()) || !trials.active(c)) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
     }
 
-    /** 专用账号只允许受控读取和分离式提交。正常部署拒绝保留协议。 */
+    /** 专用账号只允许受控读取和分离式提交。普通身份拒绝保留协议。 */
     public void checkAccess(String method, String path, String protocol, String channel) {
         var c = properties.getEvaluation();
-        if (!c.isEnabled()) {
+        if (!c.reserved(TenantContext.currentTenantId())) {
             if (protocol != null || channel != null || path.startsWith(EVALUATION_PREFIX)) {
                 throw new BizException(ErrorCode.FORBIDDEN);
             }
@@ -200,11 +197,16 @@ public class EvaluationService {
         return encode(m);
     }
 
+    /** 订阅时从已核对归属的轮次固定通道，跨线程后不依赖请求上下文。 */
+    public Runnable subscriptionCheck(com.ai.entity.Turn turn) {
+        return properties.getEvaluation().reserved(turn.getTenantId()) ? () -> recheck(turn.getId()) : null;
+    }
+
     /** 跨线程回调每次复核账号、授权代次与试次归属，恢复原有线程上下文。 */
     public void recheck(long turn) {
         var c = properties.getEvaluation();
         if (!c.isEnabled()) {
-            return;
+            throw new BizException(ErrorCode.FORBIDDEN);
         }
         var previous = TenantContext.current();
         try {

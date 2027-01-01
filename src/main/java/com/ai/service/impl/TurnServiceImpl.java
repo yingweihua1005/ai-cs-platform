@@ -95,6 +95,10 @@ public class TurnServiceImpl implements TurnService {
     @Qualifier("turnExecutor")
     private final ThreadPoolTaskExecutor turnExecutor;
 
+    /** 评测积压不能占用正常问答的工作线程和队列。 */
+    @Qualifier("evaluationExecutor")
+    private final ThreadPoolTaskExecutor evaluationExecutor;
+
     /** 轮次状态常量（与 design.md 一致）。 */
     private static final String ST_PENDING = "PENDING";
     private static final String ST_RUNNING = "RUNNING";
@@ -110,7 +114,8 @@ public class TurnServiceImpl implements TurnService {
      */
     @Override
     public TurnSubmitResponse submit(TurnSubmitRequest request) {
-        if (properties.getEvaluation().isEnabled() || request.getIdempotencyKey().startsWith(RESERVED_PREFIX)) {
+        if (properties.getEvaluation().reserved(TenantContext.currentTenantId())
+                || request.getIdempotencyKey().startsWith(RESERVED_PREFIX)) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         return submitEvaluation(request, null);
@@ -127,6 +132,12 @@ public class TurnServiceImpl implements TurnService {
         }
         Long tenantId = identity.getTenantId();
         String userId = identity.getUserId();
+
+        // 评测提交必须来自已验签受理流程，任何通道错配都在创建会话前拒绝。
+        var channel = properties.getEvaluation();
+        if (admission == null ? channel.reserved(tenantId) : !channel.accepts(tenantId, userId)) {
+            throw new BizException(ErrorCode.FORBIDDEN);
+        }
 
         // 1) 用户频率限流（Redis 共享计数）
         if (!rateLimiter.allowUser(tenantId, userId)) {
@@ -214,7 +225,8 @@ public class TurnServiceImpl implements TurnService {
             if (admission != null) {
                 admission.watch(() -> watchSlot(tenantId, sessionId, turn.getId(), snapshot));
             }
-            turnExecutor.execute(completion.task(turn, acceptedNanos, leaseBegin, leaseEnd,
+            var executor = admission == null ? turnExecutor : evaluationExecutor;
+            executor.execute(completion.task(turn, acceptedNanos, leaseBegin, leaseEnd,
                     () -> executeTurn(turn.getId(), snapshot, request.getMessage(), traceId,
                     tenantId, sessionId, acceptedToken, request.getReplyToTurnId(), admission)));
         } catch (java.util.concurrent.RejectedExecutionException e) {

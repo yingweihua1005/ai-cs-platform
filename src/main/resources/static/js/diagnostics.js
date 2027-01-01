@@ -117,7 +117,7 @@
     } catch(e) {
       if(signal.aborted || version!==generation)return;
       if(['401','403'].includes(e.message)){
-        denied(e.message==='401'?'登录已过期，请重新登录。':'当前账号没有诊断权限。');return;
+        denied(e.message==='401'?'登录已过期，请重新登录。':'当前通道不支持管理诊断。');return;
       }
       const reasons={'400':'请检查筛选条件，关键词至少两个字。','404':'未找到可查看的记录。','429':'操作过快，请稍后重试。'};
       $('#top').replaceChildren(node('p','hint',reasons[e.message]||'暂时无法读取诊断数据。'),
@@ -247,7 +247,7 @@
         });
       }catch(e){
         if(signal.aborted || current!==revision || !box.isConnected)return;
-        if(['401','403'].includes(e.message)){denied('登录失效或无诊断权限，请重新登录。');return;}
+        if(['401','403'].includes(e.message)){denied('请从内部控制台重新登录。');return;}
         box.replaceChildren(node('span','warn','模型报文暂时无法读取　'),button('重试',show));
       }
     }
@@ -255,7 +255,7 @@
       revision++;
       box.replaceChildren();
       if(hide)return;
-      if(!view.modelDebug){box.textContent='当前账号未开启模型原文调试';return;}
+      if(!view.modelDebug){box.textContent='此轮次未开放模型原文调试';return;}
       if(bulk)box.append(button('查看模型原文',show));
       else show();
     };
@@ -323,7 +323,7 @@
         :s.status==='SUCCEEDED'?['已结束','neutral']:[describe(s.status),tone(s.status)];
       line.append(node('span','pill '+level,result),
         document.createTextNode((s.rounds?s.rounds+' 轮 · ':'')+'#'+s.turnId));
-      item.append(heading,node('b','',s.question||'轮次 #'+s.turnId),node('span','excerpt',s.answer||describe(s.availability)),line);
+      item.append(heading,node('small','owner',s.ownerLabel),node('b','',s.question||'轮次 #'+s.turnId),node('span','excerpt',s.answer||describe(s.availability)),line);
       nav.append(item);
       if(!chosen || (currentRounds.length===1 && roundPage===1))return;
       currentRounds.forEach(r=>{
@@ -357,7 +357,7 @@
     top.replaceChildren();$('#tree').hidden=false;
     const heading=node('div','between turnhead','会话 '+view.sessionId+'　/　轮次 #'+view.turnId);
     heading.append(button('刷新',()=>load({id:view.turnId,refresh:true})));
-    const q=node('div','q');q.append(node('small','','用户提问'),node('b','',view.question||'无可展示摘要'));
+    const q=node('div','q');q.append(node('small','owner',view.ownerLabel+' · 用户提问'),node('b','',view.question||'无可展示摘要'));
     const stats=node('div','stats');
     const rows=data.nodes||[],refs=data.references||[];
     const {problems,derived}=diagnose(rows);

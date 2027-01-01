@@ -120,7 +120,8 @@ public class TurnChatServiceImpl implements TurnChatService {
     @Override
     @SuppressWarnings("PMD.MethodTooLongRule")
     public SseEmitter chat(TurnSubmitRequest request) {
-        if (properties.getEvaluation().isEnabled() || request.getIdempotencyKey().startsWith(RESERVED_PREFIX)) {
+        if (properties.getEvaluation().reserved(TenantContext.currentTenantId())
+                || request.getIdempotencyKey().startsWith(RESERVED_PREFIX)) {
             throw new BizException(ErrorCode.FORBIDDEN);
         }
         long acceptedNanos = System.nanoTime();

@@ -72,6 +72,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
     @Override
     public SseEmitter subscribe(long turnId, long after) {
         Turn turn = requireOwnedTurn(turnId);
+        Runnable check = evaluation.subscriptionCheck(turn);
         if (BOUND.equals(turn.getDeliveryMode())) {
             throw new BizException(ErrorCode.NOT_FOUND);
         }
@@ -117,7 +118,9 @@ public class TurnStreamServiceImpl implements TurnStreamService {
                         return;
                     }
                     TurnEvent event = pending.pollFirstEntry().getValue();
-                    evaluation.recheck(turnId);
+                    if (check != null) {
+                        check.run();
+                    }
                     push(emitter, event);
                     cursor = event.getSeq();
                     if (TurnEvent.TYPE_TERMINAL.equals(event.getType())) {
@@ -129,7 +132,7 @@ public class TurnStreamServiceImpl implements TurnStreamService {
         }
         Subscription subscription = new Subscription();
         listenerContainer.addMessageListener(subscription, topic);
-        ScheduledFuture<?> heartbeat = sseHeartbeat.start(emitter, turnId, () -> evaluation.recheck(turnId));
+        ScheduledFuture<?> heartbeat = sseHeartbeat.start(emitter, turnId, check);
         Runnable close = () -> {
             sseHeartbeat.cancel(heartbeat);
             unsubscribe(topic, subscription);

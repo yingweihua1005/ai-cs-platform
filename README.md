@@ -47,7 +47,7 @@
 | R2 | RAG / 知识库（复用独立知识库服务）+ 转人工与坐席接管 + 接入治理增强 | 未开始 |
 | R3 | 多智能体协同 | 未开始 |
 | R4 | 可观测 / Langfuse | 未开始 |
-| R5 | 评测体系 / 金标集 | 未开始 |
+| R5 | 评测体系 / 金标集 | [进行中，含 7070 双通道验收](openspec/changes/r5-agent-evaluation/tasks.md) |
 | R6 | 运营与商业化：质检、报表、计费 | 未开始 |
 
 **R1 的取舍原则**：重心是**智能体开发技术**（轮次闭环、模型网关、上下文记忆、输入守卫、
@@ -163,6 +163,27 @@ mvn spring-boot:run     # 启动，默认 7070
 ```bash
 mvn -s tools/maven-settings.xml clean package
 ```
+
+### 在 7070 同时运行客服与评测
+
+本机使用 JDK 21。准备好两个工程各自的真实 `.env`、Redis 环境标记和专用授权，详见[评测设计](openspec/changes/r5-agent-evaluation/design.md)。普通账号从 [7070 登录页](http://127.0.0.1:7070/login) 进入。工作台界面在 [8091](http://127.0.0.1:8091/)，向同一个 7070 提交评测。启动前先确认没有在途任务和端口冲突。
+
+```bash
+# 在客服工程中，仅构建已提交的客服源码并记录真实制品摘要。
+python3 tools/evaluation.py build-cs
+# 若原 .env 开启企微且缺少租户绑定，先显式导出已确认的 AICS_WECOM_TENANT_ID。
+python3 tools/evaluation.py cs
+```
+
+工作台已有可运行制品时，在客服工程的另一终端按以下方式传入新摘要，保留工作台自己的目标配置。若工作台的 `.env` 已显式固定 `AQP_AICS_BUILD`，须核对其与本次制品一致。每次更新客服包后重新预检，旧计划不能跨版本复用。
+
+```bash
+AQP_AICS_BUILD="$(python3 -B -c 'import sys; sys.path.insert(0,"tools"); import evaluation as e; print(e.verified(e.CS)["artifact"]["digest"])')" && (
+  cd ../agent-eval-platform && AQP_AICS_BUILD="$AQP_AICS_BUILD" python3 scripts/start.py --env .env
+)
+```
+
+在客服工程中用 `python3 tools/check-coexistence.py --help` 查看回归参数。普通测试身份从 `AICS_E2E_TENANT_ID`、`AICS_E2E_USERNAME`、`AICS_E2E_PASSWORD` 环境变量读取。传入与当前版本匹配的工作台单题批次、版本和普通分离式轮次。默认核对已执行记录，`--live` 会额外发起一次真实合并式问答。
 
 ### 文档产物
 

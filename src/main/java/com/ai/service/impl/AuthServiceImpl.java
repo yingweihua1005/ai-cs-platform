@@ -87,21 +87,20 @@ public class AuthServiceImpl implements AuthService {
             TenantContext.clear();
         }
 
-        // 用户不存在与口令错误统一失败，防止账号枚举
+        // 登录端点没有协议选择参数，只允许专用租户的授权账号使用评测凭证。
+        var evaluation = properties.getEvaluation();
+        boolean dedicatedAccount = evaluation.reserved(tenantId);
         if (accountOpt.isEmpty()
                 || !passwordEncoder.matches(password, accountOpt.get().getPasswordHash())
-                || !(properties.getEvaluation().isEnabled() ? "EVAL_ONLY" : "ACTIVE").equals(accountOpt.get().getStatus())) {
-            log.warn("登录失败：tenantId={} username={}（不区分用户不存在与口令错误）", tenantId, username);
+                || !(dedicatedAccount ? "EVAL_ONLY" : "ACTIVE").equals(accountOpt.get().getStatus())) {
+            log.warn("登录失败：tenantId={}", tenantId);
             throw new BizException(ErrorCode.UNAUTHORIZED);
         }
 
-        var evaluation = properties.getEvaluation();
-        boolean dedicatedAccount = tenantId == evaluation.getTenantId()
-                && accountOpt.get().getId() == evaluation.getAccountId();
-        if (evaluation.isEnabled() != dedicatedAccount) {
-            throw new BizException(ErrorCode.FORBIDDEN);
-        }
         if (dedicatedAccount) {
+            if (!evaluation.accepts(tenantId, accountOpt.get().getId().toString())) {
+                throw new BizException(ErrorCode.FORBIDDEN);
+            }
             TenantContext.set(tenantId, Long.toString(evaluation.getAccountId()));
             try {
                 if (!grants.active(evaluation)) {
@@ -111,7 +110,7 @@ public class AuthServiceImpl implements AuthService {
                 TenantContext.clear();
             }
         }
-        String token = (evaluation.isEnabled() ? TOKEN_PREFIX + evaluation.getGrantVersion() + SEPARATOR : "") + generateToken();
+        String token = (dedicatedAccount ? TOKEN_PREFIX + evaluation.getGrantVersion() + SEPARATOR : "") + generateToken();
         String value = tenantId + "|" + accountOpt.get().getId();
         redisTemplate.opsForValue().set(tokenKey(token), value, dedicatedAccount ? EVAL_TOKEN_TTL : TOKEN_TTL);
         log.info("登录成功：tenantId={} accountId={}", tenantId, accountOpt.get().getId());
@@ -128,7 +127,9 @@ public class AuthServiceImpl implements AuthService {
         }
         var eval = properties.getEvaluation();
         // 授权切换后旧令牌不可继续使用，关闭评测也不得转为普通登录。
-        if (eval.isEnabled() ? !token.startsWith(TOKEN_PREFIX + eval.getGrantVersion() + SEPARATOR) : token.startsWith(TOKEN_PREFIX)) {
+        boolean dedicated = token.startsWith(TOKEN_PREFIX);
+        boolean currentGrant = eval.isEnabled() && token.startsWith(TOKEN_PREFIX + eval.getGrantVersion() + SEPARATOR);
+        if (dedicated && !currentGrant) {
             return null;
         }
         String value = redisTemplate.opsForValue().get(tokenKey(token));
@@ -144,6 +145,10 @@ public class AuthServiceImpl implements AuthService {
         try {
             Long tenantId = Long.valueOf(value.substring(0, sep));
             String userId = value.substring(sep + 1);
+            // 前缀只用于选择 Redis 命名空间，仍以共享存储的身份复核通道。
+            if (dedicated ? !eval.accepts(tenantId, userId) : eval.reserved(tenantId)) {
+                return null;
+            }
             return new Identity(tenantId, userId);
         } catch (NumberFormatException e) {
             log.error("凭证 value 中 tenantId 非法，拒绝解析");
@@ -172,6 +177,6 @@ public class AuthServiceImpl implements AuthService {
     /** 凭证 Redis key：统一前缀，便于键空间隔离与批量清理。 */
     private String tokenKey(String token) {
         // 原 Redis 中的普通入口即使是旧版本也不能解析评测令牌。
-        return (properties.getEvaluation().isEnabled() ? "aics:eval:token:" : TOKEN_KEY_PREFIX) + token;
+        return (token.startsWith(TOKEN_PREFIX) ? "aics:eval:token:" : TOKEN_KEY_PREFIX) + token;
     }
 }

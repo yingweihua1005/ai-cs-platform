@@ -61,8 +61,9 @@ public interface SessionMapper extends BaseMapper<Session> {
     List<SessionHistory.Message> messages(@Param("user") String user, @Param("sessionId") long sessionId,
                                            @Param("before") Long before);
 
-    /** 在排序与限量前过滤，避免历史积压导致新会话永远无法进入本批次。 */
-    String SCOPE = "s.id >= #{minId} AND (#{account}='' OR CONCAT(s.tenant_id,':',s.user_id)=#{account}) AND ";
+    /** 在排序与限量前排除评测租户，关闭评测或授权过期也不能将历史试次拿去蒸馏。 */
+    String SCOPE = "s.tenant_id NOT IN (SELECT tenant_id FROM eval_grant) AND s.id >= #{minId} "
+            + "AND (#{account}='' OR CONCAT(s.tenant_id,':',s.user_id)=#{account}) AND ";
 
     /**
      * 扫描空闲超时且仍 ACTIVE 的会话（M3 触发，平台级后台任务专用）。
