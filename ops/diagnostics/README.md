@@ -24,7 +24,7 @@
 
 ### DependencyDown
 
-检查依赖连通性和就绪状态，禁止绕过鉴权。按 dependency 区分数据库和 Redis。确认两个副本就绪返回 503，存活仍为 200。恢复后检查每个副本的第一次新对话、诊断授权和续读。
+检查依赖连通性和就绪状态，禁止绕过鉴权。按 dependency 区分数据库和 Redis。确认两个副本就绪返回 503，存活仍为 200。恢复后检查每个副本的第一次新对话、诊断查询和续读。
 
 ### KafkaDown
 
@@ -40,7 +40,7 @@
 
 ### ModeMismatch
 
-对齐集群终态、明细和查询开关。逐个核对 enabled、capture、readable 和构建版本。停止不一致副本接流，按同一配置恢复，核验历史授权和新轮采集。
+对齐集群终态、明细和调试开关。逐个核对 enabled、capture、readable 和构建版本。停止不一致副本接流，按同一配置恢复，核验历史查询和新轮采集。
 
 ### Overdue
 
@@ -89,7 +89,7 @@ GROUP BY snapshot_state, delivery_state;
 
 每个步骤独立等待 30 秒后首次领取，失败后间隔 30、60、120、300、300 秒，最多六次。耗尽时保留原行，禁止直接删除、全量重置、修改业务状态或重放对话。由值班负责人建单，查原租户、轮次、执行代次、已发布序号和下游去重能力。根因解除且确认补发安全后，按变更审批在事务中锁定单行，逐项核对原状态和次数，只恢复故障步骤的重试预算与到期时间，保留 claim_version 和原终态序号。影响行数不为一时回滚。若渠道不能去重且结果未知，暂停自动补发，先人工核实。复核双实例均恢复、积压归零、事件与计量无重复。记录处置人与审计工单。
 
-临时关闭明细只调整 capture，保留进度和授权历史。关读用 readable。回滚旧包须先停止受理、排空两个索引中的待处理项，并禁止两个版本并行调度。不可逆删除列前需另行评审。
+临时关闭明细只调整 capture，保留进度和脱敏历史。readable 只控制临时模型原文调试，关闭后管理面板仍可查脱敏历史。回滚旧包须先停止受理、排空两个索引中的待处理项，并禁止两个版本并行调度。不可逆删除列前需另行评审。
 
 ## 复验
 
@@ -98,4 +98,4 @@ GROUP BY snapshot_state, delivery_state;
 - 在工程根目录执行 `python3 src/test/diagnostics/verify_alerts.py`，默认检查本机 19417、19418 及 aics-local，可用 AICS_TRACE_PROM_PORT、AICS_TRACE_AM_PORT、AICS_TRACE_CLUSTER 调整。
 - 先启动 `python3 src/test/diagnostics/verify_alerts.py AicsDependencyDown --dependency redis --instances 2`，再断开独占 Redis。分别检查就绪、存活、指标、诊断读取、提交响应和恢复后的首次对话。MySQL 使用 mysql，Kafka 使用 AicsKafkaDown 和 kafka。采集凭证访问业务接口应为 401。普通会话、匿名和 POST 访问指标应为 401。
 - 单独拒绝快照插入，确认回答交付、告警接收和最小补记。单独阻止终态插入超过 60 秒，确认正文和终态同时回滚、已有快照不变，解除后确认单次补发。分别观察 AicsWriteUnconfirmed、AicsRecovered、AicsDeliveryRetry、AicsOverdue。压测和告警单测不可替代实际演练。
-- 两次强杀前核对进度分别为 PENDING/PENDING、SAVED/PENDING，记录脱敏摘要哈希、调用次数与 token 计量。在另一副本同键重放并续读，断言序号唯一、正文与已审核答案一致、终态一条。关闭明细后运行 `python3 src/test/diagnostics/verify_resilience.py --capture-off-history 已授权历史轮次号`。重新启用后运行不带参数的同一脚本和 verify_live.py，账号配置见脚本文件头。
+- 两次强杀前核对进度分别为 PENDING/PENDING、SAVED/PENDING，记录脱敏摘要哈希、调用次数与 token 计量。在另一副本同键重放并续读，断言序号唯一、正文与已审核答案一致、终态一条。关闭明细后运行 `python3 src/test/diagnostics/verify_resilience.py --capture-off-history 本租户历史轮次号`。重新启用后运行不带参数的同一脚本和 verify_live.py，账号配置见脚本文件头。
