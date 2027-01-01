@@ -152,8 +152,9 @@ public class HarnessAgentRuntime {
     /** 业务会话状态只允许当前租约持有者写回。 */
     private final LeaseFencedStateStore leaseFencedStateStore;
 
-    /** 单例 HarnessAgent：call 间无状态，按 (userId, sessionId) 隔离，多线程安全。 */
-    private HarnessAgent agent;
+    /** 两套无状态执行器在启动期完成装配，不在请求期间修改工具或中间件。 */
+    private HarnessAgent ordinaryAgent;
+    private HarnessAgent evaluationAgent;
 
     /** 实际装配的主提示摘要，供离线评测核对运行配置。 */
     @lombok.Getter
@@ -170,9 +171,6 @@ public class HarnessAgentRuntime {
     @PostConstruct
     @SuppressWarnings("PMD.MethodTooLongRule")
     public void init() {
-        AiCsProperties.Model model = properties.getModel();
-        OpenAIChatModel primary = buildModel(model.getPrimary());
-
         // Redis 分布式状态：key 前缀与平台其它键隔离
         if (properties.getEvaluation().isEnabled()) {
             if (redisProperties.getUrl() != null || redisProperties.getSentinel() != null
@@ -212,6 +210,21 @@ public class HarnessAgentRuntime {
                 redisTemplate.delete(probe);
             }
         }
+        ordinaryAgent = assemble(false);
+        if (properties.getEvaluation().isEnabled()) {
+            evaluationAgent = assemble(true);
+        }
+    }
+
+    /**
+     * 分别装配两条执行链，复用连接池与发现结果。工具、工作区、外调授权在构造时固定。
+     * @param evaluation 是否为单轮评测通道
+     * @return 仅供对应通道使用的无状态 Agent
+     */
+    @SuppressWarnings("PMD.MethodTooLongRule")
+    private HarnessAgent assemble(boolean evaluation) {
+        AiCsProperties.Model model = properties.getModel();
+        OpenAIChatModel primary = buildModel(model.getPrimary(), evaluation);
         RedisDistributedStore store = RedisDistributedStore.fromJedis(jedis, "aics:agent:");
 
         // 会话状态（短期记忆）store 显式化：此前靠 distributedStore 内部隐式 auto-wire
@@ -231,7 +244,7 @@ public class HarnessAgentRuntime {
         // 隔离粒度 USER：workspace 按 RuntimeContext.userId 命名空间隔离——我们的 userId 是
         // "tenantId:userId"（见 routed），天然带租户隔离；同一用户跨会话共享记忆。
         RemoteFilesystemSpec filesystem = new RemoteFilesystemSpec(store.baseStore())
-                .isolationScope(properties.getEvaluation().isEnabled() ? IsolationScope.SESSION : IsolationScope.USER);
+                .isolationScope(evaluation ? IsolationScope.SESSION : IsolationScope.USER);
 
         // 上下文压缩（tasks 4.2 + 收益守卫，阈值进 AiCsProperties 不硬编码）：
         //   triggerTokens=32k：客服单轮会话通常远小于此，触发即压缩，token 成本可控；
@@ -246,7 +259,7 @@ public class HarnessAgentRuntime {
 
         // 守卫中间件需要 WorkspaceManager 做 memory flush，但它在 build() 之后才能从 agent 取到；
         // 用 Supplier 延迟解析（中间件在推理期才真正调用，那时 agent 已装配完成）。
-        Supplier<WorkspaceManager> wsManagerRef = () -> agent.getWorkspaceManager();
+        Supplier<WorkspaceManager> wsManagerRef = () -> (evaluation ? evaluationAgent : ordinaryAgent).getWorkspaceManager();
         GuardedCompactionMiddleware guardedCompaction = guardedCompactionFactory.create(
                 wsManagerRef, primary, jedis);
 
@@ -256,7 +269,7 @@ public class HarnessAgentRuntime {
         boolean knowledgeEnabled = Boolean.TRUE.equals(properties.getKnowledge().getEnabled());
         Toolkit toolkit = new Toolkit();
         // 平台自研记忆工具：memory_save / memory_search，把自己实现的长期记忆能力作为一个tool流入，大模型会告诉agent调用它
-        if (!properties.getEvaluation().isEnabled()) {
+        if (!evaluation) {
             toolkit.registerTool(memoryTools);
         }
         // R2 知识检索工具：只在总开关开启时注册（关闭时工具集与 R2 前逐字节一致）。
@@ -266,7 +279,11 @@ public class HarnessAgentRuntime {
         }
         // 全部来源校验通过后才装入 MCP 工具，记忆工具沿用本地实现。
         Toolkit business = new Toolkit();
-        mcpToolRegistrar.registerAll(business);
+        if (evaluation) {
+            mcpToolRegistrar.registerEvaluation(business);
+        } else {
+            mcpToolRegistrar.registerAll(business);
+        }
         MemoryRecallMiddleware memoryRecall = new MemoryRecallMiddleware(
                 embeddingClient, esLtmStore, longTermMemoryService,
                 memoryDiagnosticsService, properties,
@@ -299,7 +316,7 @@ public class HarnessAgentRuntime {
         // 评测清单覆盖两种推理路径，不包含本轮用户消息或动态对象证据。
         promptDigest = com.ai.common.EvaluationWire.digest(
                 sysPrompt + "\n" + decisionPrompt + "\n" + RouteMiddleware.SUMMARY);
-        agent = HarnessAgent.builder()
+        var builder = HarnessAgent.builder()
                 .name("ai-cs-agent")
                 .description("公司级智能客服智能体")
                 .sysPrompt(sysPrompt)
@@ -325,30 +342,26 @@ public class HarnessAgentRuntime {
                 //   → 摘要注入(2) → SDK 兜底 hook(1) → 输入准入(0)。
                 // 租约守卫(order=6) 已通过 .middleware(leaseFencedStateStore) 注册在上方 stateStore 之后，
                 //   它排在本段所有中间件之前；注册顺序与执行顺序解耦，此处注释按执行序说明。
-                // 会话状态冷启动恢复（order=5，租约守卫之后）：Redis 热状态缺失时从 MySQL 最近成功轮次重建上下文，
-                //   注入的历史先进 input.messages()，收益守卫才看得到并纳入 token 保护。
-                .middleware(contextRecovery)
-                // 收益守卫（order=4）：常规压缩独占，失败/无收益不提交，三道守卫：摘要非空非占位串、确实收缩 ≥30%、无熔断
                 .middleware(guardedCompaction)
-                // 长期记忆召回注入（order=3）：压缩之后注入，召回原文不被本轮摘要改写
-                .middleware(memoryRecall)
-                // 跨会话摘要注入（order=2）：新会话首轮注入最近 N 份 DONE 摘要（只取 summary）
-                .middleware(summaryInjection)
-                // 调用前输入准入（order=0，最内层最后执行）：对完整输入做 token 准入，超限 fail-closed
                 .middleware(inputTokenBudget)
                 .maxIters(10)
                 .enableAgentTracingLog(false)
                 .middleware(new RouteMiddleware(capabilities, routing, decisionPrompt))
-                .disableSubagents()
-                .build();
+                .disableSubagents();
+        // 评测每题新会话，不能恢复普通历史、跨会话摘要或向量记忆。
+        if (!evaluation) {
+            builder.middleware(contextRecovery).middleware(memoryRecall).middleware(summaryInjection);
+        }
+        HarnessAgent assembled = builder.build();
 
         log.info("HarnessAgent 装配完成：primary={} routing=V2 stateStore=RedisAgentStateStore "
-                        + "filesystem=Remote(USER) compaction=trigger{}tk/keep{}tk/triggerMsgs={} "
+                        + "filesystem=Remote({}) compaction=trigger{}tk/keep{}tk/triggerMsgs={} "
                         + "guard=minShrink{}/maxFail{}/ttl{}h",
-                model.getPrimary().getModelId(),
+                model.getPrimary().getModelId(), evaluation ? IsolationScope.SESSION : IsolationScope.USER,
                 cc.getTriggerTokens(), cc.getKeepTokens(),
                 cc.getTriggerMessages() == null ? "null" : cc.getTriggerMessages(),
                 cc.getMinShrinkRatio(), cc.getMaxConsecutiveFailures(), cc.getFailureTtlHours());
+        return assembled;
     }
 
     /**
@@ -382,9 +395,10 @@ public class HarnessAgentRuntime {
      * </ul>
      *
      * @param ep          端点配置
+     * @param evaluation 评测传输必须取得本轮授权
      * @return AgentScope 的模型实例
      */
-    private OpenAIChatModel buildModel(AiCsProperties.Endpoint ep) {
+    private OpenAIChatModel buildModel(AiCsProperties.Endpoint ep, boolean evaluation) {
         int timeoutMs = ep.getTimeoutMs();
         int maxRetries = ep.getMaxRetries();
         OpenAIChatModel.Builder builder = OpenAIChatModel.builder()
@@ -414,7 +428,7 @@ public class HarnessAgentRuntime {
                         .build());
         ProxyConfig proxy = ep.getProxyHost() == null || ep.getProxyHost().isBlank()
                 ? null : ProxyConfig.http(ep.getProxyHost(), ep.getProxyPort());
-        builder.httpTransport(new com.ai.diagnostic.ModelTransport(proxy, properties.getEvaluation().isEnabled(),
+        builder.httpTransport(new com.ai.diagnostic.ModelTransport(proxy, evaluation,
                 com.ai.diagnostic.EvaluationUsage.modelDigest(ep)));
         return builder.build();
     }
@@ -426,6 +440,12 @@ public class HarnessAgentRuntime {
     @SuppressWarnings("PMD.MethodTooLongRule")
     public ModelCallResult routed(long tenantId, String userId, long sessionId, long turnId, String leaseToken,
                                   List<ModelMessage> messages, RouteRun route) {
+        // 只从已受理轮次快照选择执行器，专用租户缺少授权时绝不落入普通链路。
+        boolean evaluation = properties.getEvaluation().reserved(tenantId);
+        if (evaluation) {
+            com.ai.diagnostic.TurnTrace.current().authorize(true);
+        }
+        HarnessAgent agent = evaluation ? evaluationAgent : ordinaryAgent;
         String sessionKey = Long.toString(sessionId);
         String userText = messages == null || messages.isEmpty() ? "" : messages.get(messages.size() - 1).getContent();
         String userKey = tenantId + ":" + userId;

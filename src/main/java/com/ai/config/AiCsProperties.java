@@ -36,7 +36,7 @@ public class AiCsProperties {
 
     /** 模型网关配置：主模型走对话主链路，小模型走旁路（守卫复核 / 摘要 / 蒸馏）。 */
     private Model model = new Model();
-    /** 离线模式仅用于独立部署，默认关闭。 */
+    /** 评测通道独立于普通客服，默认关闭。 */
     private Evaluation evaluation = new Evaluation();
 
     /** 目标、授权及凭证。通道和签名密钥须独立。 */
@@ -57,6 +57,16 @@ public class AiCsProperties {
         private String channel;
         @ToString.Exclude
         private String signingKey;
+
+        /** 配置过的评测租户始终保留，关闭协议也不能放行旧身份走普通入口。 */
+        public boolean reserved(Long tenant) {
+            return tenantId > 0 && tenant != null && tenantId == tenant;
+        }
+
+        /** 只有完整的服务端身份匹配才允许进入专用通道，客户端协议头不能指定身份。 */
+        public boolean accepts(Long tenant, String user) {
+            return enabled && reserved(tenant) && Long.toString(accountId).equals(user);
+        }
     }
 
     /** MCP 工具服务配置：工具名与 schema 以其 tools/list 为唯一事实源。 */

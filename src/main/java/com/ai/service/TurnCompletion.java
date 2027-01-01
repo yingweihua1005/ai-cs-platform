@@ -158,10 +158,11 @@ public class TurnCompletion {
                 commit.finish("FAILED", "终态已变更，本次未提交");
                 return false;
             }
-            if (config.getEvaluation().isEnabled()) {
-                evaluationTrials.terminal(config.getEvaluation().getTenantId(), id, status);
-            }
             Turn turn = turns.getById(id);
+            // 补偿线程没有原始 HTTP 请求，按实际终态行区分两类轮次。
+            if (config.getEvaluation().isEnabled() && config.getEvaluation().reserved(turn.getTenantId())) {
+                evaluationTrials.terminal(turn.getTenantId(), id, status);
+            }
             String generation = trace == null ? turn.getExecutionId() : trace.generation();
             repository.register(id, generation, settings.isCapture());
             if (settings.isCapture() && trace != null) {

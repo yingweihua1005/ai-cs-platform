@@ -23,19 +23,9 @@ import org.springframework.stereotype.Component;
 public class McpToolRegistrar {
 
     private final McpClientRegistry registry;
-    private final boolean evaluation;
-
-    /** 独立工具装配不启用评测协议。 */
+    /** 两个 Agent 共用只读发现结果，授权策略在各自装配时固定。 */
     public McpToolRegistrar(McpClientRegistry registry) {
         this.registry = registry;
-        this.evaluation = false;
-    }
-
-    /** 受管部署始终使用全局评测开关，包括无需身份参数的 MCP 工具。 */
-    @org.springframework.beans.factory.annotation.Autowired
-    public McpToolRegistrar(McpClientRegistry registry, com.ai.config.AiCsProperties properties) {
-        this.registry = registry;
-        this.evaluation = properties.getEvaluation().isEnabled();
     }
 
     /** @return V2 按来源核对的只读能力，不重新请求发现端点。 */
@@ -85,6 +75,16 @@ public class McpToolRegistrar {
      * @throws IllegalStateException 来源不存在或名称冲突，目标保持原样
      */
     public void register(Toolkit target, Collection<String> clientIds) {
+        register(target, clientIds, false);
+    }
+
+    /** 受限通道的每个工具均要求轮次授权，不能因异步上下文缺失而降级。 */
+    public void registerEvaluation(Toolkit target) {
+        register(target, registry.all().keySet(), true);
+    }
+
+    /** 校验完成后再包装调用身份与所选通道的外调约束。 */
+    private void register(Toolkit target, Collection<String> clientIds, boolean evaluation) {
         Map<String, McpClientRegistry.Source> owners = new LinkedHashMap<>();
         for (String id : clientIds) {
             McpClientRegistry.Source source = registry.all().get(id);

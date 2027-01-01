@@ -135,12 +135,28 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 监控只读共享进度，跨实例面板聚合时按最大值计算。 */
     public java.util.Map<String, Number> backlog() {
-        return mapper.backlog(scope);
+        var all = mapper.backlog(0);
+        if (scope > 0) {
+            // 数量相加，最久等待取较大值，避免混合单位。
+            mapper.backlog(scope).forEach((key, value) -> all.merge(key, value, (left, right) ->
+                    "oldest".equalsIgnoreCase(key) ? Math.max(left.longValue(), right.longValue())
+                            : left.longValue() + right.longValue()));
+        }
+        return all;
+    }
+
+    /** 每条通道独享一批扫描名额，避免一侧积压使另一侧永远排不到。 */
+    private List<Turn> candidates(java.util.function.LongFunction<List<Turn>> scan) {
+        List<Turn> ordinary = scan.apply(0);
+        if (scope > 0) {
+            ordinary.addAll(scan.apply(scope));
+        }
+        return ordinary;
     }
 
     /** 领取候选，不在扫描时占用行锁。 */
     public List<Turn> due(int size) {
-        return mapper.due(size, scope);
+        return candidates(tenant -> mapper.due(size, tenant));
     }
 
     /** 不持有跨网络事务，认领失败交给胜出副本。 */
@@ -151,7 +167,7 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 交付与快照分别按索引领取，任何一边耗尽不影响另一边。 */
     public List<Turn> dueDeliveries(int size) {
-        return mapper.dueDeliveries(size, scope);
+        return candidates(tenant -> mapper.dueDeliveries(size, tenant));
     }
 
     /** 相同轮次只允许一个副本进入当前重投周期。 */
@@ -161,7 +177,7 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 读取超期候选，调用方按租约复核。 */
     public List<Turn> stale(long seconds, int size) {
-        return mapper.stale(seconds, size, scope);
+        return candidates(tenant -> mapper.stale(seconds, size, tenant));
     }
 
     /** 只写首次外发时间。 */
@@ -171,6 +187,6 @@ public class CompletionRepository extends BaseRepository<com.ai.entity.TurnCompl
 
     /** 清理过期诊断摘要。 */
     public int expire(int size) {
-        return mapper.expire(size, scope);
+        return mapper.expire(size, 0) + (scope > 0 ? mapper.expire(size, scope) : 0);
     }
 }

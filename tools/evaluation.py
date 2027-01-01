@@ -73,10 +73,8 @@ def settings(root):
             raise SystemExit('客服原库地址不符')
         env.update(SERVER_ADDRESS='127.0.0.1', SERVER_PORT='7070', AI_CS_EVALUATION_ENABLED='true',
                    AI_CS_EVALUATION_BUILD=digest, AI_CS_EVALUATION_REVISION=stamp['revision'],
-                   AICS_WECOM_ENABLED='false', AICS_MEMORY_ENABLED='false', AICS_DISTILLATION_ENABLED='false',
-                   AICS_MEMORY_SUMMARY_INJECTION_ENABLED='false', AICS_GUARD_ENABLED='true',
-                   AICS_DIAGNOSTICS_ENABLED='true', AICS_DIAGNOSTICS_CAPTURE='true',
-                   AICS_DIAGNOSTICS_READABLE='false')
+                   AICS_GUARD_ENABLED='true',
+                   AICS_DIAGNOSTICS_ENABLED='true', AICS_DIAGNOSTICS_CAPTURE='true')
     else:
         verified(EVAL)
         if (env['AQP_DB_NAME'], env['AQP_DB_PORT']) != ('agent_eval_platform', '3306'):
@@ -92,10 +90,13 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['build']:
         for repo in (CS, EVAL):
             build(repo)
+    elif sys.argv[1:] == ['build-cs']:
+        # 只更新客服制品，避免联调时覆盖工作台正在开发的版本。
+        build(CS)
     elif sys.argv[1:] in (['cs'], ['eval']):
         repo = CS if sys.argv[1] == 'cs' else EVAL
         config = settings(repo)
         os.chdir(repo)
         os.execve(Path(config['JAVA_HOME']) / 'bin/java', ['java', '-jar', str(jar(repo))], config)
     else:
-        raise SystemExit('python3 tools/evaluation.py build | cs | eval')
+        raise SystemExit('python3 tools/evaluation.py build | build-cs | cs | eval')
