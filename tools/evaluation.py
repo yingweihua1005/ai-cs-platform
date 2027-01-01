@@ -61,13 +61,16 @@ def verified(root):
 
 
 def settings(root):
-    """仅向当前子进程注入当前工程的原配置及评测模式参数。"""
+    """仅向当前子进程注入当前工程的原配置及评测通道参数。"""
     env = {k: v for k, v in os.environ.items()
            if k in ('HOME', 'JAVA_HOME', 'PATH', 'LANG', 'LC_ALL', 'USER', 'TMPDIR')}
     env.update(read_env(root))
     stamp = verified(CS)
     digest = stamp['artifact']['digest']
     if root == CS:
+        # 原配置优先。旧版 .env 缺少企微租户时仅接受启动者显式传入的绑定，不猜测租户。
+        if 'AICS_WECOM_TENANT_ID' in os.environ:
+            env.setdefault('AICS_WECOM_TENANT_ID', os.environ['AICS_WECOM_TENANT_ID'])
         url = urlsplit(env['AICS_DB_URL'].removeprefix('jdbc:'))
         if (url.hostname, url.port, url.path) != ('localhost', 3306, '/ai_cs_platform'):
             raise SystemExit('客服原库地址不符')
@@ -79,9 +82,12 @@ def settings(root):
         verified(EVAL)
         if (env['AQP_DB_NAME'], env['AQP_DB_PORT']) != ('agent_eval_platform', '3306'):
             raise SystemExit('评测原库地址不符')
-        env.update(AQP_AGENT_PROTOCOL='AICS-EVAL/1', AQP_AGENT_PORT='7070',
-                   AQP_AGENT_USER=env['AQP_AICS_USER'], AQP_AGENT_PASSWORD=env['AQP_AICS_PASSWORD'],
-                   AQP_BUILD=digest, AQP_SIMULATION='false', AQP_COMPARE_TARGETS='')
+        # 多目标工作台只更新客服的制品摘要，保留其他目标、默认协议和比较配置。
+        env.update(AQP_AICS_BUILD=digest, AQP_SIMULATION='false')
+        if env.get('AQP_AGENT_PROTOCOL') == 'AICS-EVAL/1':
+            # 兼容以客服为唯一目标的旧版启动配置。
+            env.update(AQP_AGENT_PORT='7070', AQP_AGENT_USER=env['AQP_AICS_USER'],
+                       AQP_AGENT_PASSWORD=env['AQP_AICS_PASSWORD'], AQP_BUILD=digest)
     return env
 
 
