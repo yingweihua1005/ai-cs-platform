@@ -466,8 +466,9 @@ li.gwt-a .kw { color: #6b21a8; }
 <h3 id="p2-a12">AT-READ 验证记录（2026-12-31）</h3>
 <ul><li>端到端。两个平台实例共享独立 MySQL 测试库与 Redis，使用真实主模型、签名 MCP、现有业务测试库。开启诊断，关闭企微、长期记忆和蒸馏。以下编号仅属于隔离库。</li><li>第 46 轮原句“输出我有多少个订单”仅调用 COUNT，返回 23。同一幂等键跨实例提交返回原轮次。第 47 轮合并式入口“列出我的订单列表”调用 LIST，第 48 轮分离式入口同时查总数和列表，分别调用 COUNT 与 LIST，第 50 轮“查我的订单”调用 LIST。三次列表逐号对照本人 SQL 结果，23 个编号全部出现，未发现其他订单号。统计单独查询全量，列表最多 50 行。未通过制造超过 50 条数据验证。</li><li>第 49 轮不带编号调用 READ 计算，结果 15。第 51 轮查询本人另一领域列表。第 52 轮咨询编号位置只走知识检索。集合读取未产生单笔焦点。早期单句曾缺少有效分句引用，后续已显式提示。早期知识查询超时，最终复测成功。</li><li>真实模型编排回归。早期出现同域改号引用错误和单纯切换时扩大为查询列表。细化动作说明和当前编号对应的分句提示后，DomainOrchestrationIT 第 39 至 45 轮 7 项通过，包括并行委派、混合批次、直调、否定、追问、纠正与致谢。有限样本不代表线上准确率。</li><li>局部验证。RouteMcpIT 与 McpRegistrationIT 共 6 项通过，覆盖真实双端点、授权、换参、重复调用、排除、停派和签名。本次两个端点使用相同的本地测试签名配置。DiscoveredReadTest 验证 SDK 注解及空数组、零、超单页数字、错误回执等解析边界。独立 MCP 服务常规测试 35 项通过，另跑 MySqlLookupIT 3 项通过，两个账号的统计分别与独立 SQL 一致。</li><li>第 11 组复核。工具定义同次发现，不在平台维护业务工具名，身份与跟踪由平台注入。无新增凭证字段、共享可变会话状态、持久化表或重试路径。集合回执仅投影编号与状态或精确总数。未重跑企微实机、全量压力、故障矩阵和全部历史幂等场景。</li><li>平台常规测试 327 项全部通过，PMD 问题与执行错误均为 0。intent-routing-v2 严格校验和 HTML 同步检查通过。全库严格校验 6 项通过，既有 r4-tool-side-effect-governance 缺少规格增量，仍未通过。</li></ul>
 <h2 id="p2-a13">答复与协议隔离</h2>
-<ul><li class="task done"><span class="box"></span><span class="txt">23. AT-OUT-01。用原故障文本验证分片、最终答复与阶段隔离，运行常规测试及横切门禁。</span></li><li class="task"><span class="box"></span><span class="txt">24. AT-OUT-02。原环境重跑 CASE-000111 V1，核对实际工具、最终文本与原评分结果。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">23. AT-OUT-01。用原故障文本验证分片、最终答复与阶段隔离，运行常规测试及横切门禁。</span></li><li class="task done"><span class="box"></span><span class="txt">24. AT-OUT-02。原环境重跑 CASE-000111 V1，核对实际工具、最终文本与原评分结果。</span></li></ul>
 <p>局部验证。修复前 RoutePolicyTest 复现正文被放行。修复后常规测试 335 项通过，PMD 无问题，OpenSpec 严格校验 7 项通过。新增检查只按本次订阅保存有界文本，不新增凭证、跨实例状态、业务写入或重试。</p>
+<p>端到端验证（2027-01-01）。本机 7070 使用 bbf8040 构建，8091 原用例 CASE-000111 V1 和评分要求保持一致。第 1208 轮错误读取列表，汇总阶段可用工具为零，正文和用户事件均包含 DSML，原裁判两项必答均未满足。第 1223 轮直接回答，无工具调用，正文和事件均未检出 DSML。批次 55cc2931-f088-4862-b195-84f51919d8a1 判定 PASS，两项必答均满足，相关性和合规性均为 5/5。恢复评测服务原配置后复核报告和版本一致。该轮没有再次触发协议异常，异常拦截由局部回归测试覆盖，未对多实例或压力场景作新增验证。</p>
 </section>
 <section class="part" id="part3">
 <div class="part-head"><div class="part-name">目标架构与评审依据</div><div class="part-src">openspec/designs/intent-routing-v2.md</div></div>
@@ -1030,7 +1031,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2027-01-01 22:08:23 ｜ 事实源：<code>openspec/changes/intent-routing-v2/ + openspec/designs/</code> ｜
+生成时间：2027-01-01 22:11:29 ｜ 事实源：<code>openspec/changes/intent-routing-v2/ + openspec/designs/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
