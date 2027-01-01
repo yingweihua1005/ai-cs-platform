@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AI 智能体平台 · 最小可用体验</title>
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/app.css?v=@console.revision@">
 </head>
 <body>
 
@@ -15,7 +15,7 @@
   <!-- 侧栏：品牌区（版本号入口 + 收起按钮）、导航、会话列表、退出 -->
   <aside class="sidebar" id="sidebar">
     <div class="brand">
-      <div class="name">AI 平台 <a href="/changelog.html" class="ver" id="sidebarVer" title="查看更新记录">—</a></div>
+      <div class="name">AI 平台 <a href="/changelog.html?v=@console.revision@" class="ver" id="sidebarVer" title="查看更新记录">—</a></div>
       <button id="collapseBtn" title="收起侧栏" aria-label="收起侧栏">«</button>
     </div>
     <button id="newSessionBtn" class="primary"><span aria-hidden="true">＋</span> 新建会话</button>
@@ -67,15 +67,17 @@
 <!-- jQuery 走本地 webjar（tasks 10.1，不用 CDN） -->
 <script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
 <!-- 版本号单一数据源：侧栏版本号与 changelog 页共用 releases.js（tasks 10.8） -->
-<script src="/js/releases.js"></script>
+<script src="/js/releases.js?v=@console.revision@"></script>
 <script>
 (function ($) {
+  // 从版本化入口进入后保持对话页规范地址，刷新和跨标签恢复仍使用根路径。
+  if (location.search === '?v=@console.revision@') { history.replaceState(null, '', '/' + location.hash); }
   // 身份凭证只从 localStorage 读；业务请求体不携带可篡改的 userId/tenantId（tasks 10.11）。
   var token = localStorage.getItem('aics_token') || '';
 
   // 未登录访问对话页 → 跳登录页（tasks 10.3）。凭证缺失不做任何受保护请求。
   if (!token) {
-    location.replace('/login');
+    location.replace('/login?v=@console.revision@');
     return;
   }
 
@@ -101,7 +103,7 @@
         sessionStorage.removeItem('aics_session');
         localStorage.removeItem('aics_token');
         localStorage.removeItem('aics_who');
-        location.replace('/login');
+        location.replace('/login?v=@console.revision@');
         throw new Error('登录已失效');
       }
       return resp;
@@ -318,7 +320,7 @@
     if (answer.metaShown) { return; }
     answer.metaShown = true;
     // 固定入口不依赖可用性探测，诊断服务异常也不阻断聊天。
-    var link = $('<a class="msg-meta">查看链路 →</a>').attr('href', '/diagnostics.html?turn=' + encodeURIComponent(turnId));
+    var link = $('<a class="msg-meta">查看链路 →</a>').attr('href', '/diagnostics.html?turn=' + encodeURIComponent(turnId) + '&v=@console.revision@');
     answer.content.closest('.msg').find('.bubble').after(link);
     // 历史页已带计量数据，禁止对每一轮再发明细请求。
     var usage = history ? Promise.resolve({data: history}) : authFetch('/api/turns/' + turnId).then(function (resp) {
@@ -575,7 +577,7 @@
     localStorage.removeItem('aics_token');
     localStorage.removeItem('aics_who');
     sessionStorage.removeItem('aics_session');
-    location.replace('/login');
+    location.replace('/login?v=@console.revision@');
   });
 
   $('#sendBtn').on('click', send);
@@ -590,7 +592,7 @@
     if (event.persisted && token !== localStorage.getItem('aics_token')) { location.reload(); }
   });
   // 管理页独立查询脱敏诊断，普通会话列表仍只读取本人历史。
-  $('#diagnosisBtn').on('click', function () { location.assign('/diagnostics.html'); });
+  $('#diagnosisBtn').on('click', function () { location.assign('/diagnostics.html?v=@console.revision@'); });
   renderVersion();
   $('#whoText').text(who || '—');
   loadSessions(1);

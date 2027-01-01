@@ -1040,11 +1040,11 @@ li.gwt-a .kw { color: #6b21a8; }
 <h3 id="p12-a50" class="req">Requirement: 发布后浏览器自动校验版本</h3>
 <p>系统 MUST 按实际内容校验页面、脚本与样式，不使用固定的打包时间判定内容相同。版本展示 MUST 与本次构建一致。</p>
 <h4 id="p12-a51" class="scn">Scenario: AT-WEB-108 携旧缓存访问新构建</h4>
-<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">浏览器携带旧包修改时间或不同的内容标签访问控制台</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">返回新内容，当前内容标签可命中 304，普通刷新显示新建会话及管理入口，侧栏与更新页显示相同的版本与构建标识</span></li></ul>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">浏览器携带旧包修改时间或不同的内容标签访问控制台</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">返回新内容，当前内容标签可命中 304，普通刷新显示新建会话及管理入口，侧栏与更新页显示相同的版本与构建标识</span></li><li class="gwt gwt-a"><span class="kw">AND</span><span class="txt">若旧版资源仍在本地新鲜期，首次普通刷新或打开带构建号的入口后，页面、脚本和样式均加载当前版本，不要求清除浏览器数据</span></li></ul>
 </section>
 
 <div class="footer">
-生成时间：2027-01-01 22:52:29 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2027-01-01 22:57:36 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>

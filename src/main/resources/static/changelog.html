@@ -4,14 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>更新记录 · AI 智能体平台</title>
-<link rel="stylesheet" href="/css/app.css">
+<link rel="stylesheet" href="/css/app.css?v=@console.revision@">
 </head>
 <body>
 <div class="changelog-wrap">
   <div class="changelog-inner">
     <div class="changelog-head">
       <h1>更新记录</h1>
-      <a href="/" id="backLink">← 返回对话</a>
+      <a href="/?v=@console.revision@" id="backLink">← 返回对话</a>
     </div>
     <div id="releaseList"></div>
   </div>
@@ -19,7 +19,7 @@
 
 <!-- jQuery 走本地 webjar（tasks 10.1，不用 CDN） -->
 <script src="/webjars/jquery/3.7.1/jquery.min.js"></script>
-<script src="/js/releases.js"></script>
+<script src="/js/releases.js?v=@console.revision@"></script>
 <script>
 (function ($) {
   // 版本数组即唯一数据源；数据定义在 releases.js，页面只负责渲染。

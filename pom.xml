@@ -261,7 +261,7 @@
     </dependencyManagement>
 
     <build>
-        <!-- 继承 Boot 的配置过滤范围，额外只处理版本清单，避免改写其他前端脚本。 -->
+        <!-- 继承 Boot 的配置过滤范围，额外只处理控制台入口和版本清单，避免改写其他前端脚本。 -->
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
@@ -271,6 +271,7 @@
                     <include>**/application*.yaml</include>
                     <include>**/application*.properties</include>
                     <include>static/js/releases.js</include>
+                    <include>static/*.html</include>
                 </includes>
             </resource>
             <resource>
@@ -280,6 +281,7 @@
                     <exclude>**/application*.yaml</exclude>
                     <exclude>**/application*.properties</exclude>
                     <exclude>static/js/releases.js</exclude>
+                    <exclude>static/*.html</exclude>
                 </excludes>
             </resource>
         </resources>

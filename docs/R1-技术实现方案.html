@@ -465,7 +465,7 @@ li.gwt-a .kw { color: #6b21a8; }
 <ol><li>多实例压测：按目标并发施压，验证错误率、延迟分位、内存与连接数稳定在上限内， 无状态错乱、无重复执行、无事件丢失。</li><li>故障注入：随机 kill 实例，验证服务不中断、在途轮次收口、租约可接管。</li><li>优雅停机：验证流量平滑转移、在途轮次收口、租约主动释放。</li><li>订阅放大验证：并发 SSE 订阅数增长时，数据库查询量不随之线性增长。</li><li>租户隔离验证：单租户打满容量时其他租户仍可用。</li></ol>
 <p><strong>未验证即未通过</strong>：单实例测试结果不得作为高可用能力通过的依据。</p>
 <h3 id="p1-a25">控制台发布与缓存（AT-WEB-108）</h3>
-<p>控制台 HTML、JS、CSS 以内容 ETag 重验证，禁用可复现 JAR 的固定 Last-Modified。只缓存静态壳，诊断接口继续 no-store。版本名与历史记录集中在 releases.js，构建时注入 Git 提交短号，常规 Maven 未指定提交时显示构建时间。所有实例使用同一制品。</p>
+<p>控制台 HTML、JS、CSS 以内容 ETag 重验证，禁用可复现 JAR 的固定 Last-Modified。只缓存静态壳，诊断接口继续 no-store。版本名与历史记录集中在 releases.js，构建时注入 Git 提交短号，常规 Maven 未指定提交时显示构建时间。所有实例使用同一制品。 旧包没有显式缓存策略，浏览器可能不发请求。首次升级支持普通刷新或带构建号的入口，页面引用的自有脚本、样式和跳转链接携带同一构建号，不清理浏览器全站数据。</p>
 </section>
 <section class="part" id="part2">
 <div class="part-head"><div class="part-name">任务清单（可执行、可追溯到验收场景）</div><div class="part-src">tasks.md</div></div>
@@ -519,7 +519,7 @@ li.gwt-a .kw { color: #6b21a8; }
 </section>
 
 <div class="footer">
-生成时间：2027-01-01 22:52:29 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
+生成时间：2027-01-01 22:57:36 ｜ 事实源：<code>openspec/changes/r1-core-agent-loop/</code> ｜
 渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
 </div>
 </main>
