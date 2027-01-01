@@ -1,7 +1,10 @@
 package com.ai.agent.intent.v2;
 
 import com.ai.config.AiCsProperties;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.message.Msg;
+import reactor.core.publisher.Flux;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolResultBlock;
 import io.agentscope.core.message.ToolUseBlock;
@@ -14,6 +17,57 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 使用实际策略与用户原句验证不可执行的请求，不伪造模型或业务工具响应。 */
 class RoutePolicyTest {
     private final DomainCatalog catalog = new DomainCatalog(DomainTestConfig.load());
+
+    /** AT-OUT-01：第 1208 轮的工具调用正文即使混在自然语言中也不能成为成功答复。 */
+    @Test
+    void rejectsToolMarkupInAnswerButAllowsPlainDiscussion() {
+        var run = new RouteRun(1208, "昨天有一笔入账，今天相同金额又出现一笔冲正，这是不是扣了我两次？",
+                null, null, false, new AiCsProperties.Agent(), catalog, () -> fail("不能执行正文里的调用"));
+        String leaked = """
+
+                <｜｜DSML｜｜ calls>
+                <｜｜DSML｜｜ invoke name="dialogue_control">
+                <｜｜DSML｜｜ parameter name="control" string="true">ASK</｜｜DSML｜｜ parameter>
+                </｜｜DSML｜｜ invoke>
+                </｜｜DSML｜｜ calls>
+                """;
+        assertEquals("DSML 是一种标记。", run.answer("DSML 是一种标记。"));
+        for (String value : List.of(leaked, "请核实。<|DSML|invoke", "</｜DSML｜parameter>")) {
+            assertThrows(IllegalStateException.class, () -> run.answer(value));
+        }
+    }
+
+    /** AT-OUT-01：跨增量片段的调用必须使推理失败，正常片段不改写、不跨订阅累计。 */
+    @Test
+    void detectsSplitMarkupBeforeReasoningCompletes() {
+        var split = Flux.<AgentEvent>just(new TextBlockDeltaEvent("r", "b", "<｜｜DS"),
+                new TextBlockDeltaEvent("r", "b", "ML｜｜ calls>"));
+        var failure = assertThrows(IllegalStateException.class, () -> RouteMiddleware.checkText(split, 256).blockLast());
+        assertEquals(RouteRun.PROTOCOL_ERROR, failure.getMessage());
+        var plain = new TextBlockDeltaEvent("r", "b", "核实流水");
+        var stream = RouteMiddleware.checkText(Flux.just(plain), 4);
+        assertSame(plain, stream.blockLast());
+        assertSame(plain, stream.blockLast());
+        assertThrows(IllegalStateException.class, () -> RouteMiddleware.checkText(Flux.just(plain), 3).blockLast());
+    }
+
+    /** AT-OUT-01：审批通过后禁止向无工具阶段注入决定下一步动作的提示。 */
+    @Test
+    void summaryDoesNotRequestAnotherAction() {
+        var run = new RouteRun(1, "查订单", null, null, false, new AiCsProperties.Agent(), catalog,
+                () -> assertNotNull(catalog));
+        var intent = Map.of("domain", "ORDER", "action", "DETAIL", "relation", "NEW",
+                "binding", "", "evidence", List.of("C1"), "exclude", List.of());
+        var ask = new ToolUseBlock("ask", RouteTools.CONTROL,
+                Map.of("control", "ASK", "question", "请提供订单号。", RouteTools.INTENT, intent));
+        assertTrue(RouteMiddleware.instruction(run, RouteMiddleware.PROMPT).contains(RouteTools.CONTROL));
+        // 本地控制无需外部能力，使用真实的动作校验切换到汇总阶段。
+        run.approve(List.of(ask), null);
+        String summary = RouteMiddleware.instruction(run, RouteMiddleware.PROMPT);
+        assertFalse(summary.contains(RouteTools.CONTROL));
+        assertFalse(summary.contains(RouteTools.INTENT));
+        assertFalse(summary.isBlank());
+    }
 
     /** AT-SEM-07：历史请求和回执必须一起隔离，历史问答及本轮汇总所需证据不能被裁掉。 */
     @Test

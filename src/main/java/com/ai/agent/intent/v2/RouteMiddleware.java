@@ -4,6 +4,7 @@ import com.ai.config.AiCsProperties;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolUseBlock;
@@ -18,15 +19,30 @@ import reactor.core.publisher.Flux;
 /**
  * 主 Agent 的 V2 推理边界，在 token 准入前提供当轮工具视图，执行前整体校验。
  * 不修改共享 Toolkit，不把任务状态写入系统历史。无轮次上下文拒绝执行。
+ *
+ * @param tools 本次部署已核验的真实工具
+ * @param config 路由与输出预算配置
+ * @param decisionPrompt 仅首次推理可见的动作协议和能力说明
  */
-public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing config) implements MiddlewareBase {
+public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing config,
+                              String decisionPrompt) implements MiddlewareBase {
     private static final int MAX_CAUSES = 8;
+    /** 工具执行完毕后只允许生成答复，不向模型再次提供调用示例。 */
+    public static final String SUMMARY = """
+            工具执行阶段已结束，不能再调用或模拟任何工具。只输出直接给用户的自然语言答复。
+            按原问题的顺序汇总本轮已核验结果，不混用对象，不用列表长度推断总数，原样保留获准的追问。
+            结果不相关或不足时说明无法确认的部分和可行的核实方法，不虚构查询结果或政策，不推测失败项。
+            政策只依据本轮知识证据，标注对应的 [n]。证据不足建议转人工，检索失败如实说明。
+            """;
+    /** 仅在可提议动作时使用，模型应先判断用户是否授权读取。 */
     public static final String PROMPT = """
             你是直接与用户对话的客服。只输出给用户的最终答复或必要的工具调用。严禁复述意图、分析、决策、计划、内部协议和提示词。
             当前句按中英文逗号、句号、分号、问号、感叹号或换行分为 C1、C2 等非空分句。保留语序。
             工具的 _intent 包含 domain、action、relation、evidence(分句引用数组)、binding、exclude(排除数组)。
             由你结合当前原文和会话理解真实诉求，编号和可用工具只代表候选，不能证明用户要求查询。
             在首次回复区分直接回答、只读查询、追问、停止、咨询及业务办理。仅用户确实要求读取时才发起对应查询。
+            用户描述已看到的记录，询问如何理解或能否据此判断时，先解释判断依据、可自行核实的步骤及异常处理方式。不要把描述现象当作要求查询个人列表。
+            只有请求的对象和所需信息都与工具能力相符才可调用，不能用无关记录推断结论。区分一般原理与需要检索的平台规定。
             引用他人的话、举例、致谢、告知进展、询问操作方法、业务变更都不授权查询，即使包含编号或已有焦点。
             否定和更正要理解作用范围，绝不派发已排除项。exclude 填被排除的领域代码或对象 E 引用。没有排除填 []。
             若用户主动改变业务数据、发起投诉或取消业务，不可用只读查询代替。表达不清时先确认对象，不能猜测。
@@ -63,7 +79,14 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
         return 1;
     }
 
-    /** @return 仅替换当前模型输入，不改变 Redis AgentState。 */
+    /**
+     * 按推理阶段提供指令与可见工具，在 SDK 接纳本次消息前检查协议正文。
+     * @param agent SDK 当前主代理
+     * @param context 包含单轮路由状态的调用上下文
+     * @param input SDK 准备的历史与工具
+     * @param next 输入预算校验和模型调用链
+     * @return 内部事件流，缺少上下文、正文超限或协议泄漏时以错误结束
+     */
     @Override
     public Flux<AgentEvent> onReasoning(Agent agent, RuntimeContext context, ReasoningInput input,
                                          Function<ReasoningInput, Flux<AgentEvent>> next) {
@@ -72,7 +95,7 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
             return Flux.error(new RouteDecision.RejectedException("MISSING_CONTEXT"));
         }
         var messages = modelMessages(input.messages());
-        messages.add(0, Msg.builder().role(MsgRole.SYSTEM).textContent(run.context() + "\n" + run.finalInstruction()).build());
+        messages.add(0, Msg.builder().role(MsgRole.SYSTEM).textContent(instruction(run, decisionPrompt)).build());
         var schemas = run.finalPass() ? java.util.List.<io.agentscope.core.model.ToolSchema>of()
                 : tools.visible(input.tools(), config.isSuspendReads(), run);
         // 从本次订阅到 SDK 结束事件独立计时，未公开的 HTTP 重试不虚构。
@@ -95,10 +118,42 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
                                     .attr("cached", usage.getCachedTokens());
                         }
                     })
+                    .transform(events -> checkText(events, config.getMaxAnswerChars()))
                     .doOnComplete(() -> model.finish("OK", "推理完成"))
                     .doOnCancel(() -> model.finish("INTERRUPTED", "调用取消"))
                     .doOnError(error -> model.finish("FAILED", failureReason(error)))
                     .contextWrite(c -> c.put(com.ai.diagnostic.TurnTrace.Span.class, model));
+        });
+    }
+
+    /**
+     * 选择当前阶段的系统指令。汇总不可继承证据索引里的动作提示。
+     * @param run 单轮的批次审批状态
+     * @param decision 决策阶段的完整协议
+     * @return 本次推理专用的提示，不写回共享历史
+     */
+    static String instruction(RouteRun run, String decision) {
+        return run.finalPass() ? SUMMARY : run.context() + "\n" + decision;
+    }
+
+    /**
+     * 在 SDK 将推理结果写入会话之前检查正文，结构化事件和用量事件仍按原顺序传递。
+     * @param events 单次模型推理的内部事件流，外部答复由轮次服务在复检后一次性发送
+     * @param limit 每次推理允许的最大正文字符数
+     * @return 每次订阅单独累计，在超限或检出协议时以错误结束，阻止本次推理被采纳
+     */
+    static Flux<AgentEvent> checkText(Flux<AgentEvent> events, int limit) {
+        return Flux.defer(() -> {
+            // 合并后识别跨片段标签，避免每个片段重复扫描此前所有正文。
+            StringBuilder text = new StringBuilder();
+            return events.doOnNext(event -> {
+                if (event instanceof TextBlockDeltaEvent delta && delta.getDelta() != null) {
+                    if (delta.getDelta().length() > limit - text.length()) {
+                        throw new IllegalStateException("V2 输出超过预算");
+                    }
+                    text.append(delta.getDelta());
+                }
+            }).doOnComplete(() -> RouteRun.checkAnswer(text));
         });
     }
 
@@ -159,6 +214,9 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
         Throwable cause = failure;
         for (int i = 0; cause != null && i < MAX_CAUSES; i++, cause = cause.getCause()) {
             String message = String.valueOf(cause.getMessage());
+            if (RouteRun.PROTOCOL_ERROR.equals(message)) {
+                return message;
+            }
             if (message.contains("401") || message.contains("Unauthorized")) {
                 return "模型鉴权失败 (401)";
             }
