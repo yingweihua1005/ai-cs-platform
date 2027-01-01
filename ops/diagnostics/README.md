@@ -5,7 +5,7 @@
 监控接入同一 ai-cs-platform。Prometheus 和 Alertmanager 使用现有运维设施。应用只通过原端口暴露健康检查与受控抓取，没有诊断服务或额外监听器。以下示例以 Prometheus 2.53.0、Alertmanager 0.28.1 验证。
 
 1. 停止旧调度器并摘流，应用 Flyway V16 前核对进度表行数、锁预算、备份和未交付数。升级会把当前待交付的时间与已用次数迁移到独立列，不重置重试预算。禁止 V15 旧调度器和 V16 同时接流。
-2. 各副本一致设置 AICS_DIAGNOSTICS_ENABLED、AICS_DIAGNOSTICS_CAPTURE、AICS_DIAGNOSTICS_READABLE。授权仅限获批账号本人。设 AICS_DIAGNOSTICS_SCRAPETOKEN 为随机生成的 32 至 128 位字母、数字、下划线或短横线。用密钥管理系统把相同值作为文件挂载给 Prometheus，仅抓取进程可读。不要通过命令行、JVM 参数或仓库传递。启用诊断时，缺凭证则关闭抓取。配置错误需修正后重启。
+2. 各副本一致设置 AICS_DIAGNOSTICS_ENABLED、AICS_DIAGNOSTICS_CAPTURE、AICS_DIAGNOSTICS_READABLE。面板随内部控制台登录开放，覆盖本租户普通会话。READABLE 和 diagnostic_grant 仅用于本人临时模型原文调试。设 AICS_DIAGNOSTICS_SCRAPETOKEN 为随机生成的 32 至 128 位字母、数字、下划线或短横线。用密钥管理系统把相同值作为文件挂载给 Prometheus，仅抓取进程可读。不要通过命令行、JVM 参数或仓库传递。启用诊断时，缺凭证则关闭抓取。配置错误需修正后重启。
 3. 参考 [抓取样例](scrape.example.yml)，按环境替换目标、集群、文件路径和 Alertmanager 地址。跨主机走可信 TLS，限制来源。每个 cluster 对应一个共享数据库。集群内实例使用唯一 instance。规则依赖 job 为 ai-cs-platform，不能删除 cluster 标签。切换令牌时按批次更换凭证和对应副本，监视 up。
 4. 上传 [规则](rules.yml) 前在本目录运行 `promtool check rules rules.yml`、`promtool test rules tests.yml`。合并配置后检查完整文件和凭证可读性，在现有平台按 severity 配置受控的值班路由、分组与升级策略。现场验收需核实最终接收人和恢复通知。隔离演练只接入本地 Alertmanager，禁用外发。不要把本地空接收器复制到生产。
 5. 抓取周期 2 秒、评估周期 2 秒为演练配置。调整时确保窗口含足够样本并重新验证误报和时延。监控系统本身需独立心跳。若目标从服务发现列表消失，up 不再产生样本，需对照部署系统的预期副本数。

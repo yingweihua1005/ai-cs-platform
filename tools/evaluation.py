@@ -47,7 +47,9 @@ def fingerprint(root):
 def build(root):
     """离线打包并在目标目录记录实际构建时的提交与摘要。"""
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-    subprocess.run(['mvn', '-o', '-s', str(CS / 'tools/maven-settings.xml'), 'package'], cwd=root, check=True)
+    # 侧栏版本随制品固化，禁止运行时读取可变工作目录的 HEAD。
+    props = ['-Dconsole.revision=' + revision[:8]] if root == CS else []
+    subprocess.run(['mvn', '-o', '-s', str(CS / 'tools/maven-settings.xml'), *props, 'package'], cwd=root, check=True)
     stamp = dict(revision=revision, artifact=fingerprint(root))
     (root / 'target/eval-build.json').write_text(json.dumps(stamp))
 

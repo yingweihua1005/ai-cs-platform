@@ -27,7 +27,7 @@
     </nav>
     <div class="sidebar-foot">
       <div class="who" id="whoText">—</div>
-      <button id="diagnosisBtn" hidden>诊断面板</button>
+      <button id="diagnosisBtn">诊断面板</button>
       <button id="memoryBtn">长期记忆</button>
       <button id="logoutBtn">退出登录</button>
     </div>
@@ -110,8 +110,7 @@
 
   /** 读取 releases.js 首条作为当前版本，写入侧栏版本号入口（单一数据源，不在页面硬编码）。 */
   function renderVersion() {
-    var releases = window.AICS_RELEASES || [];
-    $('#sidebarVer').text(releases.length ? ('v' + releases[0].version) : '版本');
+    $('#sidebarVer').text(window.AICS_CURRENT_VERSION || '版本');
   }
 
   /** 刷新侧栏与主区的会话标识文案。 */
@@ -318,11 +317,9 @@
   function showTokenUsage(turnId, answer, history) {
     if (answer.metaShown) { return; }
     answer.metaShown = true;
-    access.then(function (allowed) {
-      if (!allowed) { return; }
-      var link = $('<a class="msg-meta">查看链路 →</a>').attr('href', '/diagnostics.html?turn=' + encodeURIComponent(turnId));
-      answer.content.closest('.msg').find('.bubble').after(link);
-    });
+    // 固定入口不依赖可用性探测，诊断服务异常也不阻断聊天。
+    var link = $('<a class="msg-meta">查看链路 →</a>').attr('href', '/diagnostics.html?turn=' + encodeURIComponent(turnId));
+    answer.content.closest('.msg').find('.bubble').after(link);
     // 历史页已带计量数据，禁止对每一轮再发明细请求。
     var usage = history ? Promise.resolve({data: history}) : authFetch('/api/turns/' + turnId).then(function (resp) {
       return resp.ok ? resp.json() : null;
@@ -592,14 +589,8 @@
   window.addEventListener('pageshow', function (event) {
     if (event.persisted && token !== localStorage.getItem('aics_token')) { location.reload(); }
   });
-  // 入口和聊天独立。权限失效时服务端仍逐请求拒绝。
-  var access = authFetch('/api/diagnostics/available').then(function (r) {
-    return r.ok ? r.json() : null;
-  }).then(function (body) {
-    var allowed = !!body && body.data === true;
-    $('#diagnosisBtn').prop('hidden', !allowed).on('click', function () { location.assign('/diagnostics.html'); });
-    return allowed;
-  }).catch(function () { return false; });
+  // 管理页独立查询脱敏诊断，普通会话列表仍只读取本人历史。
+  $('#diagnosisBtn').on('click', function () { location.assign('/diagnostics.html'); });
   renderVersion();
   $('#whoText').text(who || '—');
   loadSessions(1);

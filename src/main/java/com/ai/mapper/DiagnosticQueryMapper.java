@@ -8,7 +8,7 @@ import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Select;
 
 /**
- * 查询均显式绑定可信租户和用户，窗口内先限定归属，再按会话去重。
+ * 管理查询由服务端指定租户，归属用户来自实际轮次。先限定范围，再按会话去重。
  * 每个 LEFT JOIN 包含归属约束，避免对错误归属的历史诊断泄漏任何预览。
  * @author ai-cs-platform
  */
@@ -16,7 +16,7 @@ import org.apache.ibatis.annotations.Select;
 @InterceptorIgnore(tenantLine = "true")
 public interface DiagnosticQueryMapper {
     String FIELDS = """
-            CAST(t.id AS CHAR) AS turnId,CAST(t.session_id AS CHAR) AS sessionId,
+            t.user_id AS ownerId,CAST(t.id AS CHAR) AS turnId,CAST(t.session_id AS CHAR) AS sessionId,
             t.status,t.created_at AS createdAt,
             IF(d.schema_version=1 AND t.model_calls=0,NULL,t.total_tokens) AS tokens,
             IF(d.schema_version=1,NULLIF(t.model_calls,0),t.model_calls) AS calls,
@@ -35,11 +35,13 @@ public interface DiagnosticQueryMapper {
                AND d.user_id=t.user_id AND d.session_id=t.session_id
              LEFT JOIN turn_completion c ON c.turn_id=t.id AND c.tenant_id=t.tenant_id
             """;
-    String SUBJECT = " WHERE t.tenant_id=#{tenant} AND t.user_id=#{user} ";
+    /** 专用租户无论授权是否到期都不进入普通管理视图。 */
+    String SUBJECT = " WHERE t.tenant_id=#{tenant} AND NOT EXISTS "
+            + "(SELECT 1 FROM eval_grant g WHERE g.tenant_id=t.tenant_id) ";
     String OWNER = JOINS + SUBJECT;
 
     /**
-     * 账号被禁用、撤销授权或过期，下次请求生效。
+     * 仅本机原文调试检查独立临时授权，常规诊断不查询该表。
      * @param tenant 认证租户
      * @param user 认证用户
      * @return 是否持有有效授权
@@ -50,12 +52,11 @@ public interface DiagnosticQueryMapper {
             WHERE g.tenant_id=#{tenant} AND CAST(a.id AS CHAR)=#{user}
             AND a.status='ACTIVE' AND g.enabled=1 AND g.expires_at>NOW()
             """)
-    boolean granted(long tenant, String user);
+    boolean debugGranted(long tenant, String user);
 
     /**
      * 列表只投影短字段，不读取 TEXT 节点。
      * @param tenant 认证租户
-     * @param user 认证用户
      * @param session 指定会话
      * @param turn 指定轮次
      * @param status 目标状态
@@ -65,11 +66,11 @@ public interface DiagnosticQueryMapper {
      */
     @Options(timeout = 1)
     @Select("""
-            SELECT v.*, (SELECT COUNT(*) FROM turn s WHERE s.tenant_id=#{tenant} AND s.user_id=#{user}
+            SELECT v.*, (SELECT COUNT(*) FROM turn s WHERE s.tenant_id=#{tenant} AND s.user_id=v.ownerId
             AND s.session_id=v.sessionId) AS rounds FROM (
             SELECT
             """ + FIELDS + """
-            ,ROW_NUMBER() OVER(PARTITION BY t.session_id ORDER BY t.created_at DESC,t.id DESC) AS rn
+            ,ROW_NUMBER() OVER(PARTITION BY t.session_id,t.user_id ORDER BY t.created_at DESC,t.id DESC) AS rn
             """ + OWNER + """
             AND (#{turn} IS NULL OR t.id=#{turn}) AND (#{session} IS NULL OR t.session_id=#{session})
             AND (#{status} IS NULL OR t.status=#{status})
@@ -78,25 +79,23 @@ public interface DiagnosticQueryMapper {
               AND (INSTR(d.user_message_masked,#{q})>0 OR INSTR(d.answer_masked,#{q})>0)))
             ) v WHERE v.rn=1 ORDER BY v.createdAt DESC,CAST(v.sessionId AS UNSIGNED) DESC
             """)
-    List<DiagnosticView> sessions(long tenant, String user, Long session, Long turn, String status, String q, int days);
+    List<DiagnosticView> sessions(long tenant, Long session, Long turn, String status, String q, int days);
 
     /**
      * 历史轮次稳定分页。
      * @param tenant 认证租户
-     * @param user 认证用户
      * @param session 指定会话
-     * @return 本人会话内的轮次摘要
+     * @return 租户内指定会话内的轮次摘要
      */
     @Options(timeout = 1)
     @Select("SELECT " + FIELDS + OWNER + " AND t.session_id=#{session} ORDER BY t.created_at DESC,t.id DESC")
-    List<DiagnosticView> turns(long tenant, String user, long session);
+    List<DiagnosticView> turns(long tenant, long session);
 
     /**
      * 仅单轮详情允许读取诊断字段，过期原文由数据库端过滤。
      * @param tenant 认证租户
-     * @param user 认证用户
      * @param turn 指定轮次
-     * @return 本人轮次详情，越权或缺失统一不可见
+     * @return 租户内轮次详情，越权或缺失统一不可见
      */
     @Options(timeout = 1)
     @Select("SELECT " + FIELDS + """
@@ -105,12 +104,12 @@ public interface DiagnosticQueryMapper {
             CASE WHEN ss.status='DISTILL_DONE' AND JSON_VALID(ss.summary_json)
               THEN JSON_LENGTH(ss.summary_json,'$.memories') END AS writtenMemories,
             IF(d.expires_at<=NOW(),NULL,d.detail_json) AS `stored`,
-            (SELECT COUNT(*) FROM turn n WHERE n.tenant_id=#{tenant} AND n.user_id=#{user}
+            (SELECT COUNT(*) FROM turn n WHERE n.tenant_id=#{tenant} AND n.user_id=t.user_id
               AND n.session_id=t.session_id AND
               (n.created_at>t.created_at OR (n.created_at=t.created_at AND n.id>t.id))) AS newerRounds
             """ + JOINS + """
              LEFT JOIN session s ON s.id=t.session_id AND s.tenant_id=t.tenant_id AND s.user_id=t.user_id
              LEFT JOIN session_summary ss ON ss.session_id=s.id AND ss.tenant_id=t.tenant_id AND ss.user_id=t.user_id
             """ + SUBJECT + " AND t.id=#{turn}")
-    DiagnosticView detail(long tenant, String user, long turn);
+    DiagnosticView detail(long tenant, long turn);
 }

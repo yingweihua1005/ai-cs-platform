@@ -1,6 +1,12 @@
 package com.ai.config;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.util.DigestUtils;
+import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -13,13 +19,47 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * 不引入模板引擎，也不新增 Controller 端点——避免多一个需要鉴权/测试的表面。
  *
  * <p><b>与鉴权的关系</b>：{@code /login} 已在 {@code AuthFilter.PUBLIC_PATHS} 白名单，
- * 本配置只做路由转发，不改变任何鉴权语义；对话页 {@code /} 与更新记录页
+ * 本配置处理路由转发和静态缓存，不改变任何鉴权语义；对话页 {@code /} 与更新记录页
  * {@code /changelog.html} 同样是公开静态资源，登录态由前端凭证决定。
  *
  * @author ai-cs-platform
  */
 @Configuration
 public class WebConsoleConfig implements WebMvcConfigurer {
+    /** 空路径只接管顶层 HTML，脚本和样式各自限定目录。 */
+    private static final java.util.List<String> RESOURCE_DIRS = java.util.List.of("", "js/", "css/");
+
+    /**
+     * 对同名发布的静态文件按实际内容重验证。可复现 JAR 中的时间固定，不能用于判断新旧。
+     * 只配置控制台资源，避免缓冲 SSE、改变 API 的 no-store 或覆盖 WebJar 版本路径。
+     * @param registry Spring MVC 的资源映射
+     */
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        for (String dir : RESOURCE_DIRS) {
+            // 使用与 URL 对应的资源根，保留原文件名以便旧页面直接刷新。
+            String pattern = dir.isEmpty() ? "/*.html" : "/" + dir + "**";
+            registry.addResourceHandler(pattern)
+                    .addResourceLocations("classpath:/static/" + dir)
+                    .setUseLastModified(false)
+                    .setCacheControl(CacheControl.noCache().mustRevalidate())
+                    .setEtagGenerator(WebConsoleConfig::contentTag);
+        }
+    }
+
+    /**
+     * 与 Spring 浅层 ETag 相同，仅作缓存验证，不参与签名和鉴权。
+     * @param resource 当前制品中的静态文件
+     * @return 内容对应的 HTTP 标签
+     * @throws UncheckedIOException 文件不可读时拒绝返回错误的缓存命中
+     */
+    private static String contentTag(Resource resource) {
+        try (var input = resource.getInputStream()) {
+            return DigestUtils.md5DigestAsHex(input);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
 
     /**
      * 注册「无业务逻辑的纯转发」视图控制器。

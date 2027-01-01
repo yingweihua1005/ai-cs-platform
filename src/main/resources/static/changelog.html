@@ -37,7 +37,7 @@
     var card = $('<div class="release"></div>');
     if (idx === 0) { card.addClass('current'); }
     var row = $('<div class="ver-row"></div>');
-    row.append($('<span class="ver"></span>').text('v' + r.version));
+    row.append($('<span class="ver"></span>').text(idx === 0 ? window.AICS_CURRENT_VERSION : 'v' + r.version));
     row.append($('<span class="date"></span>').text(r.date));
     if (idx === 0) { row.append($('<span class="badge"></span>').text('当前版本')); }
     card.append(row);

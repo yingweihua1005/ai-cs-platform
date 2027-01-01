@@ -67,7 +67,7 @@ public class ModelMessageStore {
         try {
             var id = TenantContext.current();
             var content = trace.modelMessages().freeze();
-            if (content.isEmpty() || !settings.modelAllowed(id.getTenantId(), id.getUserId()) || !repository.granted(id)) {
+            if (content.isEmpty() || !settings.modelAllowed(id.getTenantId(), id.getUserId()) || !repository.debugGranted(id)) {
                 return;
             }
             byte[] body = json.writeValueAsBytes(content);
@@ -93,7 +93,8 @@ public class ModelMessageStore {
 
     /** 仅允许从服务端刚读取的当前快照中定位模型。 */
     public JsonNode load(TenantContext.Identity id, String turn, int seq, String snapshot) {
-        if (!settings.modelAllowed(id.getTenantId(), id.getUserId()) || snapshot == null) {
+        if (!settings.modelAllowed(id.getTenantId(), id.getUserId()) || snapshot == null
+                || !repository.debugGranted(id)) {
             return json.createArrayNode();
         }
         try {

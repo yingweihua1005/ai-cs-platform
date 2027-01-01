@@ -27,7 +27,7 @@ public class DiagnosticController {
         return ApiResponse.success(service.available());
     }
 
-    /** 按本人会话聚合，关键词命中历史轮时返回该轮编号。 */
+    /** 按租户内全部普通会话聚合，关键词命中历史轮时返回该轮编号。 */
     @GetMapping("/sessions")
     public ApiResponse<List<DiagnosticView>> sessions(@RequestParam(required = false) Long sessionId,
             @RequestParam(required = false) Long turnId, @RequestParam(required = false) String status,

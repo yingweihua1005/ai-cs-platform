@@ -13,6 +13,11 @@ import lombok.Setter;
 @Getter
 @Setter
 public class DiagnosticView {
+    /** 仅服务端用原始归属主体定位后台快照，禁止直接发送历史渠道标识。 */
+    @JsonIgnore
+    private String ownerId;
+    /** 管理列表展示受控的平台编号，历史外部标识不回显。 */
+    private String ownerLabel;
     private String turnId;
     private String sessionId;
     private int rounds;

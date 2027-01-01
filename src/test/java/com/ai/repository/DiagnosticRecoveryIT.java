@@ -55,10 +55,10 @@ class DiagnosticRecoveryIT {
                 long id = copy.getId();
                 try {
                     var query = ctx.getBean(com.ai.mapper.DiagnosticQueryMapper.class);
-                    assertEquals("MISSING", query.detail(tenant, user, id).getAvailability());
+                    assertEquals("MISSING", query.detail(tenant, id).getAvailability());
                     assertThrows(IllegalStateException.class, () -> progress.register(id, UUID.randomUUID().toString(), true));
                     progress.register(id, copy.getExecutionId(), true);
-                    assertEquals("PENDING", query.detail(tenant, user, id).getAvailability());
+                    assertEquals("PENDING", query.detail(tenant, id).getAvailability());
                     assertEquals(1, sql.update("UPDATE turn_completion SET retry_at=NOW() WHERE turn_id=?", id));
                     try (var workers = Executors.newFixedThreadPool(2)) {
                         var first = workers.submit(() -> claim(progress, id, tenant, user));
@@ -75,7 +75,7 @@ class DiagnosticRecoveryIT {
                         assertEquals(1, sql.update("UPDATE turn_completion SET retry_at=NOW() WHERE turn_id=?", id));
                         assertEquals(expected, progress.claim(id));
                     }
-                    assertEquals("WRITE_FAILED", query.detail(tenant, user, id).getAvailability());
+                    assertEquals("WRITE_FAILED", query.detail(tenant, id).getAvailability());
                     assertEquals(0L, progress.claim(id));
                     assertTrue(progress.save(id, 6, TurnTrace.recoverySnapshot(), 14));
                     assertEquals(0L, progress.claim(id));
@@ -84,14 +84,14 @@ class DiagnosticRecoveryIT {
                             WHERE c.turn_id=? AND d.timing_valid=0 AND c.claim_version=6 AND c.attempts=6
                             """, String.class, id));
                     assertEquals(copy.getTotalTokens(), turns.getById(id).getTotalTokens());
-                    assertEquals("RECOVERED", query.detail(tenant, user, id).getAvailability());
+                    assertEquals("RECOVERED", query.detail(tenant, id).getAvailability());
                     // AT-DQ-05 仅对临时副本提前过期并移除明细，旧的进度不能让查询误报仍可用。
                     sql.update("UPDATE turn_diagnostic SET expires_at=NOW() WHERE turn_id=?", id);
-                    var expired = query.detail(tenant, user, id);
+                    var expired = query.detail(tenant, id);
                     assertEquals("EXPIRED", expired.getAvailability());
                     assertNull(expired.getStored());
                     sql.update("DELETE FROM turn_diagnostic WHERE turn_id=?", id);
-                    assertEquals("MISSING", query.detail(tenant, user, id).getAvailability());
+                    assertEquals("MISSING", query.detail(tenant, id).getAvailability());
                 } finally {
                     sql.update("DELETE FROM turn_diagnostic WHERE turn_id=?", id);
                     sql.update("DELETE FROM turn_completion WHERE turn_id=?", id);

@@ -22,8 +22,9 @@ public class DiagnosticQueryRepository extends BaseRepository<com.ai.entity.Turn
         this.mapper = mapper;
     }
 
-    public boolean granted(Identity caller) {
-        return mapper.granted(caller.getTenantId(), caller.getUserId());
+    /** 模型原文涉及未脱敏数据，独立验证临时调试凭证。 */
+    public boolean debugGranted(Identity caller) {
+        return mapper.debugGranted(caller.getTenantId(), caller.getUserId());
     }
 
     /** 关闭自动 count，界面以本页返回数量决定是否尝试下一页。 */
@@ -38,15 +39,15 @@ public class DiagnosticQueryRepository extends BaseRepository<com.ai.entity.Turn
 
     public List<DiagnosticView> sessions(Identity caller, Long session, Long turn, String status,
                                          String keyword, int days, int page, int size) {
-        return page(page, size, () -> mapper.sessions(caller.getTenantId(), caller.getUserId(),
+        return page(page, size, () -> mapper.sessions(caller.getTenantId(),
                 session, turn, status, keyword, days));
     }
 
     public List<DiagnosticView> turns(Identity caller, long session, int page, int size) {
-        return page(page, size, () -> mapper.turns(caller.getTenantId(), caller.getUserId(), session));
+        return page(page, size, () -> mapper.turns(caller.getTenantId(), session));
     }
 
     public DiagnosticView detail(Identity caller, long id) {
-        return mapper.detail(caller.getTenantId(), caller.getUserId(), id);
+        return mapper.detail(caller.getTenantId(), id);
     }
 }

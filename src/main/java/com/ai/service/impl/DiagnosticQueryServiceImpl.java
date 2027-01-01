@@ -95,12 +95,17 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
 
     @Override
     public boolean available() {
-        return settings.isReadable() && repository.granted(TenantContext.current());
+        // 兼容旧前端的能力探测。面板是普通内部通道的系统功能，和个人调试授权无关。
+        Long tenant = TenantContext.currentTenantId();
+        return tenant != null && !config.getEvaluation().reserved(tenant);
     }
 
     /** 不记录查询串，授权依赖异常、无法检查配额时一律拒绝。 */
     private <T> T read(String operation, long target, Function<TenantContext.Identity, T> query) {
         TenantContext.Identity caller = TenantContext.current();
+        if (caller == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
         long start = System.nanoTime();
         boolean allowed = false;
         try {
@@ -165,7 +170,7 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
     public JsonNode messages(long turnId, int seq) {
         return read("model", turnId, caller -> {
             DiagnosticView view = repository.detail(caller, turnId);
-            if (view == null) {
+            if (view == null || !caller.getUserId().equals(view.getOwnerId())) {
                 throw new BizException(ErrorCode.NOT_FOUND);
             }
             return messages.load(caller, turnId, seq, view);
@@ -176,7 +181,7 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
     public JsonNode distillationMessages(long turnId, int seq) {
         return read("distill-model", turnId, caller -> {
             var view = repository.detail(caller, turnId);
-            if (view == null || !CLOSED.equals(view.getSessionState())) {
+            if (view == null || !caller.getUserId().equals(view.getOwnerId()) || !CLOSED.equals(view.getSessionState())) {
                 throw new BizException(ErrorCode.NOT_FOUND);
             }
             String session = view.getSessionId();
@@ -192,21 +197,24 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
                 throw new BizException(ErrorCode.NOT_FOUND);
             }
             view.setDistillationEnabled(Boolean.TRUE.equals(config.getDistillation().getEnabled()));
-            view.setModelDebug(settings.modelAllowed(caller.getTenantId(), caller.getUserId()));
+            // 普通管理查询可以跨用户。模型调试只针对自己的已授权轮次，不能借用目标身份。
+            var owner = new TenantContext.Identity(caller.getTenantId(), view.getOwnerId());
+            view.setModelDebug(caller.equals(owner) && settings.modelAllowed(caller.getTenantId(), caller.getUserId())
+                    && repository.debugGranted(caller));
             view.setMemoryEnabled(Boolean.TRUE.equals(config.getMemory().getEnabled()));
             view.setDistillationIncluded(config.getDistillation().includes(Long.parseLong(view.getSessionId()),
-                    caller.getTenantId(), caller.getUserId()));
+                    owner.getTenantId(), owner.getUserId()));
             if (CLOSED.equals(view.getSessionState())) {
-                loadBackground(view, caller);
+                loadBackground(view, owner);
             }
             return project(view);
         });
     }
 
     /** 后台执行和轮次各自有独立的时钟及保留期。 */
-    private void loadBackground(DiagnosticView view, TenantContext.Identity caller) {
+    private void loadBackground(DiagnosticView view, TenantContext.Identity owner) {
         try {
-            String snapshot = background.read(caller, view.getSessionId());
+            String snapshot = background.read(owner, view.getSessionId());
             if (snapshot != null) {
                 var data = safe(json.readTree(snapshot), 0);
                 com.ai.diagnostic.DiagnosticNodes.describe(view, data);
@@ -219,6 +227,9 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
 
     /** 旧版只读可证字段，不从业务原文反填。 */
     private DiagnosticView project(DiagnosticView view) {
+        // 早期渠道曾直接用外部标识作为用户号；只展示短数字平台编号。
+        String owner = view.getOwnerId();
+        view.setOwnerLabel(owner != null && owner.matches("[0-9]{1,6}") ? "用户 #" + owner : "用户标识已隐藏");
         boolean expired = "EXPIRED".equals(view.getAvailability());
         view.setQuestion(expired ? "" : SafeSummary.of(view.getQuestion()));
         view.setAnswer(expired || INTERRUPTED.equals(view.getStatus()) ? "" : SafeSummary.of(view.getAnswer()));

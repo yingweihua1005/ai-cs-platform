@@ -33,6 +33,9 @@
 
     <properties>
         <java.version>21</java.version>
+        <!-- 联调脚本传入实际提交号，直接 Maven 构建使用 UTC 构建时间。 -->
+        <maven.build.timestamp.format>yyMMddHHmmss</maven.build.timestamp.format>
+        <console.revision>${maven.build.timestamp}</console.revision>
         <!-- AgentScope Java：本地 ~/.m2 已有 2.0.4，可离线编译 -->
         <agentscope.version>2.0.4</agentscope.version>
         <mybatis-plus.version>3.5.18</mybatis-plus.version>
@@ -258,6 +261,28 @@
     </dependencyManagement>
 
     <build>
+        <!-- 继承 Boot 的配置过滤范围，额外只处理版本清单，避免改写其他前端脚本。 -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>**/application*.yml</include>
+                    <include>**/application*.yaml</include>
+                    <include>**/application*.properties</include>
+                    <include>static/js/releases.js</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes>
+                    <exclude>**/application*.yml</exclude>
+                    <exclude>**/application*.yaml</exclude>
+                    <exclude>**/application*.properties</exclude>
+                    <exclude>static/js/releases.js</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

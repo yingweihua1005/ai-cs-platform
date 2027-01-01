@@ -10,12 +10,12 @@ import java.util.List;
  */
 public interface DiagnosticQueryService {
     /**
-     * 入口权限检查。
+     * 登录通道检查，兼容旧版面板。
      * @return 当前主体能否查看诊断
      */
     boolean available();
     /**
-     * 本人会话分页。
+     * 当前租户的管理会话分页。
      * @param sessionId 会话编号
      * @param turnId 轮次编号
      * @param status 目标状态
@@ -31,13 +31,13 @@ public interface DiagnosticQueryService {
      * @param sessionId 会话编号
      * @param page 从一开始的页码
      * @param size 每批最大条数
-     * @return 本人会话内的轮次摘要
+     * @return 指定会话内的轮次摘要
      */
     List<DiagnosticView> turns(long sessionId, int page, int size);
     /**
      * 脱敏链路详情。
      * @param turnId 轮次编号
-     * @return 本人轮次详情，越权或缺失统一不可见
+     * @return 租户内轮次详情，越权或缺失统一不可见
      */
     DiagnosticView detail(long turnId);
 

@@ -2,7 +2,7 @@
 
 用 AICS_TRACE_FIRST、AICS_TRACE_SECOND 指定两个本机服务地址。
 AICS_TRACE_ACCOUNTS 为四个真实登录请求的 JSON 数组，依次是本人、同租户他人、
-异租户用户和未授权账号。前三者均需独立的诊断授权，测试不创建或修改权限。
+异租户用户和无临时调试权限的普通内部账号。测试不创建或修改权限。
 """
 import json
 import os
@@ -45,7 +45,7 @@ def payload(question, session=None):
 
 
 def verify():
-    owner, peer, other, denied = [
+    owner, peer, other, ordinary = [
         request(FIRST, 'auth/login', body=account)['token']
         for account in json.loads(os.environ['AICS_TRACE_ACCOUNTS'])
     ]
@@ -91,13 +91,19 @@ def verify():
     detail = 'diagnostics/turns/' + tid
     for path in ('diagnostics/sessions', 'diagnostics/sessions/' + sid + '/turns', detail):
         request(FIRST, path, expect=401)
-        request(FIRST, path, denied, expect=403)
-    for key in (peer, other):
-        request(SECOND, detail + '?userId=1&tenantId=1', key, expect=404)
-        assert request(SECOND, 'diagnostics/sessions/' + sid + '/turns', key) == []
-        assert request(FIRST, 'diagnostics/sessions?turnId=' + tid, key) == []
-        request(FIRST, 'turns/' + tid, key, expect=404)
-    print('AT-DQ-01 owner, same tenant, other tenant, no grant, anonymous')
+    assert request(FIRST, 'diagnostics/available', ordinary) is True
+    # 管理权限不改变业务会话和模型原文的读取边界。
+    shared = request(SECOND, detail + '?tenantId=0&userId=0', peer)
+    assert shared['turnId'] == tid and not shared['modelDebug'] and 'ownerId' not in shared
+    assert request(FIRST, 'diagnostics/sessions?turnId=' + tid, peer)[0]['sessionId'] == sid
+    assert any(entry['turnId'] == tid for entry in request(SECOND, 'diagnostics/sessions/' + sid + '/turns', peer))
+    request(FIRST, detail + '/models/1', peer, expect=404)
+    request(FIRST, 'turns/' + tid, peer, expect=404)
+    request(SECOND, detail + '?userId=1&tenantId=1', other, expect=404)
+    assert request(SECOND, 'diagnostics/sessions/' + sid + '/turns', other) == []
+    assert request(FIRST, 'diagnostics/sessions?turnId=' + tid, other) == []
+    request(FIRST, 'turns/' + tid, other, expect=404)
+    print('AT-DQ-01 shared diagnostics, private chat and model data, other tenant, anonymous')
     # AT-DQ-03 精确定位历史命中、稳定翻页、异常后清页。
     time.sleep(2.1)
     paths = 'diagnostics/sessions/' + sid + '/turns?size=1&page='
