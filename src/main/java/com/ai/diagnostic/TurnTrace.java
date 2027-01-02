@@ -419,8 +419,31 @@ public final class TurnTrace {
         private final int parentSequence;
         private final String branchId;
         private String linkedCall;
+        private final com.ai.agent.VersionRecorder versions;
+
+        /** @return 只附加本轮版本载体，不启用原文调试或扩大原有诊断权限。 */
+        public Scope withVersions(com.ai.agent.VersionRecorder recorder) {
+            return new Span(this, recorder, "main").enter();
+        }
+
+        /** 没有 Trace 节点时仍沿用 SDK 上下文传递轮内记录器。 */
+        private Span(Span original, com.ai.agent.VersionRecorder recorder, String branch) {
+            trace = original.trace;
+            node = original.node;
+            sequence = original.sequence;
+            parentSequence = original.parentSequence;
+            branchId = branch;
+            versions = recorder;
+        }
+
+        /** @return 仅按显式阶段登记，未启用版本采集时无写入。 */
+        public com.ai.agent.VersionRecorder.Call versionCall(String stage, String... keys) {
+            return versions == null ? com.ai.agent.VersionRecorder.Call.disabled()
+                    : versions.call(branchId, sequence, stage, keys);
+        }
 
         private Span(TurnTrace trace, ObjectNode node) {
+            versions = null;
             this.trace = trace;
             this.node = node;
             parentSequence = node == null ? 0 : node.path("parentSeq").asInt();
@@ -471,11 +494,12 @@ public final class TurnTrace {
         }
 
         public Span child(String type, String name) {
-            return trace == null ? NONE : branch(type, name, branchId);
+            return branch(type, name, branchId);
         }
 
         public Span branch(String type, String name, String branch) {
-            return trace == null ? NONE : trace.add(this, type, name, branch, trace.now());
+            Span child = trace == null ? NONE : trace.add(this, type, name, branch, trace.now());
+            return versions == null ? child : new Span(child, versions, SafeSummary.branch(branch));
         }
 
         /** 输出仅允许已知名称的普通字段，拒绝传入工具报文。 */

@@ -39,6 +39,21 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class KnowledgeSearchService {
+    /** @return 仅保留通过诊断白名单的文档标识。命中文档相同不代表索引或文档修订相同。 */
+    private static java.util.Map<String, String> references(KnowledgePackResult pack) {
+        java.util.Map<String, String> refs = new java.util.TreeMap<>();
+        refs.put("knowledge.index", "UNPINNED");
+        for (var block : pack.blocks()) {
+            String id = com.ai.diagnostic.SafeSummary.identifier(block.documentId());
+            if (id != null && com.ai.diagnostic.SafeSummary.identifier("knowledge.document." + id) != null) {
+                refs.put("knowledge.document." + id, "UNPINNED");
+            } else {
+                refs.put("knowledge.redacted", "UNKNOWN");
+            }
+        }
+        return refs;
+    }
+
 
     /** 每次尝试之间的退避基数（毫秒）：第 2 次尝试前等 base，第 3 次前等 base*2。 */
     private static final long RETRY_BACKOFF_BASE_MS = 200L;
@@ -78,6 +93,7 @@ public class KnowledgeSearchService {
                 throw new KnowledgeUnavailableException(Reason.CIRCUIT_OPEN, "circuit_open");
             }
 
+            var version = com.ai.diagnostic.TurnTrace.current().versionCall("RAG", "rag.strategy");
             KnowledgeUnavailableException last = null;
             int maxAttempts = Math.max(1, properties.getKnowledge().getMaxAttempts());
             for (int i = 1; i <= maxAttempts; i++) {
@@ -93,7 +109,14 @@ public class KnowledgeSearchService {
                         try (var ignored = http.enter()) {
                             // SDK 可能切换线程，使用平台注入的租户，每次重试都要核权。
                             http.authorize(properties.getEvaluation().reserved(tenantId));
-                            KnowledgePackResult pack = client.search(query);
+                            var observation = version.start();
+                            KnowledgePackResult pack;
+                            try {
+                                pack = client.search(query);
+                                observation.finish("RETURNED", references(pack));
+                            } finally {
+                                observation.finish("FAILED");
+                            }
                             http.attr("blockCount", pack.blockCount())
                                     .attr("decision", KnowledgeMetrics.decisionLabel(pack.decision()));
                             http.finish("OK", "知识服务已响应");

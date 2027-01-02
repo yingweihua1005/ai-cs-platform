@@ -56,6 +56,8 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class ModelGateway {
+    private static final String INJECTION_REVIEW = "注入风险复核";
+    private static final String CONTENT_REVIEW = "内容安全复核";
 
     private final AiCsProperties properties;
     private final ObjectMapper objectMapper;
@@ -122,7 +124,7 @@ public class ModelGateway {
         try {
             ModelCallResult result;
             try (var scope = span.enter()) {
-                result = callWithRetry(smallClient, small, messages, delta -> { }, false);
+                result = callWithRetry(smallClient, small, messages, delta -> { }, false, stage);
             }
             var usage = result.getUsage();
             if (usage != null) {
@@ -148,7 +150,8 @@ public class ModelGateway {
     private ModelCallResult callWithRetry(HttpClient client, Endpoint endpoint,
                                           List<ModelMessage> messages,
                                           Consumer<String> deltaSink,
-                                          boolean stream) throws ModelCallException {
+                                          boolean stream, String stage) throws ModelCallException {
+        var version = versionCall(stage);
         String body = buildRequestBody(endpoint, messages, stream);
         int maxAttempts = endpoint.getMaxRetries() + 1;
         ModelCallException lastFailure = null;
@@ -168,30 +171,14 @@ public class ModelGateway {
                 com.ai.diagnostic.TurnTrace.current().authorize(properties.getEvaluation().reserved(com.ai.common.TenantContext.currentTenantId()));
                 var usage = com.ai.diagnostic.TurnTrace.current().evaluationCall("GUARD",
                         com.ai.diagnostic.EvaluationUsage.modelDigest(endpoint));
-                HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
-                int status = response.statusCode();
-                if (status >= 400) {
-                    // 错误报文不进入业务异常。重试或退出前释放流，避免连接耗尽。
-                    response.body().close();
-                    ModelCallException failure = new ModelCallException(status, isRetryable(status));
-                    if (!failure.isRetryable()) {
-                        // 4xx 立即失败
-                        throw failure;
-                    }
-                    lastFailure = failure;
-                    if (attempt < maxAttempts) {
-                        retryCounter.increment();
-                        continue;
-                    }
+                return sendOnce(client, request, version, stream, deltaSink, capture, usage);
+            } catch (ModelCallException failure) {
+                // 仅对明确可重试的 HTTP 响应重发，解析失败不能重复出站。
+                if (failure.status == null || !failure.isRetryable() || attempt >= maxAttempts) {
                     throw failure;
                 }
-                // 状态正常：解析响应（流式逐行 / 非流式单行）
-                var result = parseResponse(response.body(), stream, deltaSink, capture);
-                if (usage != null && result.getUsage() != null) {
-                    usage.record(result.getUsage().getPromptTokens(), result.getUsage().getCompletionTokens(),
-                            result.getUsage().getCachedTokens());
-                }
-                return result;
+                lastFailure = failure;
+                retryCounter.increment();
             } catch (IOException e) {
                 lastFailure = new ModelCallException("网络异常 model=" + endpoint.getModelId() + " : " + e.getClass().getSimpleName(), true);
                 if (attempt < maxAttempts) {
@@ -205,6 +192,42 @@ public class ModelGateway {
             }
         }
         throw lastFailure != null ? lastFailure : new ModelCallException("模型调用失败", true);
+    }
+
+    /** @return 单次出站的实际结果。异常退出时自动封闭本次尝试，重试策略由上层决定。 */
+    private ModelCallResult sendOnce(HttpClient client, HttpRequest request, com.ai.agent.VersionRecorder.Call version,
+                                     boolean stream, Consumer<String> deltaSink,
+                                     com.ai.diagnostic.ModelMessages.Attempt capture,
+                                     com.ai.diagnostic.EvaluationUsage.Call usage)
+            throws IOException, InterruptedException, ModelCallException {
+        try (var current = version.start()) {
+            HttpResponse<Stream<String>> response = client.send(request, HttpResponse.BodyHandlers.ofLines());
+            int status = response.statusCode();
+            if (status >= java.net.HttpURLConnection.HTTP_BAD_REQUEST) {
+                // 错误报文不进入业务异常。重试或退出前释放流，避免连接耗尽。
+                response.body().close();
+                throw new ModelCallException(status, isRetryable(status));
+            }
+            var result = parseResponse(response.body(), stream, deltaSink, capture);
+            if (usage != null && result.getUsage() != null) {
+                usage.record(result.getUsage().getPromptTokens(), result.getUsage().getCompletionTokens(),
+                        result.getUsage().getCachedTokens());
+            }
+            current.finish("RETURNED");
+            return result;
+        }
+    }
+
+    /** @return 按服务端复核阶段选择真实模板，重试复用该次逻辑调用。 */
+    private com.ai.agent.VersionRecorder.Call versionCall(String stage) {
+        var span = com.ai.diagnostic.TurnTrace.current();
+        if (INJECTION_REVIEW.equals(stage)) {
+            return span.versionCall("REVIEW", "model.small", "prompt.review");
+        }
+        if (CONTENT_REVIEW.equals(stage)) {
+            return span.versionCall("CONTENT", "model.small", "prompt.content");
+        }
+        return span.versionCall("SMALL", "model.small");
     }
 
     /** 构造 OpenAI 兼容请求体。两个真实模型都兼容 max_completion_tokens 参数。 */

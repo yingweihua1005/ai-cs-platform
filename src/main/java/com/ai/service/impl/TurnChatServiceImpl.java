@@ -82,6 +82,7 @@ public class TurnChatServiceImpl implements TurnChatService {
     private final SessionLease sessionLease;
     private final TurnRateLimiter rateLimiter;
     private final HarnessAgentRuntime agentRuntime;
+    private final com.ai.service.RuntimeVersionService runtimeVersions;
     private final RecalledIdsCodec recalledIdsCodec;
     private final AiCsProperties properties;
     private final InputGuardService inputGuardService;
@@ -275,6 +276,7 @@ public class TurnChatServiceImpl implements TurnChatService {
                               String leaseToken, SseEmitter emitter, AtomicBoolean clientGone, Long replyTo) {
         // 2026-12-12 修复 3：看门狗在合并式执行期持续续租，失权时 CAS 收口本轮
         SessionLease.Watchdog leaseWatchdog = null;
+        TurnTrace.Scope versionScope = null;
         try {
             TraceContext.setTraceId(traceId);
             TenantContext.set(identity.getTenantId(), identity.getUserId());
@@ -312,6 +314,8 @@ public class TurnChatServiceImpl implements TurnChatService {
             // 2.5) 输入守卫（tasks §5 + 守卫增强）：与分离式同一语义（D-G-1：拦截落 SUCCEEDED + 安全话术）。
             //      执行线程内做——TenantContext 已恢复，诊断落库的租户身份可用。
             //      多轮窗口（D-GM-4）与词条命中落库（D-GM-5）同分离式口径。
+            // 只在执行权 CAS 成功后绑定真实通道。诊断明细关闭时版本仍独立记录。
+            versionScope = runtimeVersions.begin(turnId, agentRuntime.manifest(false), null);
             var contextSpan = TurnTrace.current().child("CONTEXT", "装载复核上下文");
             List<String> reviewContext = guardContextAssembler.assemble(sessionId, turnId);
             contextSpan.attr("historyTurns", reviewContext.size()).finish("OK", "历史上下文已准备");
@@ -437,7 +441,10 @@ public class TurnChatServiceImpl implements TurnChatService {
             }
         } finally {
             try {
-                // 新协议由终态协调器统一封存，此处只清理资源。
+                // 清理身份前封存版本，独立事务失败不改变已提交的问答。
+                if (versionScope != null) {
+                    versionScope.close();
+                }
                 // unregister 兜底：flushTurn 已原子取走条目，这里再清一次只为覆盖
                 // 「走到 flush 之前就异常」的极端路径，防止条目残留。
                 // 必须在 TenantContext.clear() 之前：诊断落库依赖 MyBatis 租户拦截器读到的身份。

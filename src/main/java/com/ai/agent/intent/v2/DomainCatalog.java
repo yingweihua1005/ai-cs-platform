@@ -162,6 +162,18 @@ public final class DomainCatalog {
         return entry;
     }
 
+    /** 真实装配完成后分开登记提示和委派权限，避免将读取契约误认为提示版本。 */
+    public void describe(com.ai.agent.RuntimeManifest.Builder builder) {
+        entries.forEach((code, entry) -> {
+            builder.put("prompt.domain." + code, "ROLE", entry.role().prompt());
+            builder.put("routing.domain." + code, "CONTRACT", com.ai.agent.ComponentContent.fields(
+                    "code", code, "agentId", entry.role().name(), "label", entry.role().label(),
+                    "description", entry.description(), "idPattern", entry.idPattern().pattern(),
+                    "reads", entry.reads(), "delegate", entry.delegate()));
+        });
+        builder.put("prompt.domain.constraint", "JAVA", DomainAgentRegistry.CONSTRAINT);
+    }
+
     /** @return 持久化时使用的领域契约版本。 */
     public String contract(String domain) {
         return require(domain).contract();

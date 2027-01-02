@@ -33,6 +33,12 @@ import org.springframework.stereotype.Service;
 public class GuardReviewService implements GuardReviewer {
 
     private final ModelGateway modelGateway;
+
+    /** 只输出模板摘要，复核文本和上下文不参与固定模板版本计算。 */
+    public static void describe(com.ai.agent.RuntimeManifest.Builder builder) {
+        builder.put("prompt.review", "JAVA", REVIEW_SYSTEM_PROMPT);
+        builder.put("prompt.content", "JAVA", CONTENT_REVIEW_SYSTEM_PROMPT);
+    }
     private final ObjectMapper objectMapper;
     private final AiCsProperties properties;
 

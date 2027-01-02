@@ -245,3 +245,24 @@ header a{color:inherit;text-decoration:none;font-size:13px}
 .job-info{font-size:13px;color:var(--mute);line-height:1.7;overflow-wrap:anywhere}
 .type.DISTILL,.type.EMBED,.type.SMALL_MODEL{background:#f0ebfc;color:#6742aa}
 .type[class*="MEMORY"],.type[class*="SUMMARY"]{color:#056959;background:#e4f5f1}
+
+/* 版本详情与链路面板共享字体，长摘要仅在展开后换行。 */
+#versions{width:min(860px,94vw);max-height:86dvh;border:1px solid var(--line);border-radius:14px;padding:22px;color:var(--ink);box-shadow:0 14px 60px #122e522b}
+#versions::backdrop{background:#12233c66}
+#versionQuery{display:flex;gap:12px;align-items:end;margin:16px 0}
+#versionQuery label{display:grid;gap:4px;flex:1;min-width:0}
+#versionQuery input{width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
+#versionData{overflow-wrap:anywhere}
+#versionData h3{font-size:15px;margin:18px 0 6px}
+#versionData >details{padding:8px 4px;border-bottom:1px solid var(--line)}
+#versionData >details[open]{background:#f5f8fd}
+#versionData summary{cursor:pointer}
+#versionData >details>summary span{display:inline-block;color:var(--mute);margin-left:14px}
+#versionData >details>div,.rv-id{font:13px/1.65 ui-monospace,monospace;color:var(--mute);padding:4px 0}
+#versionData .rv-id{background:#f1f6ff;padding:8px;margin-bottom:6px;border-radius:6px}
+@media(max-width:600px){#versions{padding:12px}#versionQuery{gap:6px}#versionData >details>summary span{display:block;margin-left:16px}}
+
+/* 差异方向与对照选择顺序一致，色彩之外保留符号及行号。 */
+#versionData .rv-content{margin:8px 0;padding:10px;background:white;border-radius:8px}
+#versionData .rv-count{display:block;color:var(--mute);margin:6px 0}
+#versionData details.rv-changed{border-left:3px solid #cc801c;padding-left:10px}

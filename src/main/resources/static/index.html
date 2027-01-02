@@ -27,6 +27,7 @@
     </nav>
     <div class="sidebar-foot">
       <div class="who" id="whoText">—</div>
+      <button id="catalogBtn">版本管理</button>
       <button id="diagnosisBtn">诊断面板</button>
       <button id="memoryBtn">长期记忆</button>
       <button id="logoutBtn">退出登录</button>
@@ -592,6 +593,7 @@
     if (event.persisted && token !== localStorage.getItem('aics_token')) { location.reload(); }
   });
   // 管理页独立查询脱敏诊断，普通会话列表仍只读取本人历史。
+  $('#catalogBtn').on('click', function () { location.assign('/versions.html?v=@console.revision@'); });
   $('#diagnosisBtn').on('click', function () { location.assign('/diagnostics.html?v=@console.revision@'); });
   renderVersion();
   $('#whoText').text(who || '—');

@@ -38,10 +38,13 @@ import org.springframework.stereotype.Component;
 public class GuardRuleEngine {
 
     /** 输入、输出复核共用同轮快照。非评测请求沿用热更新词库。 */
-    private GuardWordMatcher currentMatcher() {
+    private GuardWordMatcher currentMatcher(String stage) {
         var trace = com.ai.diagnostic.TurnTrace.current().trace();
-        return trace != null && trace.getEvaluationMatcher() != null
+        var matcher = trace != null && trace.getEvaluationMatcher() != null
                 ? trace.getEvaluationMatcher() : wordLibrary.current();
+        com.ai.diagnostic.TurnTrace.current().versionCall(stage).start()
+                .dictionary(matcher);
+        return matcher;
     }
 
     /** 编译后的单条规则：id + 预编译 Pattern。 */
@@ -160,6 +163,7 @@ public class GuardRuleEngine {
      */
     public GuardVerdict evaluate(String rawUserText) {
         // 1) 头尾双窗截断（在归一化文本上做，省略标记保证头尾模式独立匹配）
+        com.ai.diagnostic.TurnTrace.current().versionCall("INPUT", "guard.input").start().finish("APPLIED");
         String text = doubleWindow(rawUserText);
         List<GuardHit> hits = new ArrayList<>();
         // 2) 正则 BLOCK 优先：任一命中即拦截，不再看 SUSPICIOUS（复核无权推翻 BLOCK）
@@ -177,7 +181,7 @@ public class GuardRuleEngine {
         }
         // 4) 词库词条检测（AC 自动机）：BLOCK 词条命中与正则 BLOCK 同权——立即拦截
         //    （D-GM-1：涉政/暴恐硬红线不进复核）；SUSPICIOUS 词条进复核，与正则命中合并
-        List<WordMatch> wordMatches = currentMatcher().match(text);
+        List<WordMatch> wordMatches = currentMatcher("INPUT_WORDS").match(text);
         for (WordMatch wm : wordMatches) {
             hits.add(new GuardHit(wm.entry(), wm.entry().action()));
             if (wm.entry().action() == RuleAction.BLOCK) {
@@ -203,6 +207,7 @@ public class GuardRuleEngine {
      * @return 快筛结论（处置语义与 evaluate 相同；调用方按输出侧策略执行——失败放行）
      */
     public GuardVerdict evaluateOutput(String answer) {
+        com.ai.diagnostic.TurnTrace.current().versionCall("OUTPUT", "guard.output").start().finish("APPLIED");
         String text = InputNormalizer.normalize(answer);
         List<GuardHit> hits = new ArrayList<>();
         // 输出侧 BLOCK 规则（泄露锚点等）：命中即要求替换安全话术
@@ -219,7 +224,7 @@ public class GuardRuleEngine {
             }
         }
         // 词库词条检测：涉政/暴恐词条 BLOCK，色情/辱骂 SUSPICIOUS（与输入侧同库同权）
-        List<WordMatch> wordMatches = currentMatcher().match(text);
+        List<WordMatch> wordMatches = currentMatcher("OUTPUT_WORDS").match(text);
         for (WordMatch wm : wordMatches) {
             hits.add(new GuardHit(wm.entry(), wm.entry().action()));
             if (wm.entry().action() == RuleAction.BLOCK) {

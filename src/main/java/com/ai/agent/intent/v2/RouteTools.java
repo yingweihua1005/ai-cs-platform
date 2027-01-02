@@ -55,7 +55,8 @@ public final class RouteTools {
                 reads.put(matches.getFirst(), read);
                 delegates.put(matches.getFirst(), entry.code());
             }
-            resolved.put(entry.code(), Map.copyOf(reads));
+            // 该键集合会拼入决策提示。保留配置顺序，避免不同 JVM 的不可变 Map 迭代顺序改变提示内容。
+            resolved.put(entry.code(), java.util.Collections.unmodifiableMap(reads));
             if (delegates.putIfAbsent(entry.delegate(), entry.code()) != null || names.contains(entry.delegate())) {
                 throw new IllegalStateException("委派名称冲突 " + entry.code());
             }

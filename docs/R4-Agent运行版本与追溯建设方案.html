@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 运行版本与追溯建设方案</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --panel: #f7f8fa;
+  --border: #dfe3e8;
+  --text: #1f2329;
+  --text-sub: #4a515b;
+  --text-muted: #6b7280;
+  --accent: #185fa5;
+  --accent-bg: #e6f1fb;
+  --req: #0f6e56;
+  --req-bg: #e1f5ee;
+  --scn: #854f0b;
+  --scn-bg: #faeeda;
+  --code-bg: #f2f4f7;
+  --warn-bg: #fdf0e6;
+  --warn-border: #d9730d;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: #ffffff;
+  color: #1f2329;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
+               "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  font-size: 15px;
+  line-height: 1.75;
+}
+.layout { display: flex; align-items: flex-start; }
+.sidebar {
+  position: sticky; top: 0; flex: 0 0 286px; height: 100vh; overflow-y: auto;
+  background: #f7f8fa; border-right: 1px solid #dfe3e8; padding: 20px 14px 40px;
+}
+.sidebar-title { font-size: 13px; font-weight: 700; color: #4a515b; letter-spacing: .04em;
+  margin: 0 0 10px; padding: 0 6px; }
+.toc { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc a {
+  display: block; padding: 4px 8px; border-radius: 5px; text-decoration: none;
+  color: #4a515b; font-size: 13px; line-height: 1.5;
+}
+.toc a:hover { background: #e6f1fb; color: #185fa5; }
+.toc .lv3 a { padding-left: 22px; font-size: 12.5px; color: #6b7280; }
+.toc .lv3 a:hover { color: #185fa5; }
+.toc .lv4 a { padding-left: 36px; font-size: 12px; color: #6b7280; }
+.main { flex: 1 1 auto; min-width: 0; padding: 32px 44px 80px; max-width: 1080px; }
+.doc-title {
+  font-size: 26px; font-weight: 700; color: #1f2329; margin: 0 0 6px; line-height: 1.35;
+}
+.doc-meta { font-size: 12.5px; color: #6b7280; margin: 0 0 18px; }
+.notice {
+  background: #fdf0e6; border: 1px solid #d9730d; border-left-width: 4px;
+  border-radius: 6px; padding: 12px 16px; margin: 0 0 26px;
+  font-size: 13px; color: #5c3a06; line-height: 1.7;
+}
+.notice strong { color: #8a4b06; }
+.notice code { background: #ffffff; border: 1px solid #e8d5bf; }
+.part { margin: 0 0 42px; }
+.part-head {
+  margin: 34px 0 16px; padding: 9px 14px; background: #e6f1fb;
+  border-left: 4px solid #185fa5; border-radius: 4px;
+}
+.part-head .part-name { font-size: 14px; font-weight: 700; color: #0c447c; }
+.part-head .part-src { font-size: 12px; color: #185fa5; font-family: ui-monospace, Menlo, Consolas, monospace; }
+h1, h2, h3, h4, h5, h6 { color: #1f2329; line-height: 1.4; }
+h1 { font-size: 22px; margin: 30px 0 14px; }
+h2 {
+  font-size: 19px; margin: 32px 0 14px; padding-bottom: 8px;
+  border-bottom: 2px solid #dfe3e8;
+}
+h3 { font-size: 16px; margin: 24px 0 10px; }
+h4 { font-size: 14.5px; margin: 18px 0 8px; }
+h5, h6 { font-size: 14px; margin: 16px 0 8px; color: #4a515b; }
+p { margin: 10px 0; }
+ul, ol { margin: 10px 0; padding-left: 24px; }
+li { margin: 5px 0; }
+li > ul, li > ol { margin: 4px 0; }
+blockquote {
+  margin: 14px 0; padding: 10px 16px; background: #f7f8fa;
+  border-left: 4px solid #b8c2cc; color: #4a515b; border-radius: 0 4px 4px 0;
+}
+blockquote p { margin: 6px 0; }
+code {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 4px;
+  padding: 1px 5px; font-size: 13px; color: #0c447c;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+pre {
+  background: #f2f4f7; border: 1px solid #e3e7ec; border-radius: 6px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+}
+pre code { background: transparent; border: none; padding: 0; color: #1f2329; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; margin: 16px 0; font-size: 13.5px; }
+th, td { border: 1px solid #dfe3e8; padding: 8px 12px; text-align: left; vertical-align: top; }
+th { background: #eef2f6; color: #1f2329; font-weight: 700; white-space: nowrap; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: none; border-top: 1px solid #dfe3e8; margin: 26px 0; }
+.figure {
+  margin: 18px 0; padding: 14px; background: #ffffff;
+  border: 1px solid #dfe3e8; border-radius: 6px; overflow-x: auto;
+}
+a { color: #185fa5; }
+strong { color: #1f2329; }
+/* 任务复选框 */
+li.task { list-style: none; margin-left: -20px; padding-left: 4px; }
+li.task .box {
+  display: inline-block; width: 13px; height: 13px; border: 1.5px solid #8a94a0;
+  border-radius: 3px; margin-right: 7px; vertical-align: -1px; background: #ffffff;
+}
+li.task.done .box { background: #0f6e56; border-color: #0f6e56; }
+li.task.done .txt { color: #6b7280; text-decoration: line-through; }
+/* OpenSpec 语义增强：Requirement 卡 / Scenario 块 / GIVEN-WHEN-THEN 着色 */
+h3.req {
+  background: #e1f5ee; border-left: 4px solid #0f6e56; color: #085041;
+  padding: 8px 12px; border-radius: 0 4px 4px 0; margin: 26px 0 10px;
+}
+h4.scn {
+  background: #faeeda; border-left: 4px solid #854f0b; color: #633c06;
+  padding: 6px 12px; border-radius: 0 4px 4px 0; margin: 16px 0 8px; font-size: 14px;
+}
+li.gwt { list-style: none; margin-left: -18px; padding-left: 6px; font-size: 13.5px; }
+li.gwt .kw {
+  display: inline-block; min-width: 58px; font-weight: 700; font-size: 12px;
+  letter-spacing: .03em; margin-right: 6px;
+}
+li.gwt-g .kw { color: #185fa5; }
+li.gwt-w .kw { color: #854f0b; }
+li.gwt-t .kw { color: #0f6e56; }
+li.gwt-a .kw { color: #6b21a8; }
+.footer { margin-top: 54px; padding-top: 16px; border-top: 1px solid #dfe3e8;
+  font-size: 12px; color: #6b7280; }
+@media print {
+  .sidebar { display: none; }
+  .main { padding: 0; max-width: none; }
+  body { font-size: 12px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="sidebar">
+<div class="sidebar-title">目录</div>
+<ul class="toc">
+<li><a href="#part1">建设目标与边界</a></li>
+<li class="lv2"><a href="#p1-a2">Why</a></li>
+<li class="lv2"><a href="#p1-a3">What Changes</a></li>
+<li class="lv2"><a href="#p1-a4">Capabilities</a></li>
+<li class="lv3"><a href="#p1-a5">New Capabilities</a></li>
+<li class="lv2"><a href="#p1-a6">Impact</a></li>
+<li class="lv2"><a href="#p1-a7">版本关联离线评测</a></li>
+<li><a href="#part2">技术设计</a></li>
+<li class="lv2"><a href="#p2-a2">1. 排查人员会看到什么</a></li>
+<li class="lv2"><a href="#p2-a3">2. 现有基础与差距</a></li>
+<li class="lv2"><a href="#p2-a4">3. 数据如何流动</a></li>
+<li class="lv3"><a href="#p2-a5">3.1 三种标识</a></li>
+<li class="lv3"><a href="#p2-a6">3.2 计算规则</a></li>
+<li class="lv3"><a href="#p2-a7">3.3 组件清单与调用证据</a></li>
+<li class="lv3"><a href="#p2-a8">3.4 记录每次真实调用</a></li>
+<li class="lv3"><a href="#p2-a9">3.5 用现有订单 Agent 走一遍</a></li>
+<li class="lv2"><a href="#p2-a10">4. 独立存储与故障处理</a></li>
+<li class="lv3"><a href="#p2-a11">4.1 数据归属</a></li>
+<li class="lv3"><a href="#p2-a12">4.2 写入和读取</a></li>
+<li class="lv3"><a href="#p2-a13">4.3 故障矩阵</a></li>
+<li class="lv2"><a href="#p2-a14">5. 查询、比较与权限</a></li>
+<li class="lv3"><a href="#p2-a15">5.1 两个入口</a></li>
+<li class="lv3"><a href="#p2-a16">5.2 如何比较</a></li>
+<li class="lv2"><a href="#p2-a17">6. 与评测、运维的交界</a></li>
+<li class="lv2"><a href="#p2-a18">7. 实施顺序与退出条件</a></li>
+<li class="lv2"><a href="#p2-a19">8. 组件正文与内容级 Diff</a></li>
+<li class="lv3"><a href="#p2-a20">8.1 使用与边界</a></li>
+<li class="lv2"><a href="#p2-a21">9. 平台内版本中心</a></li>
+<li class="lv2"><a href="#p2-a22">10. 配套评测</a></li>
+<li class="lv3"><a href="#p2-a23">10.1 使用与回退</a></li>
+<li class="lv3"><a href="#p2-a24">10.2 证据与故障语义</a></li>
+<li class="lv2"><a href="#p2-a25">组件阅读与对比</a></li>
+<li><a href="#part3">验收场景</a></li>
+<li class="lv2"><a href="#p3-a1">ADDED Requirements</a></li>
+<li class="lv3"><a href="#p3-a2">Requirement: 装配清单与执行绑定</a></li>
+<li class="lv4"><a href="#p3-a3">Scenario: AT-RV-01 同配置跨副本</a></li>
+<li class="lv4"><a href="#p3-a4">Scenario: AT-RV-02 通道隔离与滚动部署</a></li>
+<li class="lv3"><a href="#p3-a5">Requirement: 按实际节点和尝试保存版本证据</a></li>
+<li class="lv4"><a href="#p3-a6">Scenario: AT-RV-03 主模型和旁路阶段</a></li>
+<li class="lv4"><a href="#p3-a7">Scenario: AT-RV-04 并行、直调与拦截</a></li>
+<li class="lv4"><a href="#p3-a8">Scenario: AT-RV-05 动态来源不可锁定</a></li>
+<li class="lv3"><a href="#p3-a9">Requirement: 独立持久化与故障隔离</a></li>
+<li class="lv4"><a href="#p3-a10">Scenario: AT-RV-06 超出诊断预算与迟到回调</a></li>
+<li class="lv4"><a href="#p3-a11">Scenario: AT-RV-13 诊断清理后版本可查</a></li>
+<li class="lv4"><a href="#p3-a12">Scenario: AT-RV-14 关闭诊断明细仍采集版本</a></li>
+<li class="lv4"><a href="#p3-a13">Scenario: AT-RV-07 诊断失败和恢复</a></li>
+<li class="lv3"><a href="#p3-a14">Requirement: 授权范围内按轮查看与比较</a></li>
+<li class="lv4"><a href="#p3-a15">Scenario: AT-RV-08 版本与路径分开比较</a></li>
+<li class="lv4"><a href="#p3-a16">Scenario: AT-RV-09 无法比较</a></li>
+<li class="lv4"><a href="#p3-a17">Scenario: AT-RV-10 查询与隐私边界</a></li>
+<li class="lv3"><a href="#p3-a18">Requirement: 评测兼容与运行预算</a></li>
+<li class="lv4"><a href="#p3-a19">Scenario: AT-RV-11 专用评测兼容</a></li>
+<li class="lv4"><a href="#p3-a20">Scenario: AT-RV-12 容量与回退</a></li>
+<li class="lv3"><a href="#p3-a21">Requirement: 不可变组件内容与受控比较</a></li>
+<li class="lv4"><a href="#p3-a22">Scenario: AT-RV-15 按内容登记</a></li>
+<li class="lv4"><a href="#p3-a23">Scenario: AT-RV-16 逐项比较</a></li>
+<li class="lv4"><a href="#p3-a24">Scenario: AT-RV-17 正文访问与脱敏</a></li>
+<li class="lv3"><a href="#p3-a25">Requirement: 按实际装配浏览版本中心</a></li>
+<li class="lv4"><a href="#p3-a26">Scenario: AT-RV-18 版本列表与运行下钻</a></li>
+<li class="lv4"><a href="#p3-a27">Scenario: AT-RV-19 组件历史与直接对比</a></li>
+<li class="lv4"><a href="#p3-a28">Scenario: AT-RV-20 版本中心权限</a></li>
+<li class="lv3"><a href="#p3-a29">Requirement: 配套评测的关联与授权</a></li>
+<li class="lv4"><a href="#p3-a30">Scenario: AT-RV-21 记录配套装配并按版本反查批次</a></li>
+<li class="lv4"><a href="#p3-a31">Scenario: AT-RV-22 专用授权及依赖故障</a></li>
+<li class="lv3"><a href="#p3-a32">Requirement: 可信判分与同口径比较</a></li>
+<li class="lv4"><a href="#p3-a33">Scenario: AT-RV-23 读取工作台首判</a></li>
+<li class="lv4"><a href="#p3-a34">Scenario: AT-RV-24 对照版本的评测结果</a></li>
+<li class="lv3"><a href="#p3-a35">Requirement: 组件内容按使用者的阅读顺序展示</a></li>
+<li class="lv4"><a href="#p3-a36">Scenario: AT-RV-25 阅读安全规则和组件配置</a></li>
+<li class="lv4"><a href="#p3-a37">Scenario: AT-RV-26 阅读内容差异</a></li>
+<li><a href="#part4">实施与验收清单</a></li>
+<li class="lv2"><a href="#p4-a1">1. 装配和单轮查询</a></li>
+<li class="lv2"><a href="#p4-a2">2. 扩展调用证据和封存</a></li>
+<li class="lv2"><a href="#p4-a3">3. 双轮比较与验收</a></li>
+<li class="lv2"><a href="#p4-a4">4. 每批交付前重跑</a></li>
+<li class="lv2"><a href="#p4-a5">2027-01-02 首批实现与实测</a></li>
+<li class="lv3"><a href="#p4-a6">启用与回退</a></li>
+<li class="lv3"><a href="#p4-a7">验收记录</a></li>
+<li class="lv3"><a href="#p4-a8">R1 第 11 组复核</a></li>
+<li class="lv2"><a href="#p4-a9">5. 组件内容与差异</a></li>
+<li class="lv3"><a href="#p4-a10">2027-01-02 组件正文验收记录</a></li>
+<li class="lv3"><a href="#p4-a11">本批 R1 第 11 组复核</a></li>
+<li class="lv2"><a href="#p4-a12">6. 平台内版本中心</a></li>
+<li class="lv3"><a href="#p4-a13">2027-01-02 版本中心验收记录（撤销正文白名单前）</a></li>
+<li class="lv3"><a href="#p4-a14">版本中心 R1 第 11 组复核</a></li>
+<li class="lv2"><a href="#p4-a15">7. 版本关联离线评测</a></li>
+<li class="lv3"><a href="#p4-a16">2027-01-02 版本与评测联调记录</a></li>
+<li class="lv3"><a href="#p4-a17">版本与评测 R1 第 11 组复核</a></li>
+<li class="lv2"><a href="#p4-a18">8. 正文可见范围与普通诊断一致</a></li>
+<li class="lv3"><a href="#p4-a19">2027-01-02 本机 7070 部署复核（8.1 局部验证）</a></li>
+<li class="lv3"><a href="#p4-a20">2027-01-02 17:10 原库双版本评测闭环验收（7.3、7.4、8.1）</a></li>
+<li class="lv2"><a href="#p4-a21">9. 组件内容阅读体验</a></li>
+<li class="lv3"><a href="#p4-a22">2027-01-02 组件阅读验收与第 11 组复核</a></li>
+</ul>
+</nav>
+<main class="main">
+<h1 class="doc-title">Agent 运行版本与追溯建设方案</h1>
+<p class="doc-meta">实施中 · 单轮版本快照、调用证据、双轮差异与评测兼容</p>
+<div class="notice">
+<strong>本文件由 <code>tools/render-docs.py</code> 从 OpenSpec 工件自动生成，请勿手工编辑。</strong><br>
+唯一事实源是 <code>openspec/</code> 下的 Markdown；需要改内容请改 Markdown 后重新执行
+<code>python3 tools/render-docs.py</code>。手工改 HTML 会产生第二份事实源，造成规格漂移。
+</div>
+<section class="part" id="part1">
+<div class="part-head"><div class="part-name">建设目标与边界</div><div class="part-src">openspec/changes/r4-agent-runtime-versioning/proposal.md</div></div>
+<h1 id="p1-a1">Agent 运行版本与追溯建设方案</h1>
+<blockquote>
+<p>2027-01-02 · 实施中，分支 feat/r4-agent-runtime-versioning，代码基线 50617b4。模块随现有平台部署。实施进度以本变更 tasks.md 为准。</p>
+</blockquote>
+<h2 id="p1-a2">Why</h2>
+<p>订单客服从周四开始频繁把「待发货」答成「已发货」。排查人员选中一条错误轮次和一条历史正常轮次，首先需要知道两轮各自执行了什么、哪些组件变过、哪些证据缺失。翻当前配置或查最后一次上线时间，都解释不了滚动发布期间某个请求实际落在哪个版本。</p>
+<p><strong>建议先在现有诊断面板做成一条可用路径。</strong> 输入轮次号，看到执行实例的构建、实际走过的提示词和依赖。再选一个轮次，按组件查看差异，查看对应的调用记录，有诊断明细时可跳到执行树。差异是排查线索，因果判断留给固定样本的对照评测。</p>
+<h2 id="p1-a3">What Changes</h2>
+<ul><li>平台侧栏新增版本管理。按普通运行快照直接查版本、比较静态装配、追溯组件历史与运行记录。</li></ul>
+<ul><li>V20 新增受控组件内容存储和逐行、逐字段比较。普通诊断保留摘要投影，普通登录账号可按需查看本租户可见版本的脱敏组件正文。</li></ul>
+<ul><li>R4 新增独立的运行版本存储。相同装配清单在租户内去重，每轮绑定实际使用的快照，单独保存每次调用的版本证据。</li><li>普通诊断支持查一轮、比两轮，显示证据来源、可比较范围和缺失原因。沿用同租户普通诊断的权限和脱敏规则。版本记录不设自动过期时间，不按诊断字节或节点预算裁剪。数据容量与归档由团队另行管理。</li><li>R5 继续使用现有评测清单与回执。先验证重叠字段的语义，保持旧协议与历史签名不变。诊断数据不能单独授权评分。</li><li>应用构建、流量切分、生产审批和回滚由现有运维体系负责。平台只消费已有构建信息，独立于具体 CI/CD 厂商。首期不引入新中间件、在线模板编辑、生产激活、自动归因、原文回放或跨仓协议升级。</li></ul>
+<h2 id="p1-a4">Capabilities</h2>
+<h3 id="p1-a5">New Capabilities</h3>
+<ul><li><code>agent-runtime-versioning</code> 覆盖运行版本采集、按轮封存、节点追溯、双轮比较和评测兼容。</li></ul>
+<h2 id="p1-a6">Impact</h2>
+<p>复用本工程 7070 的两条 SSE 执行路径、R4 诊断界面和现有 MySQL。企微只覆盖进入相同执行路径的轮次。异步蒸馏有独立生命周期，暂不合并进对话版本。通过 Flyway 新增版本表，不修改原诊断清理逻辑。版本查询不依赖 Trace 明细、评测开关或外部追踪平台。</p>
+<p><strong>首期完成条件</strong>为同一条真实轮次能跨实例查询，诊断明细清理后仍能对比版本、定位实际调用，缺证据不会误判为相同，版本采集失败不改变业务结果，现有评测原件与权限保持有效。需要真实模型、MCP、MySQL、Redis、Kafka 及启用场景对应的知识库和授权评测环境。缺少外部契约或样本时如实标未验证。</p>
+<h2 id="p1-a7">版本关联离线评测</h2>
+<p>获明确授权的内部账号可在普通版本下查找同一实例配套装配的隔离评测批次，查看已核验的工作台首判汇总并对比同口径批次。工作台持有评分，客服持有执行与签名原件。只通过既有只读接口取得判分，不互读数据库，不发送新的评测任务，不把隔离成绩视作线上效果或发布许可。不改 R5 签名协议、保留规则或普通诊断权限。</p>
+</section>
+<section class="part" id="part2">
+<div class="part-head"><div class="part-name">技术设计</div><div class="part-src">openspec/changes/r4-agent-runtime-versioning/design.md</div></div>
+<h1 id="p2-a1">技术设计</h1>
+<h2 id="p2-a2">1. 排查人员会看到什么</h2>
+<p>打开「诊断 → 轮次详情 → 运行版本」，查看实际调用和组件明细。也可以直接输入同租户的两个普通轮次，交换两轮查看各自的调用。下面是交互示意，摘要仅用甲、乙代称，不代表实测。</p>
+<table>
+<thead>
+<tr><th>比较项</th><th>对照轮次</th><th>问题轮次</th><th>排查结论</th></tr>
+</thead>
+<tbody>
+<tr><td>执行程序</td><td>构建甲</td><td>构建乙</td><td>包有变化，不能仅凭包变更推断业务代码改动</td></tr>
+<tr><td>主 Agent 决策模板</td><td>甲</td><td>甲</td><td>受控静态部分相同</td></tr>
+<tr><td>订单子 Agent 模板</td><td>甲，节点 8</td><td>乙，节点 12</td><td>两轮均使用，优先复核此差异</td></tr>
+<tr><td>模型</td><td>同一别名与请求参数</td><td>同一别名与请求参数</td><td>请求配置相同，供应商实际部署未知</td></tr>
+<tr><td>订单 MCP</td><td>契约甲</td><td>契约甲</td><td>接口定义相同，后端实现版本未知</td></tr>
+<tr><td>知识检索</td><td>未调用</td><td>命中文档，未返回修订号</td><td>执行路径变化，无法比较文档版本</td></tr>
+</tbody>
+</table>
+<p>点击「节点 12」查看该次调用的版本证据。诊断明细可用时可继续对照工具回执和最终答复。若提示词与知识检索同时变化，先挑出路径相近、证据足够的历史案例，再由评测工作台固定其他条件验证。历史输入或外部数据无法锁定时，在报告里列明限制。页面不展示“确认根因”或“可安全回滚”。</p>
+<h2 id="p2-a3">2. 现有基础与差距</h2>
+<table>
+<thead>
+<tr><th>位置（包根 com.ai）</th><th>现在已有</th><th>要补的能力</th></tr>
+</thead>
+<tbody>
+<tr><td>service/TurnCompletion.task、persist 与 diagnostic/TurnTrace</td><td>排队、执行代次、节点树、终态封存和补偿</td><td>共用轮次与执行身份，版本记录独立写入，执行树仅提供可选跳转</td></tr>
+<tr><td>agent/HarnessAgentRuntime.assemble</td><td>分别装配 ordinaryAgent、evaluationAgent，但共用一个 promptDigest 字段，串联主角色、决策与汇总段</td><td>每个装配结果独立携带只读描述，按阶段拆分。普通流量不读取最后一次赋值的公共摘要</td></tr>
+<tr><td>agent/intent/v2/RouteMiddleware、DomainAgentRegistry.Role</td><td>决策与汇总使用不同提示，领域角色在配置后追加通用约束</td><td>从最终装配点取静态内容，保留组成段来源</td></tr>
+<tr><td>diagnostic/ModelTransport、service/ModelGateway</td><td>SDK 流式传输、旁路 HTTP 重试及评测计量</td><td>在真实传输边界登记尝试，覆盖主模型、领域、压缩、守卫。不能依赖临时模型原文调试</td></tr>
+<tr><td>service/EvaluationService.snapshot、EvaluationUsage、EvaluationSealer</td><td>AICS-EVAL/1 已有受理清单、构建核对、部分实际模型和守卫证据、签名回执</td><td>保持专用协议，逐项核对能否共享采集来源。已有 MATCH 只说明现行协议检查通过</td></tr>
+<tr><td>DiagnosticQueryServiceImpl、static/js/diagnostics.js</td><td>管理视图含租户过滤、安全投影和旧版兼容</td><td>增加专用版本投影与比较入口，避免通用文本脱敏改写摘要</td></tr>
+</tbody>
+</table>
+<p><strong>边界修正。</strong> 前期设想给整轮分配一个版本号。实际系统既有动态词库，也有远端工具和实时知识。设计拆成两层，先记录执行时可确定的装配，再逐次记录观察事实。只读采集不能保证外部依赖已被锁定。</p>
+<h2 id="p2-a4">3. 数据如何流动</h2>
+<pre><code class="lang-text">应用装配       普通 Agent / 评测 Agent 各自产生只读组件描述
+                              │
+实际开始执行   已校验的通道 + 执行实例 + 对应装配描述
+                              ↓
+               按 manifestId 复用快照，创建轮次绑定
+                              │
+实际调用       守卫 → 决策 → 领域 / MCP / RAG → 汇总
+                              │  按调用序号及尝试号登记 observations
+                              ↓
+终态封存       核对版本绑定与调用证据，独立封存
+                              ↓
+管理查询       安全投影 → 单轮详情 / 双轮比较 → 可选跳转至 Trace
+
+专用评测       受理清单 → 终态事实 → 原协议签名回执（独立路径）</code></pre>
+<h3 id="p2-a5">3.1 三种标识</h3>
+<table>
+<thead>
+<tr><th>标识</th><th>回答的问题</th><th>生成和使用方式</th></tr>
+</thead>
+<tbody>
+<tr><td>manifestId</td><td>两轮已知的装配是否相同</td><td>内容摘要，含格式版本、运行通道、构建依据、组件标识与摘要状态。排除时间、实例号、用户及轮次标识、实际调用列表</td></tr>
+<tr><td>turnId + executionId</td><td>哪一次执行产生了这份证据</td><td>租户范围内沿用现有轮次与执行代次。若诊断未分配执行代次，首次版本绑定以租户和轮次为幂等键生成并持久化独立代次，不触发诊断流程。traceId 用于日志联查，分离式的订阅请求不能替代执行身份</td></tr>
+<tr><td>callSeq + attempt</td><td>这次调用使用了哪些组件</td><td>轮内独立分配调用序号，尝试号从 1 开始，分支显式传入。traceSeq 只用于跳转，不参与去重</td></tr>
+</tbody>
+</table>
+<p>manifestId 只标识清单内容。一次工具调用、一次检索命中或一次用户输入都不改变清单身份。若两份清单都缺构建信息，即便摘要相同，构建比较仍输出 UNKNOWN。一次发布可以产生多个装配清单，多个部署也可使用同一清单。预留可选部署引用，可信发布记录不存在时留空。</p>
+<h3 id="p2-a6">3.2 计算规则</h3>
+<ol><li>在各组件完成真实装配时提取白名单字段。每个描述附带稳定逻辑键、来源、格式版本、状态与内容摘要。普通和评测通道分别绑定到各自不可变运行对象，不用进程级可变缓存，也不在每轮重新请求 tools/list。</li><li>正文版本的摘要格式 <code>runtime-v2</code>，保留旧版 <code>runtime-v1</code> 只读支持。固定字段结构，JSON 对象按键排序，UTF-8 紧凑编码。按定义属于集合的项先按稳定键排序，有顺序语义的列表保持原序。数值用规范十进制，缺失、空串与 null 区分。模板取实际静态字符串，保留空白和换行。组件类型、编码版本和正文一起计算 SHA-256，存完整小写十六进制，短码仅用于展示。</li><li>清单按组件键排序，键冲突或编码失败时拒绝启动，来源不可核验时保留未知状态。摘要输入排除凭证、连接串、动态用户数据和任意请求体。不得先序列化整份 Spring 配置再删字段。构建声明与实测制品摘要分别标记来源。</li><li>受理时保留已有执行身份。在工作线程确定实际 Agent 后、第一次业务动作前绑定清单。若入口与执行方不同，记录执行方构建。排队拒绝、取消或进程退出未产生执行证据时保留已有状态，不借用接管者的版本。</li></ol>
+<h3 id="p2-a7">3.3 组件清单与调用证据</h3>
+<table>
+<thead>
+<tr><th>组件</th><th>静态装配记录</th><th>动态证据和限制</th></tr>
+</thead>
+<tbody>
+<tr><td>应用</td><td>CI 注入的 revision、可核验的运行 JAR 摘要分别记录。普通开发环境无 JAR 时标明来源缺失</td><td>禁止读取当前工作区 HEAD 反填历史。出现已配置的关键制品校验不符时遵循启动失败策略，R5 原有校验保持强制</td></tr>
+<tr><td>主 Prompt</td><td>公共段、决策指令、能力说明、知识引用段、汇总段分别摘要，标注 Java 或配置来源</td><td>按 RouteMiddleware 实际分支记录参与段。排除 run.context、历史、记忆、对象编号等动态内容。未知阶段不默认记为决策</td></tr>
+<tr><td>领域与复核 Prompt</td><td>domain-agents.yml 角色内容与 CONSTRAINT 分别摘要，再对最终 role.prompt() 摘要。复核模板按实际类型区分</td><td>子 Agent 真正推理才记录使用。直调 MCP 不产生领域模型记录。复核短路不计作小模型执行</td></tr>
+<tr><td>模型</td><td>按主模型和小模型分别记录端点指纹、模型标识、参数、重试与超时。原有评测摘要单独计算，不存地址与密钥</td><td>在实际出站时关联客户端配置。当前无法核验供应商权重修订，另列 model.provider 为 UNPINNED。别名相同无法证明权重一致</td></tr>
+<tr><td>工具</td><td>由真实 tools/list 在注册时生成来源客户端、原名、定义与模型可见契约摘要，区分平台包装后的接口</td><td>在 TracedTool 记录实际目标和契约引用，区分被选择、已尝试和成功。远端没有服务版本时保持 UNKNOWN，不从 Schema 推断实现</td></tr>
+<tr><td>路由与记忆</td><td>路由策略、委派约束、压缩预算、上下文恢复策略与召回开关分项记录。控制显示名和业务标识分离</td><td>记录实际直调、委派、压缩与召回路径。既有 RouteSnapshot 表达会话路由状态，不能作为程序版本。独立蒸馏另查</td></tr>
+<tr><td>守卫</td><td>规则集与复核模板分开计算</td><td>在 GuardRuleEngine 取实际 matcher 时记录词库版本，输入和输出分别留证。普通流量中途更新可见，评测仍读取已冻结 matcher</td></tr>
+<tr><td>知识</td><td>检索开关、TopK、预算等组成策略摘要</td><td>版本中仅记召回时通过标识白名单的文档，其他标识标为已遮蔽。模型可见块与答案引用仍需在有效期内查原诊断。无索引快照为 UNPINNED，无修订号则版本未知，文档 ID 不能代替版本</td></tr>
+</tbody>
+</table>
+<h3 id="p2-a8">3.4 记录每次真实调用</h3>
+<p>在 ModelTransport.stream 订阅和 execute 出站、ModelGateway 每次 HTTP 发送前完成既有授权检查，再登记尝试。业务身份不从新版本字段读取。阶段信息在装配和选择分支处产生，通过 Reactor Context 或显式参数传递给独立的轮次版本记录器，有 Span 时附加节点引用。不能从模型回复、公用客户端或最近一次调用推断阶段。</p>
+<p>同一逻辑调用内原子分配尝试号，回调按原标识一次性补充状态。并行分支各自记录，收到响应才能报告响应证据。发送失败仍保留尝试，授权拒绝没有外调。晚于版本封存的回调被忽略。线程池复用前清理作用域。版本采集异常只影响本项版本证据，不能绕过授权、租约或修改业务重试次数。</p>
+<h3 id="p2-a9">3.5 用现有订单 Agent 走一遍</h3>
+<p>假设只修改 <code>src/main/resources/domain-agents.yml</code> 中的 <code>ai.cs.agent.domains.order.prompt</code>，重新打包部署，保持订单读取权限、工具定义和其他模板不变。以下是应当观察到的结果，可用于首个真实验收。</p>
+<ol><li>新进程加载订单角色时，以领域代码 ORDER 作为稳定键。分别登记配置段、DomainAgentRegistry.CONSTRAINT 和最终角色提示。新旧构建及配置段、最终角色提示应不同，通用约束应相同。</li><li>同时复用 DomainCatalog.Entry.contract 表示领域读取契约。现有算法只覆盖领域代码、角色名、编号规则与读取绑定，没有覆盖 prompt。因此本次变更的读取契约应相同。若只看契约，会漏掉这次修改。</li><li>在两个构建上分别执行真实订单委派和不委派的提问。前者应在子 Agent 调用节点看到模板变化，后者只能在装配清单看到变化。若两轮都没有调用订单子 Agent，就不能据此把失败归到订单模板。</li><li>排查人员用受控来源键、构建 revision 和仓库对应版本定位文本，在有源码权限的环境比较原文。若运行值被外部配置覆盖，必须能从授权配置历史取回并核对摘要，才可称为已找到当时模板。没有留存的来源只展示差异，摘要不能还原原文。</li></ol>
+<h2 id="p2-a10">4. 独立存储与故障处理</h2>
+<h3 id="p2-a11">4.1 数据归属</h3>
+<p><strong>版本记录独立保存在 MySQL。</strong> 组件版本、快照、轮次绑定与调用证据均不设自动过期时间，也不按诊断 JSON 大小、组件数量或节点数量截断。团队自行管理存储容量、归档和清理，本方案不预设清理周期。Trace 继续执行自己的留存和裁剪策略，不级联删除版本记录。</p>
+<table>
+<thead>
+<tr><th>新增表</th><th>内容</th><th>唯一性和关联</th></tr>
+</thead>
+<tbody>
+<tr><td><code>agent_component_version</code></td><td>组件逻辑键、来源、内容摘要、修订标识和受控正文。旧版只有摘要</td><td>租户、类型、逻辑键与版本指纹联合去重。指纹覆盖逻辑键、来源、格式与脱敏后的内容</td></tr>
+<tr><td><code>agent_version_snapshot</code></td><td>装配清单的构建、通道、编码版本与组件版本引用集合</td><td>租户和 manifestId 唯一。snapshotId 为数据库主键，引用集合按稳定键排序</td></tr>
+<tr><td><code>turn_version_binding</code></td><td>轮次、执行代次、snapshotId、封存状态和组件使用汇总 usage_json</td><td>租户与轮次联合唯一，绑定后校验执行代次。复用快照，每轮保留自己的绑定</td></tr>
+<tr><td><code>turn_version_observation</code></td><td>调用序号、分支、阶段、尝试号、实际组件引用、结果、外部修订信息和可选 Trace 节点号</td><td>租户、绑定、调用序号与尝试号唯一。按绑定和调用顺序读取，独立于诊断节点存续</td></tr>
+</tbody>
+</table>
+<p>表均含 id、tenant_id、created_at、updated_at。关联和查询校验同租户，普通与评测分开授权。版本库不保存用户问题、模型报文、凭证或含身份信息的工具参数。模板正文若由独立系统管理，仅引用可核验的具体版本。普通诊断列表只展示安全元数据，组件正文按需读取。</p>
+<h3 id="p2-a12">4.2 写入和读取</h3>
+<ol><li>实际执行方用不可变组件描述计算清单。首次装配在短事务内登记组件与快照并创建绑定。并发命中唯一键时复核同租户内容后复用。已有绑定不可被新构建覆盖。不持有事务等待模型、工具或网络。</li><li>版本记录器在本轮内存中分配调用序号并接收结果，不跨请求共享。终态清理身份前，在第二个事务按执行代次条件更新绑定，按每批 64 条写入全部尝试。仍在执行、无尝试或有未返回尝试时为 PARTIAL，已记录尝试均有结果时为 COMPLETE。该标记只描述已采集尝试的封存情况，不能证明所有外部版本已知。无有效清单时为 UNKNOWN。迟到回调不能改写已封存事实。</li><li>版本查询从绑定读取快照和实际调用，按稳定顺序分页返回完整集合。页面大小、并发、队列和超时仅约束每次处理的资源，不能限制单个版本的总内容或删除后续记录。落库失败显式告警，禁止静默截断后标为完整。</li><li>Trace 仅提供可选的执行树链接。诊断明细关闭、裁剪或清理后，版本详情和双轮对比仍按原权限工作。页面隐藏失效的节点链接，不恢复已清理的诊断正文。</li></ol>
+<h3 id="p2-a13">4.3 故障矩阵</h3>
+<table>
+<thead>
+<tr><th>条件</th><th>处理与恢复</th></tr>
+</thead>
+<tbody>
+<tr><td>个别摘要缺失、远端未提供版本</td><td>记录 UNKNOWN 或 UNPINNED，展示已知项。监控区分契约缺失与采集错误</td></tr>
+<tr><td>诊断明细关闭、超时、裁剪或清理</td><td>独立保存和查询版本，只影响诊断节点跳转</td></tr>
+<tr><td>版本写入异常或超时</td><td>两次短事务各自回滚并告警。绑定未提交则无版本，封存未提交则留下 PARTIAL。不自动重试业务，写入不明时以库中记录为准</td></tr>
+<tr><td>执行实例崩溃或重复提交</td><td>唯一键保护已提交绑定。进程崩溃时未封存的尝试会丢失。未封存的绑定不能视作完整，不用接管实例的版本补写，不重复调用模型或工具</td></tr>
+<tr><td>MySQL、Redis 鉴权或核心存储不可用</td><td>沿用拒绝受理和读取策略，不回落到本地缓存。已提交业务的版本写入故障单独告警</td></tr>
+<tr><td>通知不可达</td><td>依原有交付补偿处理，版本从独立表读取。Kafka 和 Redis 通知均不承担版本事实存储</td></tr>
+<tr><td>评测受理版本缺失或漂移</td><td>保留 R5 原有拒绝、UNKNOWN、CONFIG_DRIFT 语义和评分限制。普通诊断的成功不能替代评测证据</td></tr>
+</tbody>
+</table>
+<p>读端另行检查覆盖度。未采集、旧版与写入失败只在持久化状态足以区分时细分，原因无证据时统一显示「未记录，原因未知」。不得用读取时的采集开关解释历史缺失。</p>
+<h2 id="p2-a14">5. 查询、比较与权限</h2>
+<h3 id="p2-a15">5.1 两个入口</h3>
+<ul><li>新增 <code>GET /api/diagnostics/turns/{id}/versions</code>。从版本表读取，诊断面板支持按轮次号直接进入，无需先成功加载 Trace。先展示实际调用，组件区按稳定键分页并区分装配与实际使用。展开行可查完整摘要，永远不返回模板正文或原始模型报文。</li><li>新增 <code>GET /api/diagnostics/turns/{id}/version-diff?against={otherId}</code>。左侧为 against，右侧为 id。只比较两条，每页复核两条记录的权限，按组件类型与逻辑键稳定分页返回全部差异。行含逻辑键、两侧摘要、来源、观察值与次数、首次调用序号以及装配和执行结论。调用明细以右侧为准，交换后可看另一侧。保留两侧版本的查询审计。</li><li>沿用诊断管理鉴权，新增 RuntimeVersionController → RuntimeVersionService → impl → RuntimeVersionRepository → Mapper。直接按租户、通道与轮次归属校验权限，可见性不依赖诊断表记录或明细有效期。分页采用 PageHelper，finally 清理分页上下文。专用投影逐字段校验类型、长度、枚举、摘要格式和引用关系；不把任意 JSON 子树加入透传白名单。前端仅渲染文本，不持久缓存。</li></ul>
+<h3 id="p2-a16">5.2 如何比较</h3>
+<p>先按稳定的组件类型和逻辑键匹配，再区分装配差异与执行差异。跨轮次不直接比较调用序号或 Trace 节点号。多个同类分支缺乏可验证的一一对应关系时，按组件比较实际出现的版本集合，同时显示次数，阶段与分支见调用明细，不按时间强行配对。</p>
+<table>
+<thead>
+<tr><th>证据</th><th>输出</th></tr>
+</thead>
+<tbody>
+<tr><td>两侧来源与编码可比，摘要均存在</td><td>SAME 或 CHANGED，标明比较的是哪个维度</td></tr>
+<tr><td>清单完整且组件只在一侧存在</td><td>ADDED 或 REMOVED</td></tr>
+<tr><td>两边都配置，但完整调用记录显示只有一边执行</td><td>PATH_CHANGED。两边都未执行则 NOT_USED</td></tr>
+<tr><td>同轮不同尝试观察到多个版本</td><td>标记 DRIFT，保留各节点实际值，不以末次覆盖前次</td></tr>
+<tr><td>旧版、缺失、写入不完整、无法对齐或算法不同</td><td>对受影响的维度返回 UNKNOWN，说明原因。两个空值不能得到 SAME</td></tr>
+</tbody>
+</table>
+<p>普通内部登录仅能访问本租户普通轮次的脱敏投影。两侧都须独立通过范围校验，任一不存在、跨租户或属于专用评测则统一 404，不能返回另一侧内容。沿用未登录 401、评测身份 403、限流、审计与 no-store。版本查询不得取回已清理的诊断内容。严禁输出凭证、内部地址、用户标识、用户原文或其可枚举摘要。工具契约按第 8 节读取脱敏内容。</p>
+<h2 id="p2-a17">6. 与评测、运维的交界</h2>
+<ul><li><strong>R5 保持独立证据链。</strong> 现有 manifestDigest 包含项目、目标、授权和策略，运行 manifestId 描述执行装配，两者不能直接判等。清单核对、终态事实和签名继续走原协议。按同一评测试次的 executionId 在受限验收中核对构建、主提示组合、守卫与已报告模型，按原协议的字段和编码重算可比项。原协议不具备的维度保留 PARTIAL，不回填、不重签、不新增跨仓读取。</li><li><strong>指标按证据分组。</strong> 以租户内授权轮次为分母，按执行代次去重。先对账版本覆盖率、同阶段调用次数、已报告 Token 与已有时延口径。未知单列，缺报不当零，失败与中断分列。准确率只使用独立评测中可评分的样本，同时给出样本量和缺证数量。首期做离线验收对账，暂不建设全量报表。</li><li><strong>运维归属。</strong> 流水线可在构建时写 revision，提供制品摘要与部署引用。记录实际执行实例的依据，禁止用「当前生产版本」代替。首次交付不要求运维 API，未来发布包可引用已验证清单和评测记录，审批、放量及应用回滚仍由公司运维流程决定。</li><li><strong>可观测性。</strong> 仅以有限的结果、组件类别、原因枚举统计采集、写入失败、缺报、比较耗时。manifestId、摘要、用户和轮次号不进入 Prometheus 标签。通过受控详情查个例，避免高基数。</li></ul>
+<h2 id="p2-a18">7. 实施顺序与退出条件</h2>
+<table>
+<thead>
+<tr><th>批次</th><th>交付内容</th><th>结束时能验证什么</th></tr>
+</thead>
+<tbody>
+<tr><td>A</td><td>版本表与独立写入、普通与评测装配隔离、真实构建与提示词、主模型传输、单轮安全详情</td><td>两条 SSE 各查一轮，关闭本机原文调试也能追到实际决策与汇总</td></tr>
+<tr><td>B</td><td>领域并行、MCP、RAG、守卫、压缩、重试与缺证处理</td><td>能从实际节点分辨版本变化、路径变化与未知</td></tr>
+<tr><td>C</td><td>双轮比较、管理面板、评测兼容与故障容量验收</td><td>跨副本查同轮一致，越权无泄漏，原协议不变，取得容量与回退证据</td></tr>
+</tbody>
+</table>
+<p>版本采集使用独立的类型化开关 <code>AICS_VERSIONS_ENABLED</code>，默认关闭。由 Flyway 执行 <code>V19__runtime_versions.sql</code> 和 <code>V20__component_content.sql</code>。启用时设置 <code>AICS_VERSIONS_ENABLED=true</code>，可通过 <code>AICS_VERSIONS_REVISION</code> 注入 40 位小写十六进制 Git 提交号。先执行新增表迁移，部署兼容读端，再在隔离真实环境开启采集。旧轮次未记录版本时如实显示。回退时关闭新采集，排空在途版本写入及原交付进度，再按原流程回退程序。保留版本表与历史绑定，不清库、不重签、不回放。</p>
+<p>沿用 R4 对照压测口径。至少两副本、两租户，每实例 50 并发，开关各预热 5 分钟、稳态 15 分钟，各至少 1,000 完成轮次并叠加每秒 20 次查询。平台错误率 ≤ 0.1%，整轮 p95 增幅和吞吐下降均 ≤ 5%。10 万真实历史轮次下建议双轮查询也按 p95 ≤ 300 ms、p99 ≤ 800 ms 验收。额外验证 150% 负载、隔离、强杀接管和优雅停机，记录队列、连接、内存与写入完整率。配额或数据量不足时逐项标未验证。</p>
+<h2 id="p2-a19">8. 组件正文与内容级 Diff</h2>
+<ul><li>V20 为组件表追加类型、格式和 LONGTEXT 正文列。runtime-v2 内容按租户、逻辑键和版本摘要去重，快照仍只引用元数据。旧 runtime-v1 继续可查摘要，拒绝拿现有配置补写。V19 不改写。无 TTL 或诊断大小预算。</li><li>真实装配点登记静态模板、模型参数、规则、路由、检索、上下文、工具契约和制品引用。使用命名字段与规范 JSON，文本保留换行。地址用无凭证来源指纹表示，动态调用载荷不入库。词库用实际 matcher 内容，外部服务的未知内部版本不作推断。</li><li>独立正文接口 GET /api/diagnostics/turns/{id}/component-content?key=...&amp;against=...。against 可省。沿用诊断权限、限流、审计和 no-store。按轮次内引用解析，禁止按外部摘要任意读取。先校验两轮，再读取一个组件。内容不匹配指纹拒绝展示。界面不缓存正文。</li><li>对照在左，排查在右。文本按行给出删除和添加，JSON 以 JSON Pointer 指出变化位置，数组保序。旧记录或来源不明返回未知，无法对齐的词库漂移保留各份内容。按需加载整件，大组件单次传输、数据库包大小及浏览器内存仍需容量验证。</li></ul>
+<h3 id="p2-a20">8.1 使用与边界</h3>
+<p>版本管理和诊断面板复用同一可见范围。普通登录账号可以读取本租户可见普通版本中的脱敏提示词、安全规则和其他组件，无需额外账号白名单。关闭采集后仍可读取历史。评测身份和评测报告继续独立隔离。</p>
+<p>进入「诊断面板 → 运行版本」，填写排查轮次，按需填写对照轮次。组件列表把本页变化项排在前面。展开组件后选择「查看组件内容」或「查看内容差异」。文本使用两侧真实行号，↵ 表示换行。结构化数据的字段路径遵循 JSON Pointer，缺项与显式 null 分开。列表中的装配结论也包含来源差异，正文对比仅针对可见内容。</p>
+<ul><li>普通 <code>versions</code> 和 <code>version-diff</code> 接口保留 contentReadable 字段供旧客户端使用，可见版本返回 true。正文接口每次独立复核两侧归属。请求参数不接受租户、任意摘要或配置路径。浏览器使用文本节点渲染，关闭后清空。读取一个组件时按摘要校验正文，损坏数据拒绝返回。</li><li>原始规则与工具描述要在发布前审查。平台按字段排除凭证，清理常见敏感文本，无法识别任意伪装的秘密。禁止把凭证或真实用户数据写入静态模板和工具描述。授权内容以可保留的脱敏版本为准，脱敏前的差异不可还原。</li><li>词库热更新时，<code>guard.words</code> 记录修订号，<code>guard.dictionary</code> 按实际 matcher 保存词条集合。相同内容复用，多个不同内容可分别查看。签名、账户和运行时请求参数不参与组件内容。</li><li>制品保存构建标识或摘要。知识服务、模型供应商、工具服务的内部数据和程序不在本平台控制范围。检索策略保留 kb 和调用配置，工具保留授权后的真实输入输出契约，外部修订仍按实际可得证据判断。</li></ul>
+<h2 id="p2-a21">9. 平台内版本中心</h2>
+<p>侧栏「版本管理」打开 versions.html，提供 Agent 版本、组件历史、版本对比。用数据库快照编号和完整 manifestId 标识已观察到的装配，以绑定创建时间统计首末运行，按唯一绑定计次。明确标注统计范围，未采集期间无可推断数据。显示运行事实，不生成发布语义版本、在线状态、评测关联或评分。</p>
+<p>查询位于 /api/diagnostics/versions。列表、组件历史、运行记录及组件集合按稳定顺序分页，沿用 PageHelper 和诊断身份审计。每次按认证租户、ORDINARY 通道及评测授权表过滤。快照详情以静态清单为准，复用相同逻辑键和格式比较，不虚构轮次。组件历史按逻辑键及摘要从可见清单聚合，反查引用版本时再次校验同一对键和摘要。版本下的运行记录可按组件调用次数筛选，词库热更新等动态事实继续查看轮次。明细清理不删除绑定。正文复用指纹核验和 Diff。两侧都可见才开始内容读取。</p>
+<p>首期不新增存储或写路径。数据量大时关注清单 JSON 解析、分组和计数，按第 7 节单独验收。查询超时和依赖异常拒绝返回，不引入进程级缓存。现有评测回执按专用身份隔离，无可核验的关联时不显示评测报告。</p>
+<p>列表可用 <code>key</code> 和 <code>digest</code> 一起过滤。相对上述根路径，<code>/components?key=…</code> 查看组件历史，<code>/{id}?against=…</code> 对比装配，<code>/{id}/content?key=…&amp;against=…</code> 对比正文，<code>/{id}/runs?key=…&amp;used=true</code> 筛选有实际调用证据的运行。使用次数缺失保留未知。</p>
+<p>版本、修订及运行记录分页使用 PageHelper 的 <code>keepOrderBy(true)</code>，保留稳定排序并按原查询做子查询计数。这样能保留 JSON_TABLE 和聚合语义，也避免 PageHelper 6.1.0 智能计数调用 JSqlParser 5.4 已移除的方法。查询结束在 finally 中清理分页上下文。</p>
+<h2 id="p2-a22">10. 配套评测</h2>
+<p>在第 6 节的协议隔离基础上新增受限汇总。普通和评测运行的记忆、工作区与工具策略不同。评测开始登记时，将同实例已装配普通清单的 manifestId 写入该次评测绑定的 paired_manifest_id，评测自身 snapshot_id 保持原义。V21 只加可空列和索引，普通绑定及旧记录为空。沿用执行绑定事务和降级告警，停采后不回填。无新增全局状态，回退保留列和历史值。</p>
+<p>版本中心独立读取 /api/diagnostics/versions/{id}/evaluations 及其 /{runId} 子路径。先校验内部账号、AICS_VERSIONS_EVALUATIONREADERS 授权名单（租户ID:账号ID）、普通租户快照和专用账号当前有效授权。由服务端限定唯一评测项目、目标、主体、环境和授权代次。以配套摘要、评测租户、评测快照、轮次和 executionId 联查，列表按批次稳定分页。只有汇总可以越过两条通道，普通诊断仍不读专用轮次。对照请求先校验双方，再读报告，不接受前端指定评测租户、地址或凭据。沿用管理配额、审计、超时和 no-store。</p>
+<p>工作台可独立配置，只在明确查看报告时通过本机回环 GET /aqp/v1/runs/{runId} 使用专用成员认证，不转发登录态、不重定向、不重试，不在数据库事务内请求。工作台不可用拒绝判分，列表不依赖工作台。以 R5 原始字节验签，核对清单和回执的主体、构建、受理、实际版本及试次执行。只接受全部属于该配套版本、完整封存、未过期的 DONE 批次。判分只取工作台试次首判，不能从 SUCCEEDED 推导。题答、凭据及原件不写日志、缓存或版本库。用例集合含重复次数和修订，比较前核对判分策略、裁判、判分器及实际样本内容。仅全量可评分的同口径批次提供差值，正值表示排查版本通过率更高。外部供应商及知识变化仍不能据此认定因果。</p>
+<h3 id="p2-a23">10.1 使用与回退</h3>
+<ol><li>先执行 Flyway V21，再部署同一制品并配置两个通道。沿用既有 AICS-EVAL/1 的授权、环境、部署摘要、版本和验签配置。启用 <code>AI_CS_EVALUATION_ENABLED=true</code>、<code>AICS_VERSIONS_ENABLED=true</code>，按各自通道原有要求启动。签名密钥和工作台口令均由密钥管理或环境注入。</li><li><code>AICS_VERSIONS_EVALUATIONREADERS</code> 填半角逗号分隔的内部租户与账号数字主键组合，例如 <code>租户ID:账号ID</code>。该授权映射到当前配置的专用评测项目和目标，默认无人可读。各副本应保持一致。查看组件正文不会开放评测，专用评测账号也不能进入普通管理接口。</li><li>工作台运行于同主机，<code>AICS_VERSIONS_REPORTPORT</code> 填工作台实际端口（本机 8091），<code>AICS_VERSIONS_REPORTUSER</code> 和 <code>AICS_VERSIONS_REPORTPASSWORD</code> 使用工作台授权的只读成员。三项均不配置可仅查配套批次，缺任一项启动报错。工作台按 runId 解析历史部署范围。连接和读取超时各由 <code>AICS_VERSIONS_REPORTTIMEOUTMS</code> 配置，默认 5000 毫秒。单份工作台 HTTP 响应预算 <code>AICS_VERSIONS_REPORTMAXBYTES</code> 默认 16777216 字节。超过传输预算明确拒绝，不能展示部分报告。此预算与版本内容存储、保留期无关。</li><li>在版本详情进入「配套评测」，点「核验报告」。对照时从「版本对比 → 对比评测」先选对照批次再选排查批次。可交换两侧或返回组件差异。接口示例为 <code>GET /api/diagnostics/versions/{id}/evaluations/{runId}?against={对照快照号}&amp;baseline={对照批次号}</code>。两参数都省略时返回单批首判。</li><li>取消评测汇总授权即可关闭入口。停止采集不删除历史关联，回退旧程序保留新增列及索引。部署前评估大表加索引开销。该功能不自动升级或重启工作台，不签发新授权。</li></ol>
+<h3 id="p2-a24">10.2 证据与故障语义</h3>
+<ul><li>普通和专用身份互访保持原协议。未登录 401，授权不足或已撤销 403，快照或批次不可见 404，参数不配对 400，共享配额耗尽 429。原件过期、封存不足、批次未完成、混装或核验不通过拒绝展示。工作台或授权存储不可用返回 503。只读请求不触发外部写入。</li><li>本地执行先按批次、实际评测装配计数。查询报告前复核本地签名材料及制品，原件按 32 条分批读取。对照的两个批次都要通过可见性检查。服务端复核当前授权，核验清单签名与回执签名，确认执行编号、会话、试次、轮次、题面摘要、主体、目标、环境、授权代次、实际构建、主提示组合、守卫及实际模型版本。只接受工作台首判与已绑定执行一一对应的批次。</li><li>评分事实源为经认证的工作台。签名证明的是客服执行事实，评分本身由工作台保管。受限协议的工作台批次接口可能隐藏原答，客户端不读取额外的原答接口。v3 返回原答时额外复核回答摘要。旧掩码策略不把脱敏文本当作签名原文。原件过期或密钥不再有效时保留版本与绑定，不再展示无法复核的分数。</li><li>普通版本没有发生过运行时不会凭空生成普通快照。同制品的不同配置、未启用采集前的批次、其他环境的同名任务均不做模糊匹配。使用同一签名清单但外部知识索引或模型提供方发生变化仍可能影响结果。</li></ul>
+<h2 id="p2-a25">组件阅读与对比</h2>
+<p>版本管理弹窗和诊断展开区共享只读视图。按服务端组件键识别守卫，按实际规则顺序展示说明和动作，筛选仅影响当前视图。字段中文名与单位限于已知平台契约，外部工具及未知字段保留原名。技术信息保留完整摘要和服务端原文，独立于结构化解读，全部内容以文本节点输出。差异沿用服务端结论和字段路径，由对照侧指向所选侧，不推断时间先后或业务因果。关闭仍释放内容，不新增请求、缓存或权限。</p>
+</section>
+<section class="part" id="part3">
+<div class="part-head"><div class="part-name">验收场景</div><div class="part-src">openspec/changes/r4-agent-runtime-versioning/specs/agent-runtime-versioning/spec.md</div></div>
+<h2 id="p3-a1">ADDED Requirements</h2>
+<h3 id="p3-a2" class="req">Requirement: 装配清单与执行绑定</h3>
+<p>系统 SHALL 在真实执行方为每轮绑定对应通道的装配清单，使用稳定标识并区分配置、实测与未知来源。系统 MUST 排除凭证、用户动态内容与执行标识对清单摘要的影响。</p>
+<h4 id="p3-a3" class="scn">Scenario: AT-RV-01 同配置跨副本</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">两个副本运行相同制品、同通道、相同装配，真实工具发现集合相同</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两条不同提问分别通过合并式和分离式入口执行</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">两轮 manifestId 一致，执行代次各自独立，清单内容不含问题与身份</span></li></ul>
+<h4 id="p3-a4" class="scn">Scenario: AT-RV-02 通道隔离与滚动部署</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">普通与评测同时开启，两个运行实例的可核验制品或领域模板不同</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别发起普通和授权评测请求，随后从另一实例读取普通诊断</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">执行清单按各自装配绑定，普通清单不引用评测策略，历史构建与模板不随读取实例变化</span></li></ul>
+<h3 id="p3-a5" class="req">Requirement: 按实际节点和尝试保存版本证据</h3>
+<p>系统 MUST 区分已装配、已尝试、已成功和无法证明的组件，按执行、节点与尝试关联实际证据。不得因缺少原文调试授权而改用猜测值。</p>
+<h4 id="p3-a6" class="scn">Scenario: AT-RV-03 主模型和旁路阶段</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">关闭临时原文调试后分别发生真实决策、汇总、复核、压缩及传输重试</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">各次调用对应真实角色、阶段、模板来源和可证明模型参数，重试独立编号，不重复计量，缺失阶段保留原因</span></li></ul>
+<h4 id="p3-a7" class="scn">Scenario: AT-RV-04 并行、直调与拦截</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">分别运行多分支委派、主 Agent 直调和输入硬拦截</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">并行分支引用各自领域提示与实际工具，直调无领域推理记录，硬拦截无主模型记录，授权拒绝不计外调</span></li></ul>
+<h4 id="p3-a8" class="scn">Scenario: AT-RV-05 动态来源不可锁定</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">普通轮次前后守卫实际观察到不同词库版本，或真实知识及工具服务未返回修订号</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">两次守卫保留实际值并标记漂移，文档标识与契约摘要可查但不冒充远端版本，供应商模型别名不证明权重一致</span></li></ul>
+<h3 id="p3-a9" class="req">Requirement: 独立持久化与故障隔离</h3>
+<p>系统 SHALL 独立保存组件版本、不可变快照、轮次绑定和调用版本证据。版本数据 MUST 不设自动过期时间，不受诊断字节或节点预算限制。系统 MUST 保留原有终态、隐私、幂等和故障拒绝语义。</p>
+<h4 id="p3-a10" class="scn">Scenario: AT-RV-06 超出诊断预算与迟到回调</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">真实版本清单与调用证据的总字节或节点数超过诊断预算</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">封存后逐页读取并收到迟到回调</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">组件和尝试逐项可核对，内容或不可变引用无截断，页间不重不漏，迟到事件不改已封存内容</span></li></ul>
+<h4 id="p3-a11" class="scn">Scenario: AT-RV-13 诊断清理后版本可查</h4>
+<ul><li class="gwt gwt-g"><span class="kw">GIVEN</span><span class="txt">两条授权普通轮次已有版本详情和差异结果</span></li><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">诊断明细按原策略清理后从另一实例重新查询并对比</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">版本标识、组件集合、调用证据与差异结论不变，已清理的诊断正文和失效链接不可见</span></li></ul>
+<h4 id="p3-a12" class="scn">Scenario: AT-RV-14 关闭诊断明细仍采集版本</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">开启版本采集并关闭诊断明细，分别通过两条 SSE 入口执行真实轮次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">每轮仍有唯一绑定及可核实的调用证据，两个副本读取一致</span></li></ul>
+<h4 id="p3-a13" class="scn">Scenario: AT-RV-07 诊断失败和恢复</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两副本重复受理、写入超时、强杀后接管或优雅停机</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">每轮最多一份生效版本绑定，无新增业务外调，未恢复的版本保持未知，诊断失败不改变已提交结果，共享核心依赖故障仍拒绝新请求</span></li></ul>
+<h3 id="p3-a14" class="req">Requirement: 授权范围内按轮查看与比较</h3>
+<p>系统 SHALL 在同租户普通诊断范围内提供单轮版本详情和双轮差异。系统 MUST 独立校验两轮可见性，并将证据不足与已确认差异分开输出。</p>
+<h4 id="p3-a15" class="scn">Scenario: AT-RV-08 版本与路径分开比较</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">选择两条已授权真实轮次，存在领域静态模板差异、相同模型配置或单侧检索</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">分项指出变化、相同或路径变化，左右调用各自可定位，不输出因果结论，不将轮内编号差异判为版本变化</span></li></ul>
+<h4 id="p3-a16" class="scn">Scenario: AT-RV-09 无法比较</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">任一侧为未采集的旧轮次、版本写入不完整或摘要算法不兼容</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不可比维度显示 UNKNOWN 与原因，已知维度按各自证据判断</span></li></ul>
+<h4 id="p3-a17" class="scn">Scenario: AT-RV-10 查询与隐私边界</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">未登录、评测身份、跨租户、混入评测轮次或合法内部登录查询两个普通轮次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">依次执行 401、403、404、404 或同租户安全投影，拒绝时无另一侧数据。读取有脱敏审计且禁缓存，响应、日志与指标无原文和凭证</span></li></ul>
+<h3 id="p3-a18" class="req">Requirement: 评测兼容与运行预算</h3>
+<p>系统 MUST 保持 AICS-EVAL/1 清单、回执和判分契约，不用普通诊断替代原件。版本统计 SHALL 明示分母和缺失量，控制指标维度与资源开销。</p>
+<h4 id="p3-a19" class="scn">Scenario: AT-RV-11 专用评测兼容</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">比较开启采集前后可验证的历史原件及新授权试次，并核对同次执行可比字段</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">旧原件字节及验签结果不变，现有受理与执行版本检查继续生效，缺证据不提升评分可信度，普通诊断无评测数据</span></li></ul>
+<h4 id="p3-a20" class="scn">Scenario: AT-RV-12 容量与回退</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两副本完成采集关闭、开启、过载、关闭回退的对照试验</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">平台错误率不超过 0.1%，稳态整轮 p95 增幅与吞吐下降均不超过 5%，过载有界拒绝，停压排空，新采集关闭后已封存版本仍可读，指标无逐轮标识</span></li></ul>
+<h3 id="p3-a21" class="req">Requirement: 不可变组件内容与受控比较</h3>
+<p>系统 MUST 按租户和组件独立登记受控内容、类型、格式与摘要，排除凭证、个人信息、对话与实际调用载荷。版本列表及详情仅显示元数据。正文读取 SHALL 复用普通诊断身份并校验两轮归属，无需额外账号白名单，支持查看单个组件和对比内容。</p>
+<h4 id="p3-a22" class="scn">Scenario: AT-RV-15 按内容登记</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">多副本复用装配、修改一个受控字段或使用大于诊断预算的模板</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">相同租户和组件内容只登记一次，保留静态模板的空白和配置的类型，清单不重复存正文。新内容有独立摘要，旧轮次仍能读取原内容。动态词库采用实际加载版本，外部不可得的内容保持未知</span></li></ul>
+<h4 id="p3-a23" class="scn">Scenario: AT-RV-16 逐项比较</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">普通登录账号查看一个组件或交换两条普通轮次的对照顺序</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">文本返回逐行增删，结构化内容返回字段路径、旧值和新值，区分空值和缺项。支持组件新增、移除和未变。历史缺正文、格式不兼容、证据缺失或损坏不得误报相同或删除</span></li></ul>
+<h4 id="p3-a24" class="scn">Scenario: AT-RV-17 正文访问与脱敏</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">未登录用户、普通诊断账号或越权请求读取内容</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">未登录返回 401。普通登录账号可按需查看本租户可见普通轮次的脱敏组件正文和差异。任一轮不可见时不返回另一侧内容。仅能读取所属快照或实际词库的内容，响应禁止缓存，界面按文本展示，日志不记录原文</span></li></ul>
+<h3 id="p3-a25" class="req">Requirement: 按实际装配浏览版本中心</h3>
+<p>普通内部账号 SHALL 在平台内直接浏览本租户普通 Agent 版本、组件历史和运行记录。所有数据 MUST 来自真实快照、执行绑定及使用证据，不从最近一轮猜测整个版本的调用、生产状态或评测得分。</p>
+<h4 id="p3-a26" class="scn">Scenario: AT-RV-18 版本列表与运行下钻</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">两个副本执行了多个普通轮次和多种装配</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">同一装配仅列一行，提供稳定标识、首次及最近运行时间、绑定次数和完整封存次数。按版本查看分页运行记录并能跳到对应诊断，缺失使用证据不当作未调用</span></li></ul>
+<h4 id="p3-a27" class="scn">Scenario: AT-RV-19 组件历史与直接对比</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户从组件历史选择修订并查看引用，也可直接选择两个版本交换比较</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">无需提供轮次 ID 即可追溯引用、查询实际使用轮次并对比装配与受控正文。只显示装配增删变化，不由静态版本推断实际调用情况</span></li></ul>
+<h4 id="p3-a28" class="scn">Scenario: AT-RV-20 版本中心权限</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">普通登录账号查看可见版本的正文或对比，或请求未登录、跨租户、属于评测或任一侧不可见</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">同租户可见的普通版本可直接读取脱敏正文与差异，沿用诊断身份、配额、审计和禁缓存。单侧越权不得返回另一侧数据。相同摘要不能跨租户读取</span></li></ul>
+<h3 id="p3-a29" class="req">Requirement: 配套评测的关联与授权</h3>
+<p>系统 SHALL 按评测执行时同实例的普通装配、实际评测装配和专用授权范围提供独立的批次投影。系统 MUST 禁止通过构建号、邻近时间或当前装配推测历史关联。</p>
+<h4 id="p3-a30" class="scn">Scenario: AT-RV-21 记录配套装配并按版本反查批次</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">同一制品的两个副本装配不同，分别执行普通和评测轮次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">按普通快照只返回配套的批次，按执行代次去重，提供实际绑定、完整封存与有效期内已签发数量。普通轮次、旧空关联和执行编号不符的记录均不得计入</span></li></ul>
+<h4 id="p3-a31" class="scn">Scenario: AT-RV-22 专用授权及依赖故障</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">未获得评测摘要权限、跨租户、授权撤销、猜测批次、工作台不可用或回执失效</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">不泄露不可见批次和任一侧分数，普通版本查询仍可独立工作。只返回必要的评测汇总，不返回题答、原件、身份或专用轮次</span></li></ul>
+<h3 id="p3-a32" class="req">Requirement: 可信判分与同口径比较</h3>
+<p>系统 SHALL 只读取评测工作台实际首判并按本地试次和签名原件核验。系统 MUST 分列通过、失败、无法判定和错误，缺少可评分项时不得显示零分。</p>
+<h4 id="p3-a33" class="scn">Scenario: AT-RV-23 读取工作台首判</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">请求已关联的评测报告</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">完整批次逐项核验签名、版本、主体和执行引用。批次未完成、混装、缺项、重放或漂移时不显示成绩。通过率分母仅为 PASS 加 FAIL，展示分母和未计分数</span></li></ul>
+<h4 id="p3-a34" class="scn">Scenario: AT-RV-24 对照版本的评测结果</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">选择两个版本的两个已核验批次</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">同一用例、修订、重复次数和判分配置，且两侧均完整可评分时才计算百分点差。其他情况说明不可比，支持返回组件差异</span></li></ul>
+<h3 id="p3-a35" class="req">Requirement: 组件内容按使用者的阅读顺序展示</h3>
+<p>版本管理和运行诊断 SHALL 优先呈现可读配置、规则和改动，支持按需核对已授权的完整原文，不重新推断执行结果。</p>
+<h4 id="p3-a36" class="scn">Scenario: AT-RV-25 阅读安全规则和组件配置</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">从版本或轮次查看输入、输出守卫或其他组件内容</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">守卫先展示开关、拦截提示、检查范围和规则说明，区分直接拦截与需要复核，支持按处理方式筛选和展开匹配细节。其他配置以字段和值展示，文本保留换行。手机和桌面均可查看完整原文与摘要，默认不展开技术信息</span></li></ul>
+<h4 id="p3-a37" class="scn">Scenario: AT-RV-26 阅读内容差异</h4>
+<ul><li class="gwt gwt-w"><span class="kw">WHEN</span><span class="txt">用户对比两个版本或两次运行的组件内容</span></li><li class="gwt gwt-t"><span class="kw">THEN</span><span class="txt">展示明确的对比方向和各侧取值，已知字段带中文名称及适用单位，可追溯原始路径和双方完整内容。保留文本行号、缺项与空值的区别，内容缺失不得显示为未变化</span></li></ul>
+</section>
+<section class="part" id="part4">
+<div class="part-head"><div class="part-name">实施与验收清单</div><div class="part-src">openspec/changes/r4-agent-runtime-versioning/tasks.md</div></div>
+<h2 id="p4-a1">1. 装配和单轮查询</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">1.0 AT-RV-01、AT-RV-14 新增独立版本表和采集开关。判据为同租户同装配跨副本并发仅一份快照，每轮绑定唯一，关闭诊断明细后两条 SSE 仍有独立版本证据。</span></li><li class="task"><span class="box"></span><span class="txt">1.1 AT-RV-01 固化清单编码和稳定逻辑键。判据为两个真实副本同装配摘要一致，工具集合顺序变化不影响摘要，模板空白变化能区分。</span></li><li class="task"><span class="box"></span><span class="txt">1.2 AT-RV-02 分离普通与评测运行描述。判据为共端口运行时两套策略不互相覆盖，旧实例执行的轮次由新实例读出仍保留原构建或原缺失原因。</span></li><li class="task"><span class="box"></span><span class="txt">1.3 AT-RV-03 接入主模型传输与单轮详情。判据为两条真实 SSE 路径在原文调试关闭时均可定位决策和实际发生的汇总，详情与执行记录逐项相符。</span></li></ul>
+<h2 id="p4-a2">2. 扩展调用证据和封存</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">2.1 AT-RV-03 绑定旁路与重试。判据为真实复核、压缩、失败重试的节点和出站次数一致，模型计量没有增加或串阶段。</span></li><li class="task"><span class="box"></span><span class="txt">2.2 AT-RV-04 核对并行、直调、拦截和拒绝。判据为领域、工具与分支错配数为零，未派发调用记录为零。</span></li><li class="task"><span class="box"></span><span class="txt">2.3 AT-RV-05 核实词库热更新、检索和工具来源。判据为输入输出实际版本分别可定位，无修订号时不报告远端版本相同。</span></li><li class="task"><span class="box"></span><span class="txt">2.4 AT-RV-06 实施独立封存。判据为超出诊断预算的真实清单与调用证据逐页读回完整，逐项核对摘要和数量，悬空引用为零，迟到前后已存内容不变。</span></li><li class="task"><span class="box"></span><span class="txt">2.5 AT-RV-07 双实例演练重复提交、版本与诊断写入分别超时、核心依赖中断、强杀与优雅停机。判据为逐轮核对终态、执行次数、唯一版本绑定、恢复原因与告警，新增重复外调为零。</span></li></ul>
+<h2 id="p4-a3">3. 双轮比较与验收</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">3.1 AT-RV-08 落地差异查询及面板。判据为两条授权轮次的实际变更、路径与节点跳转可人工复核，互换对照后增删方向反转。</span></li><li class="task"><span class="box"></span><span class="txt">3.2 AT-RV-09 核对历史兼容。判据为未采集旧版、版本写入不完整与格式不兼容样本均无虚假 SAME 或虚假删除。</span></li><li class="task"><span class="box"></span><span class="txt">3.3 AT-RV-10 验证权限、隐私、审计和限流。判据为两个普通租户与专用评测身份的单轮和双轮请求符合状态矩阵，混合查询无局部返回，接口、存储、页面、日志和指标无泄漏。</span></li><li class="task"><span class="box"></span><span class="txt">3.4 AT-RV-11 对账原协议与新旧试次。判据为既有原件无改写，同次构建、主提示组合、词库与可证明的模型证据核对一致，既有拒绝与缺报语义不变。</span></li><li class="task"><span class="box"></span><span class="txt">3.5 AT-RV-12 按设计第 7 节执行容量、过载和回退。判据为归档吞吐、分位数、原始分母、缺失量、字节分布、池和堆曲线，明确实测是否达标。</span></li></ul>
+<ul><li class="task done"><span class="box"></span><span class="txt">3.6 AT-RV-13 在隔离验收环境核对诊断清理前后的版本。判据为跨副本读取的版本详情与差异结论保持一致，诊断正文不可读，版本记录无级联删除。</span></li></ul>
+<h2 id="p4-a4">4. 每批交付前重跑</h2>
+<ul><li class="task"><span class="box"></span><span class="txt">4.1 执行 R1 tasks 第 11 组。判据为逐项登记注释、静态检查、Lombok、无替身、无 JVM 共享态、失败策略、幂等、隐私、需求追溯和文档同步证据。</span></li><li class="task done"><span class="box"></span><span class="txt">4.2 执行 openspec validate --all --strict 和 python3 tools/render-docs.py --check。判据为两条命令退出码均为 0，每个 AT-RV 编号均有任务映射。</span></li><li class="task"><span class="box"></span><span class="txt">4.3 汇总真实验收。判据为每个场景关联同编号测试或运行记录，区分端到端、局部、未验证。无真实契约或容量不足的项目保留未勾选。</span></li></ul>
+<h2 id="p4-a5">2027-01-02 首批实现与实测</h2>
+<p>分支 <code>feat/r4-agent-runtime-versioning</code>。版本登记、运行采集和对比接口随现有应用部署，复用平台权限与诊断面板。没有独立发布服务或流水线适配器。</p>
+<h3 id="p4-a6">启用与回退</h3>
+<ol><li>先让平台 Flyway 执行 V19，正文版本还需 V20。原有轮次不会回填。普通部署可选注入 <code>AICS_VERSIONS_REVISION</code> 表示构建提交，运行 JAR 的摘要由进程读取。开发目录不能证明制品时显示未知。</li><li>设置 <code>AICS_VERSIONS_ENABLED=true</code> 后启动目标副本。默认关闭。诊断管理查询沿用原权限开关和账号，<code>AICS_DIAGNOSTICS_CAPTURE=false</code> 不会关闭版本写入。获准使用诊断的普通内部账号只能看本租户普通轮次的安全投影。</li><li>在「诊断面板 → 运行版本」输入排查轮次号。对照号可选，左边是对照轮次，右边是排查轮次。可以交换两轮查各自调用记录。有对应诊断树时可定位节点。</li><li>停采时关闭版本开关并按原程序排空在途执行，读端和历史表保留。版本无自动过期或诊断预算裁剪。首批 V19 只保存来源、摘要和受控标识。后续 V20 见第 5 组，历史缺失正文需回查归档。进程中断可能只留下 PARTIAL 绑定，未封存的尝试不能恢复。</li></ol>
+<h3 id="p4-a7">验收记录</h3>
+<p>本机隔离 MySQL 新库执行 Flyway，独立 Redis，两个相同 JAR 实例，一个开启诊断明细，一个关闭。使用原有真实账号、本机 MCP 发现、知识服务与模型。试验后清理临时库及进程，未改原库配置。可重复的接口用例见 <code>src/test/diagnostics/verify_versions.py</code>，与同目录 verify_live 共用本机地址和账号环境变量。验收环境要求同装配、已开启版本和知识服务。</p>
+<table>
+<thead>
+<tr><th>编号</th><th>程度</th><th>观察与剩余工作</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-RV-01、AT-RV-14</td><td>端到端</td><td>两副本首次并发合并式受理、分离式跨副本重放及订阅，前三轮一份快照、三个独立代次。关闭诊断明细的实例两种入口均有调用证据。相同装配前五轮共用一份快照。</td></tr>
+<tr><td>AT-RV-02</td><td>局部</td><td>第二实例修改 focusTurns 重启，仅 routing.policy 变化，读取旧版本与之前一致。普通与评测通道隔离有编码测试，同端口真实授权评测和异构制品待测。</td></tr>
+<tr><td>AT-RV-03、AT-RV-04、AT-RV-05</td><td>局部</td><td>硬拦截只有输入守卫，普通问候有决策，退货政策问题经过历史恢复、决策、知识检索、汇总与输入输出词库。首次验收中一次检索记录 5 个授权文档标识，复测发生两次检索并分次记录，供应商模型版本和知识索引为 UNPINNED。复核、压缩、热更新、并行领域、直调、授权拒绝与真实重试待核。</td></tr>
+<tr><td>AT-RV-06、AT-RV-09</td><td>局部</td><td>真实调用和组件按每页 20 条合并后与整页一致。RuntimeVersionTest 验证 401 次尝试的编码超过诊断预算、晚到回调、空版本、未知格式、未封存和词库漂移。超大真实清单持久化及历史样本仍待验。</td></tr>
+<tr><td>AT-RV-07</td><td>局部</td><td>跨副本同键受理返回同一轮次。写入超时、核心依赖故障、强杀与在途停机演练未做。</td></tr>
+<tr><td>AT-RV-08</td><td>局部</td><td>实测路径差异、单项路由配置改变及桌面 1250 与移动 390 像素视口。真实组件增删方向和有明细时的节点定位待核。</td></tr>
+<tr><td>AT-RV-10</td><td>局部</td><td>未登录 401、缺少对照 404、授权返回 no-store。跨租户与专用评测身份矩阵、审计与限流压力待核。</td></tr>
+<tr><td>AT-RV-11、AT-RV-12</td><td>未验证</td><td>未使用真实签名试次做新旧对账，未执行设计第 7 节正式容量、过载及回退试验。</td></tr>
+<tr><td>AT-RV-13</td><td>端到端</td><td>隔离库移除一条诊断记录后，另一副本读出的单轮版本与双轮差异响应和清理前逐项相等。已清理的执行树不可读，浏览器交换两轮均无失效节点链接。</td></tr>
+</tbody>
+</table>
+<h3 id="p4-a8">R1 第 11 组复核</h3>
+<ul><li>11.1 至 11.3 已核对新增类型、关键分支、显式租户与凭证字段。JDK 21 离线 Maven 测试 342 项全部通过，跳过 0。打包成功，<code>python3 tools/check-pmd.py</code> 全仓报告问题 0，执行错误 0。</li><li>11.4 至 11.7 真实依赖验收与纯算法测试分开。组件、清单、绑定和尝试均落 MySQL，轮内记录器不跨请求共享。观察双副本唯一绑定与重放，故障和停机部分仍按 AT-RV-07 保留未完成。</li><li>11.8 至 11.10 V19 表和摘要投影不采集用户输入、工具参数或模板原文。完整隐私矩阵保留在 AT-RV-10。验收编号对应上表，跨组缺项不勾选。OpenSpec 严格校验 8 项通过，14 个场景均有任务映射，HTML 与 Markdown 同步。</li></ul>
+<h2 id="p4-a9">5. 组件内容与差异</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">5.1 AT-RV-15 新增兼容迁移与受控内容登记。判据为同租户两副本去重、旧版本保持不变、超过诊断预算的真实模板读回一致。</span></li><li class="task done"><span class="box"></span><span class="txt">5.2 AT-RV-16 新增正文查看与差异计算。判据为逐行文本、字段路径、增删反转、空值、旧格式与损坏内容均有断言，浏览器可查看实际变更。</span></li><li class="task done"><span class="box"></span><span class="txt">5.3 AT-RV-17 正文读取沿用普通诊断可见范围。判据为未登录、跨租户及混合轮次被拒绝，同租户读取 no-store，元数据与日志不含正文，密钥不入库。</span></li></ul>
+<h3 id="p4-a10">2027-01-02 组件正文验收记录</h3>
+<p>以下为白名单撤销前的历史验收记录。新版判据见第 8 组。初版 V20 正文读取要求 <code>AICS_VERSIONS_READERS</code> 显式列出可信的 <code>租户ID:账号ID</code>。空配置保留原诊断功能，不能读正文。登录后在「诊断面板 → 运行版本」按轮次查单个组件或比较两轮，正文加载和摘要分页分开。</p>
+<table>
+<thead>
+<tr><th>编号</th><th>验收方式与结果</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-RV-15</td><td>端到端。临时 MySQL 执行 V19、V20，两副本并发首次登记产生一份清单。静态组件均有内容，清单中无 content 字段。隔离部署使用重复平台既有拦截文案构造大配置，经实际守卫装配、落库与接口读取，guard.input 正文 52,320 字节，blockText 与输入逐字相同。第二副本变更模板并重启后，订单配置两份，主模型仍一份，老轮次不变。真实问候轮次可读实际守卫词库。</td></tr>
+<tr><td>AT-RV-16</td><td>端到端及局部。两次运行相差 prompt.role.ORDER、prompt.domain.ORDER 和 routing.policy，字段差异只有 /focusTurns。交换两轮验证原文和行级增删。真实浏览器 1250 与 390 像素视口打开内容差异，无水平溢出。ComponentDiffTest 覆盖换行、空白、重复行、字段路径转义、空值与缺项、类型、同一内容、整件增删、旧版未知、损坏拒绝。未在存量生产数据库做升级演练。</td></tr>
+<tr><td>AT-RV-17</td><td>端到端及局部。隔离库新建第二租户和临时账号，真实 BCrypt 登录和 SSE 受理。相同清单摘要下跨租户正文、两种方向的混合对照均 404，无另一侧正文。未授权副本 403，授权返回 no-store。元数据未带出模板，两个副本日志未命中修改后的模板，已配置凭证未出现在组件正文中。纯函数另测嵌套凭证和端点脱敏。</td></tr>
+</tbody>
+</table>
+<p>接口复测脚本为 <code>src/test/diagnostics/verify_component_content.py</code>，纯函数测试为 <code>ComponentDiffTest</code>。本轮使用本地真实模型和 MCP，未启动知识服务，隔离环境关闭知识检索、独立蒸馏和企微，未验证接入知识服务时的 V20 配置。临时数据库及进程已清理。没有修改现有 7070 服务、业务环境文件或旧版 SQL。</p>
+<h3 id="p4-a11">本批 R1 第 11 组复核</h3>
+<ul><li>11.1 至 11.3 检查新增类型、关键分支与凭证字段。正文对象不在 toString 展开，清单序列化排除正文。JDK 21 离线打包成功，PMD 报告 0 项、执行错误 0。</li><li>11.4 至 11.7 真实 MySQL、Redis、登录、双实例、浏览器验证。正文按租户及组件指纹去重，静态装配与 matcher 描述均不可变。两轮鉴权通过后才加载正文，未知版本不回填。正式压测与故障演练仍见 2.5 和 3.5。</li><li>11.8 至 11.10 安全证据见 AT-RV-17。离线全仓 347 项测试通过，0 跳过。17 个验收场景均映射到任务，严格校验与 HTML 同步检查通过。</li></ul>
+<h2 id="p4-a12">6. 平台内版本中心</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">6.1 AT-RV-18 两副本同装配去重，绑定次数和封存数与数据库一致，稳定翻页，运行记录能跳到诊断。</span></li><li class="task done"><span class="box"></span><span class="txt">6.2 AT-RV-19 从真实静态清单查组件历史、反查引用版本和使用记录。无轮次号直接对比两版本并交换，正文与字段变化符合实际。</span></li><li class="task done"><span class="box"></span><span class="txt">6.3 AT-RV-20 复核未登录、越权、混合查询、同租户正文读取、no-store 与共享配额，桌面和移动端入口可用。</span></li></ul>
+<h3 id="p4-a13">2027-01-02 版本中心验收记录（撤销正文白名单前）</h3>
+<p>在隔离 MySQL 新库执行 V19、V20，使用独立 Redis 和两个应用实例，连接真实模型、MCP 和知识服务。通过真实账号登录与 SSE 受理生成版本和运行数据。专项接口复测见 <code>src/test/diagnostics/verify_catalog.py</code>。</p>
+<table>
+<thead>
+<tr><th>场景</th><th>端到端证据</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-RV-18</td><td>两副本首次并发产生同一快照和两份绑定。修改第二副本装配并重启，主租户两个快照分别绑定 3、2 轮，绑定与完整封存数和数据库一致。每页一条时两页记录不同，浏览器可从版本运行记录进入对应诊断。</td></tr>
+<tr><td>AT-RV-19</td><td>无需轮次号即可比较两份装配。变更为 prompt.role.ORDER、prompt.domain.ORDER 和 routing.policy，配置字段 /focusTurns 从 5 变为 6。交换基线后正文左右互换。按角色修订反查引用版本，按 prompt.decision 筛选后仅保留有真实调用的轮次。未将静态引用当作调用。</td></tr>
+<tr><td>AT-RV-20</td><td>未登录返回 401，未授权正文返回 403。另一租户有相同清单摘要，跨租户详情、运行、混合对比和正文仍返回 404。受控响应 no-store，触发配额返回 429，窗口恢复后可继续查询。浏览器 1250 与 390 像素视口实测侧栏、历史、对比及诊断跳转，13 个静态资源路径通过缓存校验。</td></tr>
+</tbody>
+</table>
+<p>补充验证了接入知识服务时的 V20。合并 SSE 及分离提交与订阅均记录决策、检索和汇总，检索策略启用，知识索引没有可固定的修订号，保留 UNPINNED。未启用专用评测、企微、独立蒸馏及 Kafka 消费，专用评测身份、存量升级、故障及容量等未覆盖项仍按原任务跟踪。验收后清理临时库与进程。</p>
+<h3 id="p4-a14">版本中心 R1 第 11 组复核</h3>
+<ul><li>11.1 至 11.3 复核新增类型、方法、关键分支和敏感字段。未新增凭证字段，正文沿用受控接口。JDK 21 离线打包成功，PMD 报告 0 项、执行错误 0。</li><li>11.4 至 11.7 真实依赖双副本取证见上表。复用已有持久化数据，无新增全局内存状态或登记写入。分页结束清理上下文，单侧不可见时拒绝整次查询。故障注入与正式压测留在 2.5、3.5。</li><li>11.8 至 11.10 隔离验收库组件正文未检出配置凭证，应用日志未命中变更模板。全仓 348 项测试通过，含 5 条架构规则，0 跳过。20 个场景映射到任务，严格校验与 HTML 同步检查通过。</li></ul>
+<h2 id="p4-a15">7. 版本关联离线评测</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">7.1 AT-RV-21 双实例同制品不同装配，配套关联与真实执行逐项对账，跨实例查询结果一致。</span></li><li class="task done"><span class="box"></span><span class="txt">7.2 AT-RV-22 复核普通权限、专用身份、批次越权、撤权、失效与依赖故障。普通诊断仍隔离。</span></li><li class="task done"><span class="box"></span><span class="txt">7.3 AT-RV-23 实际工作台报告与本地签名、执行引用、计分分母对账。拒绝缺件、漂移和混装。</span></li><li class="task done"><span class="box"></span><span class="txt">7.4 AT-RV-24 两个真实版本的批次对比，验证差值方向、不可比和页面跳转。</span></li></ul>
+<h3 id="p4-a16">2027-01-02 版本与评测联调记录</h3>
+<table>
+<thead>
+<tr><th>场景</th><th>验证程度与证据</th></tr>
+</thead>
+<tbody>
+<tr><td>AT-RV-21</td><td>执行关联端到端。隔离客服 MySQL 迁至 V21，两个应用实例共用独立 Redis，使用既有有效评测授权及登录账号。两个副本使用同一 JAR，第二副本变更领域提示与路由参数。每副本各受理一轮普通 SSE 及一轮 AICS-EVAL/1 专用请求，复投命中原轮，跨副本读取 SSE 终帧和签名原件。两个普通快照各命中一批、一条绑定、一份封存和一份未过期签名，交叉查批次返回 404。临时库中变更执行编号及置空配套摘要后查询均排除对应记录。</td></tr>
+<tr><td>AT-RV-22</td><td>权限与降级端到端。未登录 401、同租户未授权及专用身份 403、评测快照和错误批次 404、对照参数缺失 400、混合对照 404。隔离库撤权后 403，普通快照仍可查。过期后已签发可用数归零，装配及完整数各一，报告 409。请求实际工作台未持有的批次，工作台返回 404，版本服务 503 且无分数。1250 和 390 像素浏览器通过详情、配套批次、选择对照、不可用提示和无水平溢出断言。</td></tr>
+<tr><td>AT-RV-23</td><td>局部联调。只读访问既有工作台 8091 的三个真实历史批次，并用客服原库对应的签名原件直接运行同一核验器。1aba88d8 和 9356e6a3 各有一条 PASS，285f7c2c 一条 UNKNOWN，计分数为零。重复提交同一原件、篡改原件副本、将工作台投影标为重放均被拒绝。未修改原件、回填或给旧批次分配普通快照。受限报告的 answer 可为空，已按真实投影约定核验执行引用。</td></tr>
+<tr><td>AT-RV-24</td><td>局部联调。前两个历史批次同口径，互换均可比。与第三批次交叉比较因用例不同拒算差值。含未知样本的批次自比为 INCOMPLETE。VersionEvaluationTest 另测 75% 与 50% 互换为 ±25 个百分点、计分分母、权限隔离与半配置拒绝。</td></tr>
+</tbody>
+</table>
+<p>首次验收时两组真实数据没有交集。隔离副本上的新试次由专用协议直接受理，不在工作台创建任务。工作台旧批次执行时尚无 V21 配套记录。因而未完成从工作台派发到两个新版本、生成首判并从版本中心查看成功报告的全链路验收。当时 7.3 和 7.4 尚未完成，后续补验见下文。新增 <code>src/test/diagnostics/verify_version_evaluations.py</code> 支持已有两套配套数据时只读复测，本次运行了其中的跨副本批次检查。未替换已运行的 7070 制品或修改工作台和业务环境文件。</p>
+<h3 id="p4-a17">版本与评测 R1 第 11 组复核</h3>
+<ul><li>11.1 至 11.3 新增类、方法、权限与故障分支复核。工作台密码排除字符串输出，契约投影不含问答和凭据。JDK 21 离线打包成功，PMD 违规和执行错误均为 0。</li><li>11.4 至 11.7 实际数据库、Redis、授权、MCP、知识服务及工作台。输入为真实守卫拦截场景，新试次未验证主模型判分。评测重复提交及跨副本读取见 AT-RV-21，权限、缺项和到期见 AT-RV-22。无新增共享内存状态，临时实例及库已清理。压测、强杀及存量业务库升级未演练。</li><li>11.8 至 11.10 批次接口只投影受控字段，诊断 no-store，签名原件不外发。全仓 352 项测试通过，0 跳过，含 5 项架构检查和新增 4 项单元测试。24 个场景映射到任务，OpenSpec 严格校验及 HTML 同步检查通过。</li></ul>
+<h2 id="p4-a18">8. 正文可见范围与普通诊断一致</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">8.1 AT-RV-17、AT-RV-20 在 7070 使用未配置正文白名单的普通登录账号，从版本管理和轮次诊断读取提示词及对比。核对未登录 401、不可见对照 404、正文 no-store、评测报告仍独立授权。</span></li></ul>
+<h3 id="p4-a19">2027-01-02 本机 7070 部署复核（8.1 局部验证）</h3>
+<ul><li>R5.2 制品 <code>e3299b52</code>。保留原制品并校验客服库 25 张表的压缩备份。原库 V18 升至 V21，三条迁移成功，readiness 返回 UP。本次进程启用版本采集，未配置正文白名单，未修改 .env。</li><li>浏览器使用普通账号登录，侧栏进入版本管理，Agent 版本、组件历史查询、版本对比表单和诊断面板的运行版本弹窗均可见。版本列表返回 200。两个正文入口均在未登录时返回 401，在已登录查询不存在的目标时返回 404。未获评测授权时批次接口返回 403。</li><li>首次部署时没有已采集的普通版本。未提交问答或回填旧轮次。真实提示词内容、双侧差异、混合对照和正文成功响应的 no-store 仍需有可见快照后复测，当时 8.1 尚未完成，后续补验见下文。</li><li>第 11 组复核覆盖变更处的注释、分层、配置、脱敏、审计、租户过滤、共享存储与文档同步。JDK 21 离线打包，352 项测试通过，无跳过，含 5 项组件差异测试。PMD 无违规或执行错误，OpenSpec 严格校验和 HTML 一致性检查通过。本次没有重跑多副本、压测和故障演练。</li></ul>
+<h3 id="p4-a20">2027-01-02 17:10 原库双版本评测闭环验收（7.3、7.4、8.1）</h3>
+<p><strong>验收通过。</strong> 使用当前分支制品 <code>e3299b52</code>（JAR 摘要前缀 <code>a0ea02347ffb</code>）、客服 7070 和工作台 8091，原库分别为 ai_cs_platform V21、agent_eval_platform V34。工作台执行目标为 <code>585f843e-068b-11f2-a8f8-116ceb56eea6</code>，两次都从工作台预检、正式提交并读取完成报告。用例 <code>ef9b789c-1107-4880-93b1-1ecfd7c51c5e</code> 修订 1，模式 EXPLORATION，各执行一次。判分策略 aics-criteria-v3/aics-metrics-v1。两个批次均有模型裁判记录。</p>
+<table>
+<thead>
+<tr><th>项目</th><th>对照 A</th><th>排查 B</th></tr>
+</thead>
+<tbody>
+<tr><td>普通快照 / 普通轮次</td><td>#2 / 1417</td><td>#3 / 1419</td></tr>
+<tr><td>配套评测快照 / 评测轮次</td><td>#1 / 1418</td><td>#4 / 1420</td></tr>
+<tr><td>工作台批次</td><td><code>13a8352e-fa4c-4f86-99d7-f0bc96d84c23</code></td><td><code>c9b196d0-8a08-4779-b0a5-c8fef7256f32</code></td></tr>
+<tr><td>试次</td><td><code>5465bf77-588a-4372-8086-b3ebd5fba322</code></td><td><code>3c98d27b-cd27-468f-8aa1-45f88fa574cd</code></td></tr>
+<tr><td>普通装配摘要前缀</td><td>8eca35b20e59</td><td>86ede63b5c84</td></tr>
+<tr><td>计划摘要前缀</td><td>e7977c05e8d0</td><td>fd7d476b21e4</td></tr>
+<tr><td>routing.policy 的 /focusTurns</td><td>5</td><td>6</td></tr>
+<tr><td>批次 / 试次 / 版本核验</td><td>DONE / DONE / MATCH</td><td>DONE / DONE / MATCH</td></tr>
+<tr><td>评测侧模型调用 / 计分数 / 首判</td><td>2 / 1 / PASS</td><td>2 / 1 / PASS</td></tr>
+</tbody>
+</table>
+<ul><li><strong>AT-RV-23 端到端。</strong> 4 条轮次均 SUCCEEDED、版本绑定 COMPLETE。两份评测分别核对工作台批次、试次、客服执行编号、签名原件、清单摘要和配套装配。版本中心返回的首判与工作台报告逐条相符，均为通过 1、失败 0、未知 0、错误 0。用已部署制品的核验器在只读原件副本上验证缺件、重复、重放、执行编号偏移、原件篡改、跨版本清单混装均拒绝。未修改存量记录。</li><li><strong>AT-RV-24 端到端。</strong> 两份签名清单只有 routeDigest 改变。版本中心返回 COMPARABLE，正反向均相差 0.00 个百分点，换向后两侧批次与计数交换。改用此前不同用例的真实批次 <code>a3e2af6b</code> 返回 DIFFERENT_CRITERIA 且不计算差值。Chrome 在 1250 和 390 像素视口完成选择两批、交换、返回组件差异和打开 /focusTurns，无横向溢出。单题单轮验证的是闭环，无法据此评估多轮路由效果、稳定性或发布安全性。</li><li><strong>AT-RV-17、20 端到端补验。</strong> 普通账号在无正文白名单配置下，从快照和轮次两个入口读取订单角色模板并对比，均为 SAME。路由策略只变化 /focusTurns。成功响应 no-store，未登录 401，不可见对照 404。普通账号查专用轮次 404，混用批次与错误快照 404。</li><li><strong>运行恢复。</strong> 仅在本机回环验收进程短时向普通测试账号开放配套评测摘要，通过已有工作台账号执行只读查询。切换前后检查无在途工作，优雅重启 7070，未重启 8091。恢复后重新预检得到 A 的原计划摘要，readiness 为 UP，企微重新订阅成功，临时评测授权撤销，两个报告入口均返回 403。未改两仓 .env、账号授权表或工作台源码。两份新批次和对应普通运行按原策略保留。</li></ul>
+<p>本轮第 11 组复核沿用当前提交的分层、注释与敏感字段设计，无业务代码修改。JDK 21 离线定向回归 22 项全部通过，含 5 条架构规则，PMD 违规及执行错误均为 0。采用真实服务，无新增内存状态，未新增凭据、问答或签名原文到仓库。OpenSpec 严格校验、24 个场景任务映射及 HTML 同步检查通过。未重跑全仓、压测或故障演练。本机截图及去除原文的批次对账记录在忽略目录 <code>target/verified-runtime/acceptance-20270102-1706/</code>。</p>
+<h2 id="p4-a21">9. 组件内容阅读体验</h2>
+<ul><li class="task done"><span class="box"></span><span class="txt">9.1 AT-RV-25 从版本管理和运行诊断查看真实规则、配置及文本，核对筛选、原文、移动布局。</span></li><li class="task done"><span class="box"></span><span class="txt">9.2 AT-RV-26 核对真实配置差异的方向、字段名、取值和两侧原文。</span></li></ul>
+<h3 id="p4-a22">2027-01-02 组件阅读验收与第 11 组复核</h3>
+<ul><li><strong>真实接口与浏览器联调。</strong> Chrome 仅替换版本管理和诊断页面的静态资源，用 JDK 21 与 Maven 生成的 HTML、脚本和样式访问本机 7070。登录、版本、轮次和内容请求均由原服务处理。连续读取遇到 429 后页面按既有策略重试成功。未替换运行包或修改鉴权。</li><li><strong>AT-RV-25。</strong> 桌面 1250 和窄屏 390 像素，版本 #3 与轮次 #1419 的输入规则共 11 条，直接拦截 3 条，需要复核 8 条。逐条核对顺序及说明，验证分类筛选、匹配表达式、原始数据展开和无横向溢出。另查输出守卫、主模型、公共提示词、历史恢复与真实工具参数入口。提示词逐字符等于原文。</li><li><strong>AT-RV-26。</strong> 版本 #2 到 #3 与轮次 #1417 到 #1419 显示追问对象保留轮数从 5 轮变为 6 轮，交换版本后为 6 轮到 5 轮。核对两侧原文和字段路径。浏览器回归脚本为 <code>src/test/diagnostics/verify_component_reader.py</code>，本次参数为 <code>2 3 1417 1419</code>。本机预览保存于忽略目录 <code>target/verified-runtime/component-reader-20270102/</code>。</li><li><strong>局部验证。</strong> JDK 21 离线定向回归 22 项通过，包含内容差异和架构规则，PMD 违规和执行错误均为零。复核中文注释、纯文本输出和关闭清空逻辑。未改 Java、共享状态、业务决策、接口、存储或日志。26 个场景均有任务映射。未重跑全仓、部署后浏览器缓存升级、故障和多实例演练。真实双侧文本增删及缺失内容未在本轮浏览器验收中覆盖。</li></ul>
+</section>
+
+<div class="footer">
+生成时间：2027-01-02 17:29:38 ｜ 事实源：<code>openspec/changes/r4-agent-runtime-versioning/</code> ｜
+渲染器：<code>tools/render-docs.py</code>（零第三方依赖）
+</div>
+</main>
+</div>
+</body>
+</html>

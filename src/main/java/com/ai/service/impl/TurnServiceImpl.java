@@ -77,6 +77,7 @@ public class TurnServiceImpl implements TurnService {
     private final SessionLease sessionLease;
     private final TurnRateLimiter rateLimiter;
     private final HarnessAgentRuntime agentRuntime;
+    private final com.ai.service.RuntimeVersionService runtimeVersions;
     private final RecalledIdsCodec recalledIdsCodec;
     private final AiCsProperties properties;
     private final InputGuardService inputGuardService;
@@ -294,6 +295,7 @@ public class TurnServiceImpl implements TurnService {
         Long knowledgeDiagSessionId = null;
         // 2026-12-12 修复 3：看门狗在轮次执行期持续续租，防止超过租约 TTL 后被另一实例接管
         SessionLease.Watchdog leaseWatchdog = null;
+        TurnTrace.Scope versionScope = null;
         try {
             // 恢复 traceId 到执行线程 MDC，保证异步日志能串起同一条链路
             TraceContext.setTraceId(traceId);
@@ -356,6 +358,9 @@ public class TurnServiceImpl implements TurnService {
             //      TenantContext 已恢复（诊断落库需要租户身份），且不阻塞 HTTP 线程。
             //      多轮窗口（D-GM-4）：SUSPICIOUS 复核附带最近 N 轮摘要（组装在 service 层，
             //      guard 包收 DTO；查询失败组装器内部降级为空表）
+            // 只在执行权 CAS 成功后绑定真实通道。诊断明细关闭时版本仍独立记录。
+            versionScope = runtimeVersions.begin(turnId, agentRuntime.manifest(admission != null),
+                    admission == null ? null : agentRuntime.manifest(false));
             var contextSpan = TurnTrace.current().child("CONTEXT", "装载复核上下文");
             List<String> reviewContext = guardContextAssembler.assemble(sessionId, turnId);
             contextSpan.attr("historyTurns", reviewContext.size()).finish("OK", "历史上下文已准备");
@@ -491,7 +496,10 @@ public class TurnServiceImpl implements TurnService {
             failTurn(turnId, tenantId, e instanceof BizException biz ? biz.getErrorCode().getCode() : ErrorCode.INTERNAL_ERROR.getCode());
         } finally {
             try {
-                // 旧协议在此写入，新协议只在胜出者提交后统一封存。
+                // 清理身份前封存版本，独立事务失败不改变已提交的问答。
+                if (versionScope != null) {
+                    versionScope.close();
+                }
                 // sessionId 为 null 表示本轮在取会话 ID 前就异常了，不可能发生过检索，直接跳过。
                 // 必须在 TenantContext.clear() 之前：诊断落库依赖 MyBatis 租户拦截器读到的身份。
                 try {

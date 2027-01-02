@@ -55,7 +55,8 @@ class ModelExecutionConfigTest {
     private GenerateOptions buildOptions(AiCsProperties props, boolean evaluation) throws Exception {
         HarnessAgentRuntime runtime = new HarnessAgentRuntime(
                 props, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null,
+                new com.ai.config.RuntimeVersionSettings());
         java.lang.reflect.Method m = HarnessAgentRuntime.class
                 .getDeclaredMethod("buildModel", AiCsProperties.Endpoint.class, boolean.class);
         m.setAccessible(true);

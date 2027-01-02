@@ -106,6 +106,10 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
             model.attr("messages", messages.size()).attr("availableTools", schemas.size())
                     .attr("removed", input.messages().size() + 1 - messages.size());
             context.put("diagnostic.model", model);
+            var version = run.finalPass()
+                    ? model.versionCall("SUMMARY", "model.primary", "prompt.common", "prompt.summary")
+                    : model.versionCall("DECISION", "model.primary", "prompt.common", "prompt.decision",
+                            "prompt.capabilities", "prompt.instructions", "routing.policy");
             return next.apply(new ReasoningInput(messages, schemas, input.options()))
                     .doOnNext(event -> {
                         if (event instanceof io.agentscope.core.event.ModelCallEndEvent end) {
@@ -122,7 +126,8 @@ public record RouteMiddleware(RouteTools tools, AiCsProperties.Agent.Routing con
                     .doOnComplete(() -> model.finish("OK", "推理完成"))
                     .doOnCancel(() -> model.finish("INTERRUPTED", "调用取消"))
                     .doOnError(error -> model.finish("FAILED", failureReason(error)))
-                    .contextWrite(c -> c.put(com.ai.diagnostic.TurnTrace.Span.class, model));
+                    .contextWrite(c -> c.put(com.ai.diagnostic.TurnTrace.Span.class, model)
+                            .put(com.ai.agent.VersionRecorder.Call.class, version));
         });
     }
 

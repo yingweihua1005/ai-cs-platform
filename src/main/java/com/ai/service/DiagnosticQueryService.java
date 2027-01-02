@@ -14,6 +14,18 @@ public interface DiagnosticQueryService {
      * @return 当前主体能否查看诊断
      */
     boolean available();
+
+    /**
+     * 版本读操作沿用管理查询的可信身份、限流及脱敏审计。
+     * @param turn 排查轮次号
+     * @param against 可选对照轮次号
+     * @param content 是否请求受控正文
+     * @param <T> 返回投影类型
+     * @param query 通过授权后执行的只读操作
+     * @return 通过授权后的安全投影
+     */
+    <T> T versionRead(long turn, Long against, boolean content,
+            java.util.function.Function<com.ai.common.TenantContext.Identity, T> query);
     /**
      * 当前租户的管理会话分页。
      * @param sessionId 会话编号
@@ -56,4 +68,26 @@ public interface DiagnosticQueryService {
      * @return 临时调试原文或空数组
      */
     JsonNode distillationMessages(long turnId, int seq);
+
+    /**
+     * 版本中心沿用诊断授权和共享查询配额，审计对象为快照。
+     * @param id 快照号，列表为零
+     * @param against 对照快照号
+     * @param content 是否读取正文
+     * @param query 受控查询
+     * @param <T> 安全返回类型
+     * @return 本次授权范围内的投影
+     */
+    <T> T catalogRead(long id, Long against, boolean content,
+            java.util.function.Function<com.ai.common.TenantContext.Identity, T> query);
+
+    /**
+     * 独立记录配套评测审计，沿用管理配额与失败关闭语义。
+     * @param id 当前普通快照
+     * @param against 可选对照快照
+     * @param query 授权范围内的只读操作
+     * @param <T> 安全投影类型
+     * @return 当前账号有权读取的结果
+     */
+    <T> T evaluationRead(long id, Long against, java.util.function.Function<com.ai.common.TenantContext.Identity, T> query);
 }
