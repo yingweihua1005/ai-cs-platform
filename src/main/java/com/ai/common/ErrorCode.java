@@ -20,7 +20,9 @@ import lombok.Getter;
 @Getter
 public enum ErrorCode {
 
-    /** 参数校验失败（400）。 */
+    /** 反馈版本冲突（409）。 */
+    FEEDBACK_CHANGED("AICS-1097", 409, "评价已更新，请刷新后重试"),
+    /** 参数无效。 */
     INVALID_ARGUMENT("AICS-1001", 400, "请求参数不合法"),
 
     /** 未认证（401）：无凭证、凭证过期或伪造。 */

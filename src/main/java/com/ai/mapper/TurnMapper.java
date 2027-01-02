@@ -47,4 +47,22 @@ public interface TurnMapper extends BaseMapper<Turn> {
                 AND updated_at < TIMESTAMPADD(MICROSECOND, -#{ttlMicros}, NOW(6))
             """)
     int expireRoute(@Param("id") long id, @Param("ttlMicros") long ttlMicros);
+
+    /** 仅更新本人成功轮次的预期反馈版本，数据库时间保证首次时间稳定。
+     * @param id 来源轮次
+     * @param user 本人标识
+     * @param stars 满意度星级
+     * @param solved 是否解决
+     * @param version 编辑前的反馈版本
+     * @return 成功更新为一，版本冲突为零
+     */
+    @Update("""
+            UPDATE turn SET feedback_rating=#{stars},feedback_resolved=#{solved},
+              feedback_first_ms=COALESCE(feedback_first_ms,FLOOR(UNIX_TIMESTAMP(NOW(3))*1000)),
+              feedback_ms=FLOOR(UNIX_TIMESTAMP(NOW(3))*1000),feedback_version=feedback_version+1
+            WHERE id=#{id} AND user_id=#{user} AND status='SUCCEEDED' AND feedback_version=#{version}
+            """)
+    int feedback(@Param("id") long id, @Param("user") String user, @Param("stars") int stars,
+                 @Param("solved") boolean solved, @Param("version") long version);
+
 }

@@ -97,4 +97,20 @@ public class TurnController {
                              @RequestParam(defaultValue = "0") long after) {
         return turnStreamService.subscribe(turnId, after);
     }
+
+    /**
+     * 按修订号保存本人对成功回答的评价，重复内容保持幂等。
+     * @param id 来源轮次
+     * @param stars 用户主动选择的一至五星
+     * @param solved 是否解决
+     * @param version 修改前的版本
+     * @return 保存后的轮次和最新反馈
+     * @throws com.ai.common.BizException 轮次不可用、输入错误或并发修改
+     */
+    @PostMapping("/{id}/feedback")
+    public ResponseEntity<ApiResponse<TurnView>> feedback(@PathVariable long id, @RequestParam int stars,
+            @RequestParam boolean solved, @RequestParam long version) {
+        return ResponseEntity.ok(ApiResponse.success(turnStreamService.feedback(id, stars, solved, version)));
+    }
+
 }

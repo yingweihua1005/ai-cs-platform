@@ -46,7 +46,7 @@ public record KnowledgePackResult(
     /**
      * 单个证据块（8083 {@code blocks[]} 元素）。
      *
-     * <p>平台<b>不落库、不改写</b>证据块：{@code content} 只在当轮工具返回值里透传给模型，
+     * <p>诊断节点<b>不落库、不改写</b>单块原文：{@code content} 只在当轮工具返回值里透传给模型，
      * 诊断节点只记 {@code documentId}（见 {@link KnowledgeDiagnostics}），不记正文。
      *
      * @param citation   引用编号（对应 packed 里的 {@code [n]}）；8083 返回的是数字而非字符串
@@ -58,7 +58,7 @@ public record KnowledgePackResult(
      * @param chunkIndex 分块序号
      * @param score      相关性分数
      * @param chars      本块字符数
-     * @param content    正文全文（平台只透传，不改写不落库）
+     * @param content    单块正文，在线质检仅保留整体核实的 packed
      * @param excerpt    摘要片段
      */
     public record Block(

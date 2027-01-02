@@ -36,6 +36,9 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class KnowledgeTools {
 
+    /** 证据不足时模型仍可能看到真实片段，须保留原有的转人工建议。 */
+    private static final String ESCALATE = "ESCALATE";
+
     private final KnowledgeSearchService searchService;
     private final AiCsProperties properties;
 
@@ -85,7 +88,9 @@ public class KnowledgeTools {
             retrieval.blocks(result.blocks());
             retrieval.finish("OK", KnowledgeMetrics.decisionLabel(result.decision()));
             String formatted = format(result);
-            retrieval.returned(formatted);
+            // 仅送达模型的材料可供核查。低置信度保留原判定，拦截结果不作为知识来源。
+            boolean visible = result.answerable() || ESCALATE.equals(result.decision());
+            retrieval.returned(formatted, visible ? result.packed() : null);
             return formatted;
         } catch (KnowledgeUnavailableException failure) {
             retrieval.finish("FAILED", failure.getReason().name());

@@ -166,7 +166,17 @@ public final class TurnTrace {
         return span == null ? Span.NONE : span;
     }
 
-    /** 只保存当轮工具输出指纹，校验后续请求时不保留文本和摘要指纹。 */
+    /** 轮内待确认材料只按工具调用与完整输出的联合指纹匹配，不进入诊断 JSON。 */
+    private final Map<String, String> waitingEvidence = new HashMap<>(8);
+    /** 同一材料多次被模型读取只计一次，保留首次可见顺序。 */
+    private final Set<String> confirmedEvidence = new LinkedHashSet<>();
+
+    /** @return 当轮实际进入模型的知识正文，缺失时返回空值。 */
+    public synchronized String evidence() {
+        return confirmedEvidence.isEmpty() ? null : String.join("\n\n", confirmedEvidence);
+    }
+
+    /** 计算当轮工具输出指纹，避免把不同调用的相同片段混用。 */
     private static String fingerprint(String text) {
         try {
             var sha = java.security.MessageDigest.getInstance("SHA-256");
@@ -185,6 +195,10 @@ public final class TurnTrace {
         synchronized (this) {
             List<ObjectNode> matches = returned.get(key);
             if (!sealed && matches != null && matches.size() == 1) {
+                String packed = waitingEvidence.remove(key);
+                if (packed != null) {
+                    confirmedEvidence.add(packed);
+                }
                 for (var b : matches.getFirst().path(ATTRIBUTES).path(BLOCKS)) {
                     ((ObjectNode)b).put("modelVisible", "CONFIRMED").put("modelSeq", target);
                 }
@@ -277,6 +291,8 @@ public final class TurnTrace {
                 }
             }
             returned.clear();
+            waitingEvidence.clear();
+            confirmedEvidence.clear();
             queries.clear();
             choices.clear();
             String answerType = NORMAL;
@@ -591,8 +607,18 @@ public final class TurnTrace {
             }
         }
 
-        /** 只登记完整工具输出的指纹，用于下一次模型输入核对。 */
+        /** 仅登记输出指纹，供没有可作答知识的调用使用。
+         * @param text 实际工具输出
+         */
         public void returned(String text) {
+            returned(text, null);
+        }
+
+        /** 暂存检索实际返回的原文，只有后续模型确实收到完整返回时才采纳。
+         * @param text 完整工具输出
+         * @param packed 原始带编号知识正文，被拦截或无结果时为空
+         */
+        public void returned(String text, String packed) {
             if (trace != null) {
                 // SDK DefaultToolResultConverter 会将 String 序列化为 JSON 字符串。
                 // 必须同时匹配当前工具调用和完整输出，历史轮次同文内容不能确认本轮可见性。
@@ -600,13 +626,16 @@ public final class TurnTrace {
                 String key = fingerprint(encoded);
                 synchronized (trace) {
                     if (!trace.sealed && linkedCall != null) {
+                        if (packed != null && !packed.isBlank() && text.contains(packed)) {
+                            trace.waitingEvidence.put(linkedCall + key, packed);
+                        }
                         trace.returned.computeIfAbsent(linkedCall + key, ignored -> new ArrayList<>()).add(node);
                     }
                 }
             }
         }
 
-        /** 只保留块定位信息。正文、标题、片段均不入采集器。 */
+        /** 只保留块定位信息。正文、标题、片段均不入诊断节点。 */
         public void blocks(List<KnowledgePackResult.Block> blocks) {
             if (trace == null || blocks == null) {
                 return;

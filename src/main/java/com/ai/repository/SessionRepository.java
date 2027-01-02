@@ -105,4 +105,15 @@ public class SessionRepository extends BaseRepository<Session> {
                 ? sm.selectDistillCandidates(maxRetries, now, d1, d2, d3, recheckMs, limit, minId, account)
                 : List.of();
     }
+
+    /** 分页加载当前用户的评价变更。
+     * @param user 用户标识
+     * @param since 起始毫秒
+     * @param number 从一开始的页码
+     * @return 带下一页标志的反馈
+     */
+    public SessionHistory.Page<SessionHistory.Feedback> feedback(String user, long since, int number) {
+        return page(number, () -> mapper.feedback(user, since));
+    }
+
 }

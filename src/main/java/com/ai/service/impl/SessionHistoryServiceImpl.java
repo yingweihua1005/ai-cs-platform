@@ -77,4 +77,19 @@ public class SessionHistoryServiceImpl implements SessionHistoryService {
         Collections.reverse(items);
         return new SessionHistory.History(session.getStatus(), items, rows.hasMore());
     }
+
+    /**
+     * 按时间读取当前账号的反馈，包含较早会话的延迟反馈。
+     * @param since 起始时间，Unix 毫秒
+     * @param page 一起始页号
+     * @return 本人的反馈页
+     */
+    @Override
+    public SessionHistory.Page<SessionHistory.Feedback> feedback(long since, int page) {
+        if (since < 0 || page < 1 || page > MAX_PAGE) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT);
+        }
+        return sessions.feedback(user(), since, page);
+    }
+
 }

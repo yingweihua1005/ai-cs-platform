@@ -20,6 +20,16 @@ import lombok.Data;
 public class TurnView {
     private static final String INTERRUPTED = "INTERRUPTED";
 
+    /** 仅本人读取的本轮知识正文，缺少已确认材料时为空。 */
+    @lombok.ToString.Exclude
+    private String qualityEvidence;
+    /** 满意度星级，未反馈为空。 */
+    private Integer feedbackRating;
+    /** 用户是否解决，未反馈为空。 */
+    private Boolean feedbackResolved;
+    /** 当前反馈版本，初始为零。 */
+    private Long feedbackVersion;
+
     /** 轮次 ID。 */
     private Long id;
 
@@ -61,6 +71,10 @@ public class TurnView {
     public static TurnView from(com.ai.entity.Turn t) {
         TurnView v = new TurnView();
         v.setId(t.getId());
+        v.setQualityEvidence(t.getQualityEvidence());
+        v.setFeedbackRating(t.getFeedbackRating());
+        v.setFeedbackResolved(t.getFeedbackResolved());
+        v.setFeedbackVersion(t.getFeedbackVersion());
         v.setStatus(t.getStatus());
         // 中断时尚未通过输出复检，原始审计片段不可通过轮次查询回传。
         v.setAnswer(INTERRUPTED.equals(t.getStatus()) ? null : t.getAnswer());

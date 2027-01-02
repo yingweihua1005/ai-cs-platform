@@ -52,7 +52,8 @@ public interface SessionMapper extends BaseMapper<Session> {
             <script>
             SELECT CAST(id AS CHAR) AS turnId, status, user_message AS question,
                    CASE WHEN status IN ('SUCCEEDED','FAILED') THEN answer END AS answer,
-                   total_tokens AS totalTokens, model_calls AS modelCalls
+                   total_tokens AS totalTokens, model_calls AS modelCalls,
+                   feedback_rating AS feedbackRating, feedback_resolved AS feedbackResolved, feedback_version AS feedbackVersion
             FROM turn WHERE user_id=#{user} AND session_id=#{sessionId}
             <if test="before != null">AND id &lt; #{before}</if>
             ORDER BY id DESC
@@ -135,4 +136,20 @@ public interface SessionMapper extends BaseMapper<Session> {
                                           @Param("recheckMs") long recheckMs,
                                           @Param("limit") int limit,
             @Param("minId") long minId, @Param("account") String account);
+
+    /** 按变更顺序读取本人反馈，时间相同按轮次编号排序。
+     * @param user 本人账号
+     * @param since 起始毫秒，含边界
+     * @return 本页最新反馈
+     */
+    @Options(timeout = 3)
+    @Select("""
+            SELECT CAST(id AS CHAR) AS turnId, CAST(session_id AS CHAR) AS sessionId,
+                   feedback_rating AS rating, feedback_resolved AS resolved, feedback_first_ms AS firstMs,
+                   feedback_ms AS changedMs, feedback_version AS revision
+            FROM turn WHERE user_id=#{user} AND feedback_ms>=#{since}
+            ORDER BY feedback_ms,id
+            """)
+    List<SessionHistory.Feedback> feedback(@Param("user") String user, @Param("since") long since);
+
 }

@@ -195,4 +195,30 @@ public class TurnRepository extends BaseRepository<Turn> {
                 .set(Turn::getUpdatedAt, now);
         return update(wrapper);
     }
+
+    /** 仅终态竞争胜者在原事务写入本轮已核对的原文。
+     * @param id 当前轮次
+     * @param evidence 已进入模型的带编号知识
+     * @throws IllegalStateException 终态未匹配
+     */
+    public void storeEvidence(long id, String evidence) {
+        if (!update(new LambdaUpdateWrapper<Turn>().eq(Turn::getId, id)
+                .eq(Turn::getStatus, "SUCCEEDED").set(Turn::getQualityEvidence, evidence))) {
+            throw new IllegalStateException("轮次知识记录写入失败");
+        }
+    }
+
+
+    /** 条件写入当前轮次的用户反馈。
+     * @param id 原始轮次
+     * @param user 当前用户
+     * @param stars 满意度星级
+     * @param solved 是否已解决
+     * @param version 客户端看到的版本
+     * @return 是否更新
+     */
+    public boolean feedback(long id, String user, int stars, boolean solved, long version) {
+        return ((TurnMapper) getBaseMapper()).feedback(id, user, stars, solved, version) == 1;
+    }
+
 }

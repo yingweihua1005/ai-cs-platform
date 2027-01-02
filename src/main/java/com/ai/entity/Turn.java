@@ -68,6 +68,16 @@ public class Turn {
     /** 状态：PENDING/RUNNING/SUCCEEDED/FAILED/INTERRUPTED。 */
     private String status;
 
+    /** 本轮已确认的知识正文，不写日志或诊断。 */
+    @lombok.ToString.Exclude
+    private String qualityEvidence;
+    /** 用户星级，未反馈为空。 */
+    private Integer feedbackRating;
+    /** 用户确认是否解决，未反馈为空。 */
+    private Boolean feedbackResolved;
+    /** 反馈版本，未提交为零。 */
+    private Long feedbackVersion;
+
     /** 最终答复。 */
     @lombok.ToString.Exclude
     private String answer;

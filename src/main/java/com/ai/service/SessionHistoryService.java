@@ -21,4 +21,12 @@ public interface SessionHistoryService {
      * @return 本页问答，不属于当前用户时统一报资源不存在
      */
     SessionHistory.History history(long sessionId, Long before);
+
+    /**
+     * 按时间读取当前账号的反馈，包含较早会话的延迟反馈。
+     * @param since 起始时间，Unix 毫秒
+     * @param page 一起始页号
+     * @return 本人的反馈页
+     */
+    SessionHistory.Page<SessionHistory.Feedback> feedback(long since, int page);
 }
