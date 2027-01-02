@@ -733,6 +733,7 @@ def main():
                         help="只校验 docs/ 下 HTML 是否已与 Markdown 同步，不写文件")
     args = parser.parse_args()
     trace_root = "root:openspec/changes/r4-turn-tracing-diagnostics/"
+    version_root = "root:openspec/changes/r4-agent-runtime-versioning/"
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -794,6 +795,12 @@ def main():
          "R3 意图路由与多智能体编排（实现中 · E2E 已验证）",
          "确定性路由 + 领域 Agent 白名单 + 混合并行编排 · 槽位 6 项机制 · 失败降级矩阵 · 多实例语义 · E2E 测试报告",
          R3_MULTI_AGENT_REQUIREMENT_PARTS + R3_MULTI_AGENT_DESIGN_PARTS),
+        ("R4-Agent运行版本与追溯建设方案.html", "Agent 运行版本与追溯建设方案",
+         "实施中 · 单轮版本快照、调用证据、双轮差异与评测兼容",
+         [(version_root + "proposal.md", "建设目标与边界"),
+          (version_root + "design.md", "技术设计"),
+          (version_root + "specs/agent-runtime-versioning/spec.md", "验收场景"),
+          (version_root + "tasks.md", "实施与验收清单")]),
         ("R4-全链路追踪与诊断面板需求文档.html", "全链路追踪与诊断面板 · 需求文档",
          "ai-cs-platform 内置模块 · 用户路径、范围与验收场景",
          [(trace_root + "proposal.md", "交付范围"),

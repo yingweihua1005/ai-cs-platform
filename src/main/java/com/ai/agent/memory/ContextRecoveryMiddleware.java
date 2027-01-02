@@ -129,6 +129,7 @@ public class ContextRecoveryMiddleware implements MiddlewareBase {
         TenantContext.Identity previousIdentity = TenantContext.current();
         try {
             TenantContext.set(tenantId, rc.getUserId());
+            recovery.versionCall("HISTORY", "context.policy").start().finish("APPLIED");
             List<Turn> turns = turnRepository.findRecentSucceeded(
                     parseSessionId(sessionId), tenantId, limit);
             // 按轮次分组重建（保留轮边界），预算裁剪必须整轮丢弃，不能把问答对劈开。

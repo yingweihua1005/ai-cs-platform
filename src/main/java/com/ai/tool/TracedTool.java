@@ -104,6 +104,7 @@ public final class TracedTool implements AgentTool {
         if (param.getToolUseBlock() != null) {
             remote.linkCall(param.getToolUseBlock().getId());
         }
+        var observation = remote.versionCall("MCP", "tool." + getName()).start();
         try {
             Mono<ToolResultBlock> response = delegate.callAsync(ToolCallParam.builder(param).input(merged).build());
             Mono<ToolResultBlock> verified = scope == null ? response
@@ -114,11 +115,15 @@ public final class TracedTool implements AgentTool {
                 if (scope != null) {
                     remote.attr("verified", !error);
                 }
+                observation.finish(error ? "FAILED" : "RETURNED", Map.of("tool.server", "UNKNOWN"));
                 remote.attr("state", state).finish(error ? "FAILED" : "OK",
                         error ? "未取得可核验的工具结果" : "工具已返回");
-            }).doOnError(error -> remote.finish("FAILED", "工具请求失败"))
+            }).doOnError(error -> observation.finish("FAILED"))
+                    .doOnCancel(() -> observation.finish("CANCELLED"))
+                    .doOnError(error -> remote.finish("FAILED", "工具请求失败"))
                     .doOnCancel(() -> remote.finish("INTERRUPTED", "调用取消"));
         } catch (RuntimeException failure) {
+            observation.finish("FAILED");
             remote.finish("FAILED", "工具未完成");
             throw failure;
         }

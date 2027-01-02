@@ -137,6 +137,19 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
         }
     }
 
+    /** 两个目标使用同一次鉴权与配额，拒绝时也审计对照目标。 */
+    @Override
+    public <T> T versionRead(long turn, Long against, boolean content,
+            Function<TenantContext.Identity, T> query) {
+        try {
+            return read(content ? "componentContent" : against == null ? "versions" : "versionDiff", turn, query);
+        } finally {
+            if (against != null) {
+                log.info("版本对照审计 target={} against={}", turn, against);
+            }
+        }
+    }
+
     private void validate(int page, int size) {
         if (page < 1 || page > MAX_PAGE || size < 1 || size > MAX_SIZE) {
             throw new BizException(ErrorCode.INVALID_ARGUMENT);
@@ -289,5 +302,29 @@ public class DiagnosticQueryServiceImpl implements DiagnosticQueryService {
             return array;
         }
         return node.isTextual() ? json.getNodeFactory().textNode(SafeSummary.of(node.textValue())) : node;
+    }
+
+    /** 对照侧也要审计，不能把快照编号和原有轮次编号混记。 */
+    @Override
+    public <T> T catalogRead(long id, Long against, boolean content, Function<TenantContext.Identity, T> query) {
+        try {
+            return read(content ? "snapshotContent" : "versionCatalog", id, query);
+        } finally {
+            if (against != null) {
+                log.info("快照对照审计 snapshot={} against={}", id, against);
+            }
+        }
+    }
+
+    /** 评测汇总审计不记录外部批次和试次明细。 */
+    @Override
+    public <T> T evaluationRead(long id, Long against, Function<TenantContext.Identity, T> query) {
+        try {
+            return read("versionEvaluation", id, query);
+        } finally {
+            if (against != null) {
+                log.info("配套评测对照 snapshot={} against={}", id, against);
+            }
+        }
     }
 }

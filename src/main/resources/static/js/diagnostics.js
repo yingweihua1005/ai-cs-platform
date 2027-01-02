@@ -3,7 +3,7 @@
   'use strict';
   const $ = selector => document.querySelector(selector);
   const token = localStorage.getItem('aics_token');
-  const status = {OK:'成功',SUCCEEDED:'成功',FAILED:'失败',INTERRUPTED:'中断',INCOMPLETE:'未完成',
+  const status = {APPLIED:'已应用',RETURNED:'已返回',LOADED:'已加载',CANCELLED:'已取消',OK:'成功',SUCCEEDED:'成功',FAILED:'失败',INTERRUPTED:'中断',INCOMPLETE:'未完成',
     RUNNING:'执行中',PENDING:'排队中',PUBLISHED:'已发布',WRITTEN:'已写出',DISCONNECTED:'连接断开',
     PARTIAL_ANSWER:'部分答复',PARTIAL_FAILURE:'部分任务失败',TIMEOUT:'请求超时',LOCAL_QUOTA:'超出本地检索限额',BATCH_LIMIT:'超出单批动作上限',UNVERIFIED:'工具结果未核实',CLARIFY:'需要澄清',NORMAL:'正常答复',FALLBACK:'兜底答复',BLOCKED:'已拦截',LEGACY:'历史明细不完整',RECOVERED:'仅恢复了终态',PARTIAL:'部分缺失',EXPIRED:'明细已过期',
     WRITE_FAILED:'写入失败，待人工核对',MISSING:'暂无明细',DISABLED:'未启用采集',SAVED:'已保存',UNKNOWN:'未知',COMPLETE:'完整',
@@ -37,10 +37,12 @@
     if(e.key==='Escape'){drawer(false);$('#choose').focus();}
   });
   function clear() {
+    versionJump=null;
     $('#tree').hidden=true;
     for (const part of ['#top','.nodes','#alert','.ticks']) $(part).replaceChildren();
   }
   function denied(message) {
+    versions.close();
     generation++;
     request?.abort();
     clear();
@@ -64,7 +66,7 @@
     const r=await fetch('/api/diagnostics/'+path,{headers:{Authorization:'Bearer '+token},cache:'no-store',signal});
     if(r.status===429 && retry && !signal.aborted){
       // 同一用户的其他页面或实例也会消耗全局额度，只补一次读取，不复用旧详情。
-      if(!path.includes('/models/'))$('#top').textContent='查询较频繁，稍后自动重试…';
+      if(!path.includes('/models/') && !path.includes('/version') && !path.includes('/component-content'))$('#top').textContent='查询较频繁，稍后自动重试…';
       await new Promise(resolve=>setTimeout(resolve,2100));
       signal.throwIfAborted();
       return get(path,signal,false);
@@ -72,6 +74,135 @@
     if(!r.ok) throw Error(String(r.status));
     return (await r.json()).data;
   }
+
+  // 版本详情直接按轮次查询，不读取已清理的 Trace 正文。
+  const versions=$('#versions'), output=$('#versionData');
+  let versionRequest, versionJump;
+  const conclusions={SAME:'相同',CHANGED:'已变化',ADDED:'新增',REMOVED:'移除',USED:'已使用',
+    NOT_USED:'未调用',PATH_CHANGED:'路径变化',DRIFT:'轮内漂移',UNKNOWN:'证据不足'};
+  const stages={DECISION:'主模型决策',SUMMARY:'主模型汇总',DOMAIN:'领域推理',COMPACTION:'压缩',
+    INPUT:'输入守卫',OUTPUT:'输出守卫',INPUT_WORDS:'输入词库',OUTPUT_WORDS:'输出词库',
+    CONTENT:'内容复核',REVIEW:'风险复核',RAG:'知识检索',MCP:'工具调用',HISTORY:'历史恢复',MEMORY:'记忆召回',SDK:'模型传输',SMALL:'小模型'};
+  const brief=value=>value==='UNPINNED'?'未提供修订号':value==='UNKNOWN'?'未知':value.slice(0,12);
+  const versionLabel=side=>!side?'—':side.revision ? (/^[a-f0-9]{40,64}$/.test(side.revision)?brief(side.revision):side.revision)
+    : side.digest?.slice(0,12) || side.observed.map(brief).join('、') || '未知';
+  // 只在显式查看时取正文。控件不接收摘要或租户，关闭弹窗及切换查询会清空所有内容。
+  function contentControl(row,id,against,signal){
+    const box=node('section','rv-content'), body=node('section');
+    const label=against?'查看内容差异':'查看组件内容';
+    const open=button(label,async()=>{
+      if(body.childNodes.length){
+        body.replaceChildren();open.textContent=label;return;
+      }
+      open.disabled=true;body.textContent='正在核对历史版本…';
+      const params=new URLSearchParams({key:row.key});
+      if(against)params.set('against',against);
+      try{
+        const data=await get('turns/'+encodeURIComponent(id)+'/component-content?'+params,signal);
+        if(signal.aborted || !box.isConnected || !versions.open)return;
+        body.replaceChildren();
+        window.renderVersionContent(body,data,id,against,node);
+        open.textContent='收起正文';
+      }catch(e){
+        if(signal.aborted)return;
+        body.textContent=e.message==='403'?'没有组件正文权限':'正文读取失败，请重新查询。';
+        open.textContent='关闭提示';
+      }finally{open.disabled=false;}
+    });
+    box.append(open,body);
+    return box;
+  }
+  function versionRow(row,id,against,readable,signal){
+    const compare=Boolean(against);
+    const item=node('details'), title=node('summary');
+    const text=compare ? versionLabel(row.left)+' → '+versionLabel(row.right) : versionLabel(row.right);
+    title.append(node('b','',row.key),node('span','',text),node('span','',
+      (compare?'装配 '+conclusions[row.configuration]+' · ':'')+(row.key.startsWith('build.')?'运行环境':conclusions[row.execution])));
+    item.append(title);
+    for(const [label,side] of [['对照',row.left],['排查',row.right]]){
+      if(!side)continue;
+      item.append(node('div','',label+' · '+side.source+' · '+side.count+' 次 · '+(side.digest || '无静态摘要')));
+      if(side.revision)item.append(node('div','','修订标识  '+side.revision));
+      if(side.observed.length)item.append(node('div','', '实际观察  '+side.observed.join('、')));
+      if(side.firstCall)item.append(node('small','dim','首次调用 #'+side.firstCall));
+    }
+    if(readable && (row.left?.digest || row.right?.digest || row.key==='guard.dictionary')){
+      item.append(contentControl(row,id,against,signal));
+    }
+    return item;
+  }
+  async function showVersions(id,against,p=1){
+    versionRequest?.abort();
+    const controller=versionRequest=new AbortController();
+    output.textContent='正在读取版本…';
+    try{
+      const path=against?'version-diff?against='+encodeURIComponent(against)+'&':'versions?';
+      const v=await get('turns/'+encodeURIComponent(id)+'/'+path+'page='+p,controller.signal);
+      if(controller.signal.aborted)return;
+      output.replaceChildren();
+      for(const h of [v.against,v.current]){
+        if(!h)continue;
+        const coverage=h.coverage==='COMPLETE'?'采集完整':h.coverage==='PARTIAL'?'调用记录尚未封存或有缺失':
+          h.manifestId?'版本格式不兼容':'未记录，原因未知';
+        output.append(node('div','rv-id','轮次 #'+h.turnId+' · '+coverage+(h.manifestId?' · '+h.manifestId:'')));
+      }
+      const pages=Math.max(1,Math.ceil(Math.max(v.componentCount,v.callCount)/v.size));
+      if(pages>1){
+        const actions=node('div','tools');
+        if(p>1)actions.append(button('上一页',()=>showVersions(id,against,p-1)));
+        actions.append(node('span','',p+' / '+pages));
+        if(p<pages)actions.append(button('下一页',()=>showVersions(id,against,p+1)));
+        output.append(actions);
+      }
+      if(against)output.append(button('交换两轮，查看对照轮次的调用',()=>{
+        $('#versionTurn').value=against;
+        $('#versionAgainst').value=id;
+        showVersions(against,id);
+      }));
+      if(v.calls.length)output.append(node('h3','','排查轮次的调用记录'));
+      for(const call of v.calls){
+        const line=node('details'), title=node('summary','', '#'+call.callSeq+' · '+(stages[call.stage]||call.stage)
+          +' · '+call.branch+' · 第 '+call.attempt+' 次 · '+describe(call.outcome));
+        line.append(title);
+        for(const [k,value] of Object.entries(call.evidence))line.append(node('div','',k+'  '+value));
+        if(versionJump && String(selection?.turnId)===id && versionJump.has(call.traceSeq)){
+          line.append(button('定位节点 '+call.traceSeq,()=>{versions.close();versionJump.open(call.traceSeq);}));
+        }
+        output.append(line);
+      }
+      if(v.components.length)output.append(node('h3','',against?'组件差异 · 对照 → 排查':'组件版本'));
+      if(!v.contentReadable)output.append(node('small','dim','当前账号可查看版本摘要，正文仅向获授权的账号开放。'));
+      // 排查时优先展示本页中配置或执行有差异的组件，保持服务端分页边界。
+      const changed=row=>['CHANGED','ADDED','REMOVED'].includes(row.configuration)
+        || ['CHANGED','DRIFT','PATH_CHANGED'].includes(row.execution);
+      if(against){
+        const count=v.components.filter(changed).length;
+        output.append(node('small','rv-count','本页 '+count+' 项变化，已排在前面。展开组件可查看详情。'));
+        v.components.sort((a,b)=>Number(changed(b))-Number(changed(a)));
+      }
+      for(const row of v.components){
+        const item=versionRow(row,id,against,v.contentReadable,controller.signal);
+        if(against && changed(row))item.classList.add('rv-changed');
+        output.append(item);
+      }
+      versions.scrollTop=0;
+    }catch(error){
+      if(controller.signal.aborted)return;
+      output.textContent=error.message==='404'?'轮次不存在或不可查看':'版本查询失败，请检查登录状态后重试。';
+    }
+  }
+  $('#versionQuery').onsubmit=e=>{
+    e.preventDefault();showVersions($('#versionTurn').value,$('#versionAgainst').value);
+  };
+  $('#versionsOpen').onclick=()=>{
+    $('#versionTurn').value=selection?.turnId||'';
+    $('#versionAgainst').value='';
+    versions.showModal();
+    if(selection)$('#versionQuery').requestSubmit();
+  };
+  $('#versionsClose').onclick=()=>versions.close();
+  versions.onclose=()=>{versionRequest?.abort();output.replaceChildren();};
+  window.addEventListener('storage',e=>{if(e.key==='aics_token'||e.key===null)versions.close();});
 
   // 选择代次与取消共同防止旧响应覆盖后来选中的会话。
   async function load({id,session,refresh=false,round,push=false,restore,phase}={}) {
@@ -537,6 +668,7 @@
         }
       }
     }
+    if(!background)versionJump={has:seq=>controls.has(seq),open:seq=>reveal(seq)};
     const reveal=seq=>{
       const c=controls.get(seq);
       if(!c)return;

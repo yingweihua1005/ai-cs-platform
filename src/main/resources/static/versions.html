@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>版本管理 · AI 客服平台</title>
+<link rel="stylesheet" href="/css/versions.css?v=@console.revision@">
+<script defer src="/js/version-content.js?v=@console.revision@"></script>
+<script defer src="/js/versions.js?v=@console.revision@"></script>
+</head>
+<body data-revision="@console.revision@">
+<header><div class="wrap bar">
+<a class="brand" href="/?v=@console.revision@"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 9v10q0 4 4 4h10M9 14h14" stroke="#71e0d1" stroke-width="2" fill="none"/><g fill="white"><circle cx="9" cy="8" r="3"/><circle cx="23" cy="14" r="3"/><circle cx="23" cy="23" r="3"/></g></svg>AI 平台</a>
+<span class="crumb">版本管理</span>
+<a class="right" href="/diagnostics.html?v=@console.revision@">诊断面板</a>
+<a href="/?v=@console.revision@">返回对话</a>
+</div></header>
+<main class="wrap">
+<div class="top"><h1>版本管理</h1><button id="reload">刷新</button></div>
+<nav><a href="#versions" id="listTab">Agent 版本</a><a href="#components" id="componentsTab">组件历史</a><a href="#compare" id="compareTab">版本对比</a></nav>
+<section id="view" aria-live="polite"></section>
+</main>
+<dialog aria-labelledby="docTitle"><div class="dochead"><h2 id="docTitle"></h2><button id="close">关闭</button></div><div id="document"></div></dialog>
+</body></html>

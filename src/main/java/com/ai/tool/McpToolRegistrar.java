@@ -28,6 +28,22 @@ public class McpToolRegistrar {
         this.registry = registry;
     }
 
+    /** 使用同一次 tools/list 的定义与平台包装后的参数，禁止重新发现或拼接身份参数。 */
+    public void describe(com.ai.agent.RuntimeManifest.Builder builder, Toolkit business) {
+        registry.all().forEach((client, source) -> source.definitions().forEach((name, definition) -> {
+            var tool = business.getTool(name);
+            if (tool != null) {
+                builder.put("tool." + name, "MCP", com.ai.agent.ComponentContent.fields(
+                        "client", client, "name", definition.name(), "title", definition.title(),
+                        "description", definition.description(), "inputSchema", definition.inputSchema(),
+                        "outputSchema", definition.outputSchema(), "annotations", definition.annotations(),
+                        "parameters", tool.getParameters(), "timeoutMs", source.client().getTimeoutMs(),
+                        "endpointDigest", com.ai.agent.ComponentContent.endpoint(source.client().getBaseUrl()
+                                + source.client().getEndpoint())));
+            }
+        }));
+    }
+
     /** @return V2 按来源核对的只读能力，不重新请求发现端点。 */
     public com.ai.agent.intent.v2.RouteTools routeTools(com.ai.agent.intent.v2.DomainCatalog catalog, boolean knowledge) {
         return new com.ai.agent.intent.v2.RouteTools(registry.all(), catalog, knowledge);

@@ -97,6 +97,9 @@ public final class DomainScope implements MiddlewareBase {
             var span = TurnTrace.from(ctx).child("MODEL", "领域子 Agent 推理")
                     .attr("availableTools", request.tools().size()).attr("messages", request.messages().size());
             ctx.put("diagnostic.model", span);
+            String code = String.valueOf((Object) ctx.get("aics.version.domain"));
+            var version = span.versionCall("DOMAIN", "model.primary", "prompt.domain." + code,
+                    "prompt.role." + code, "routing.domain." + code, "prompt.domain.constraint");
             return next.apply(request).doOnNext(event -> {
                 if (event instanceof ModelCallEndEvent end && end.getUsage() != null) {
                     span.attr("input", end.getUsage().getInputTokens()).attr("output", end.getUsage().getOutputTokens());
@@ -104,7 +107,8 @@ public final class DomainScope implements MiddlewareBase {
             }).doOnComplete(() -> span.finish("OK", "领域子 Agent 推理完成"))
                     .doOnError(error -> span.finish("FAILED", "领域子 Agent 推理失败"))
                     .doOnCancel(() -> span.finish("INTERRUPTED", "领域子 Agent 推理取消"))
-                    .contextWrite(c -> c.put(TurnTrace.Span.class, span).put("aics.stage", "DOMAIN"));
+                    .contextWrite(c -> c.put(TurnTrace.Span.class, span).put("aics.stage", "DOMAIN")
+                            .put(com.ai.agent.VersionRecorder.Call.class, version));
         });
     }
 

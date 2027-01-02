@@ -67,6 +67,15 @@ public final class GuardWordMatcher {
     /** 构造词库版本号（与 guard_word_version.version 对齐，热更新日志/比对用）。 */
     private final long version;
 
+    /** 仅在版本封存时首次编码，本 matcher 的不可变词条共享同一份内容描述。 */
+    @lombok.Getter(lazy = true)
+    private final com.ai.agent.RuntimeManifest.Component versionContent = describeWords();
+
+    /** @return 仅含受控规则，词库热更新会产生新的 matcher。 */
+    private com.ai.agent.RuntimeManifest.Component describeWords() {
+        return com.ai.agent.RuntimeManifest.component("guard.dictionary", "RULES", entries, null);
+    }
+
     /**
      * 从词条列表构建自动机（构建期一次性成本，调用方在词库刷新时调用）。
      *

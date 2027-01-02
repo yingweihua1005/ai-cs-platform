@@ -49,7 +49,7 @@ public class AuthFilter extends OncePerRequestFilter {
     private static final Set<String> PUBLIC_PATHS = Set.of(
             "/api/auth/login",
             "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness",
-            "/", "/index.html", "/diagnostics.html", "/login", "/login-page.html", "/changelog.html",
+            "/", "/index.html", "/diagnostics.html", "/versions.html", "/login", "/login-page.html", "/changelog.html",
             "/favicon.ico", "/webjars/**"
     );
 

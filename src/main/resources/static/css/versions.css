@@ -1,0 +1,64 @@
+:root{font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;color:#192e48;background:#f4f7fb;--line:#dce5ef;--blue:#1959c6;--muted:#58708a}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+.wrap{width:min(1140px,94vw);margin:auto}
+header{background:#fff;border-bottom:1px solid var(--line)}
+.bar,.top,.actions,.pager,.dochead,form,nav,.intro,.stack{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bar{min-height:64px}.bar a{color:#3a526e}.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
+.brand svg{border-radius:10px;background:#205ad3}
+.crumb{border-left:1px solid var(--line);padding-left:15px}
+.right{margin-left:auto}
+.top,.dochead,.intro{justify-content:space-between}
+.top{margin:26px 0 12px}
+h1{font-size:26px;letter-spacing:-.6px}
+h2{font-size:17px;overflow-wrap:anywhere}
+a,.link{color:var(--blue);text-decoration:none;font-weight:550}
+a:hover,.link:hover{text-decoration:underline}
+button,input,.btn{border:1px solid #cdd9e7;background:#fff;padding:7px 14px;border-radius:7px;font:inherit;color:#2d4662}
+button, .btn{cursor:pointer;white-space:nowrap}
+button:hover,.btn:hover{border-color:var(--blue);color:var(--blue);text-decoration:none}
+.primary,.primary:hover{border-color:var(--blue);background:var(--blue);color:white}
+.link{padding:0;border:none;background:transparent}
+nav{gap:30px;border-bottom:1px solid var(--line)}
+nav a{color:#566b84;padding:10px 0;font-size:15px;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--blue);border-color:var(--blue)}
+#view{padding:20px 0 50px}
+.card,.notice,form{background:white;border:1px solid var(--line);border-radius:12px;padding:20px;margin:0 0 17px;box-shadow:0 3px 8px #19305204}
+.notice{background:#eaf2ff;border-color:#d6e6ff}
+.intro{margin:0 0 14px}.intro p,p,small,.muted{color:var(--muted);overflow-wrap:anywhere}
+form{align-items:flex-end}
+label{display:grid;gap:4px;flex:1;min-width:140px;font-weight:550}
+input{min-width:0;width:100%}
+.stack{gap:8px}.actions{gap:12px}
+.table{border-radius:11px;overflow:hidden;background:white;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;text-align:left}
+th,td{padding:13px 16px;border-bottom:1px solid #e7edf5;vertical-align:middle}
+th{font-size:13px;color:#526980;font-weight:550;background:#edf3f9;white-space:nowrap}
+tr:last-child td{border:none}
+tbody tr:hover{background:#f6faff}
+td{overflow-wrap:anywhere;max-width:310px}
+td:first-child{font-weight:600}
+code,.mono{font:13px/1.6 ui-monospace,SFMono-Regular,monospace;overflow-wrap:anywhere}
+td small{display:block;font-weight:400;font-size:12px}
+.tag{display:inline-block;font-size:12px;line-height:22px;border-radius:5px;padding:0 8px;background:#eef2f7;color:#52677e;white-space:nowrap}
+.CHANGED,.PARTIAL{background:#fff0d7;color:#905200}.ADDED,.COMPLETE,.SUCCEEDED{background:#dff6ef;color:#066451}.REMOVED,.FAILED{background:#ffeae8;color:#ad3030}
+.pager{margin:14px 0;justify-content:end;color:var(--muted)}
+.empty{padding:45px 24px;text-align:center;color:var(--muted)}
+.empty h2{color:#243b58;margin:0 0 7px}
+.empty a{display:inline-block;margin-top:14px}
+dialog{border:1px solid var(--line);border-radius:14px;color:inherit;width:min(840px,94vw);max-height:88dvh;padding:0 20px 20px}
+dialog::backdrop{background:#15283c66}.dochead{position:sticky;top:0;background:white;padding:15px 0;border-bottom:1px solid var(--line);margin-bottom:12px}
+.rv-patch,details{margin-top:12px}summary{cursor:pointer;color:#35577e}
+pre,.rv-path{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.75 ui-monospace,monospace;background:#f1f5fa;margin:0;padding:8px 12px}
+.rv-plus{background:#e2f8ed;color:#095b45;border-left:3px solid #42996c}
+.rv-minus{background:#ffefec;color:#8c3125;border-left:3px solid #d96961}
+@media(max-width:850px){
+thead,.crumb{display:none}
+table,tbody,tr,td{display:block}
+tr{border-bottom:1px solid var(--line);padding:11px 14px}
+td{max-width:none;border:0;padding:4px 0;display:grid;grid-template-columns:85px minmax(0,1fr);align-items:center}
+td:before{content:attr(data-label);font-size:12px;color:var(--muted);font-weight:500}
+.bar,nav{gap:14px}.bar a{font-size:13px}
+.top{margin-top:15px}h1{font-size:22px}nav a{font-size:14px}
+.card,.notice,form{padding:14px}.actions{gap:10px}
+}

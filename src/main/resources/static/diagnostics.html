@@ -5,11 +5,21 @@
 <meta name="referrer" content="no-referrer">
 <title>诊断面板 · AI 客服平台</title>
 <link rel="stylesheet" href="/css/diagnostics.css?v=@console.revision@">
+<script defer src="/js/version-content.js?v=@console.revision@"></script>
 <script defer src="/js/diagnostics.js?v=@console.revision@"></script>
 </head>
 <body><div class="frame">
 <header><div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 9v10q0 4 4 4h10M9 14h14" stroke="#71e0d1" stroke-width="2" fill="none"/><g fill="white"><circle cx="9" cy="8" r="3"/><circle cx="23" cy="14" r="3"/><circle cx="23" cy="23" r="3"/></g></svg><h1>诊断面板</h1></div>
-<a href="/?v=@console.revision@">返回对话</a></header>
+<div class="tools"><button class="link" id="versionsOpen">运行版本</button><a href="/?v=@console.revision@">返回对话</a></div></header>
+<dialog id="versions" aria-labelledby="versionsTitle">
+  <div class="between"><h2 id="versionsTitle">运行版本</h2><a href="/versions.html?v=@console.revision@">版本管理</a><button class="link" id="versionsClose">关闭</button></div>
+  <form id="versionQuery">
+    <label>排查轮次<input required id="versionTurn" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19"></label>
+    <label>对照轮次<input id="versionAgainst" placeholder="可选" inputmode="numeric" pattern="[1-9][0-9]*" maxlength="19"></label>
+    <button class="submit">查询</button>
+  </form>
+  <div id="versionData" aria-live="polite"></div>
+</dialog>
 <button class="mob" id="choose" aria-expanded="false" aria-controls="side">选择对话　⌄</button>
 <div class="layout">
 <aside id="side"><div class="sidehead"><div class="between"><h2>租户全部会话</h2><button class="link" id="reset">重置</button></div>

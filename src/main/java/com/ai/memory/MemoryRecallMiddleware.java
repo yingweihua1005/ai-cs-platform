@@ -125,6 +125,7 @@ public class MemoryRecallMiddleware implements MiddlewareBase {
             return next.apply(input);
         }
         // 下游异常不能被误判为记忆故障，更不能重复发起模型调用。
+        memory.versionCall("MEMORY", "memory.policy").start().finish("APPLIED");
         return next.apply(recall(ctx, input, memory, cfg, userText));
     }
 

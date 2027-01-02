@@ -30,7 +30,14 @@ public final class ModelTransport implements HttpTransport {
     @Override
     public HttpResponse execute(HttpRequest request) {
         TurnTrace.current().authorize(evaluation);
-        return delegate.execute(request);
+        var attempt = TurnTrace.current().versionCall("SDK", "model.primary").start();
+        try {
+            var result = delegate.execute(request);
+            attempt.finish("RETURNED");
+            return result;
+        } finally {
+            attempt.finish("FAILED");
+        }
     }
 
     /** 订阅时解析节点归属，避免共用同一个模型客户端时分支串报文。 */
@@ -46,7 +53,15 @@ public final class ModelTransport implements HttpTransport {
             }
             var attempt = span == null ? null : span.modelRequest(request.getBody());
             var usage = span == null ? null : span.evaluationCall(context.getOrDefault("aics.stage", "MAIN"), model);
-            Flux<String> stream = delegate.stream(request);
+            var call = context.<com.ai.agent.VersionRecorder.Call>getOrDefault(
+                    com.ai.agent.VersionRecorder.Call.class, null);
+            var observation = (call == null ? (span == null ? TurnTrace.current() : span)
+                    .versionCall("SDK", "model.primary") : call).start();
+            // 每次订阅对应 SDK 一次出站尝试，HTTP 流正常结束不代表业务答案正确。
+            Flux<String> stream = Flux.defer(() -> delegate.stream(request))
+                    .doOnComplete(() -> observation.finish("RETURNED"))
+                    .doOnError(error -> observation.finish("FAILED"))
+                    .doOnCancel(() -> observation.finish("CANCELLED"));
             if (usage != null) {
                 stream = stream.doOnNext(usage::accept);
             }

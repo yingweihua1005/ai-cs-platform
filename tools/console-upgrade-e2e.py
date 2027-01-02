@@ -13,7 +13,8 @@ ORIGIN = "http://127.0.0.1:7070"
 def check_cache():
     """旧包时间戳和失效标签都要取回内容，仅匹配当前内容的标签可返回 304。"""
     for path in ("/", "/index.html", "/login", "/changelog.html", "/diagnostics.html",
-                 "/js/releases.js", "/js/diagnostics.js", "/css/app.css", "/css/diagnostics.css"):
+                 "/js/releases.js", "/js/diagnostics.js", "/css/app.css", "/css/diagnostics.css",
+                 "/versions.html", "/js/versions.js", "/css/versions.css", "/js/version-content.js"):
         url = ORIGIN + path
         with urlopen(Request(url, headers={"If-Modified-Since": "Fri, 01 Feb 1980 00:00:00 GMT"})) as response:
             tag = response.headers["ETag"]
@@ -28,7 +29,7 @@ def check_cache():
         except HTTPError as result:
             assert result.code == 304 and result.headers["ETag"] == tag, path
             result.close()
-    print("PASS 控制台 9 个路径的旧时间戳、失效标签、当前标签", flush=True)
+    print("PASS 控制台 13 个路径的旧时间戳、失效标签、当前标签", flush=True)
 
 
 def verify(page, options):
