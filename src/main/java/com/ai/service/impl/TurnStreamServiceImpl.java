@@ -41,7 +41,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Service
 @RequiredArgsConstructor
 public class TurnStreamServiceImpl implements TurnStreamService {
+    /** 成功完成且具有正式答复的轮次。 */
+    private static final String SUCCEEDED = "SUCCEEDED";
     private static final String BOUND = "BOUND";
+    /** 用户反馈的最高星级。 */
+    private static final int MAX_RATING = 5;
     private static final int MAX_WINDOW = 512;
 
     private final TurnRepository turnRepository;
@@ -191,4 +195,29 @@ public class TurnStreamServiceImpl implements TurnStreamService {
             throw new IllegalStateException("SSE 客户端断开", e);
         }
     }
+
+    /**
+     * 按修订号保存本人对成功回答的评价，重复内容保持幂等。
+     * @param id 来源轮次
+     * @param stars 用户主动选择的一至五星
+     * @param solved 是否解决
+     * @param version 修改前的版本
+     * @return 保存后的轮次和最新反馈
+     * @throws com.ai.common.BizException 轮次不可用、输入错误或并发修改
+     */
+    @Override
+    public TurnView feedback(long id, int stars, boolean solved, long version) {
+        Turn t = requireOwnedTurn(id);
+        if (!SUCCEEDED.equals(t.getStatus()) || stars < 1 || stars > MAX_RATING || version < 0) {
+            throw new BizException(ErrorCode.INVALID_ARGUMENT);
+        }
+        if (Integer.valueOf(stars).equals(t.getFeedbackRating()) && Boolean.valueOf(solved).equals(t.getFeedbackResolved())) {
+            return TurnView.from(t);
+        }
+        if (!turnRepository.feedback(id, t.getUserId(), stars, solved, version)) {
+            throw new BizException(ErrorCode.FEEDBACK_CHANGED);
+        }
+        return getTurn(id);
+    }
+
 }

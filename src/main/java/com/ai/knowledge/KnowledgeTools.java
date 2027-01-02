@@ -85,7 +85,7 @@ public class KnowledgeTools {
             retrieval.blocks(result.blocks());
             retrieval.finish("OK", KnowledgeMetrics.decisionLabel(result.decision()));
             String formatted = format(result);
-            retrieval.returned(formatted);
+            retrieval.returned(formatted, result.answerable() ? result.packed() : null);
             return formatted;
         } catch (KnowledgeUnavailableException failure) {
             retrieval.finish("FAILED", failure.getReason().name());

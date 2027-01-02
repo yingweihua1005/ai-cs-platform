@@ -58,7 +58,7 @@ public record KnowledgePackResult(
      * @param chunkIndex 分块序号
      * @param score      相关性分数
      * @param chars      本块字符数
-     * @param content    正文全文（平台只透传，不改写不落库）
+     * @param content    单块正文，在线质检仅保留整体核实的 packed
      * @param excerpt    摘要片段
      */
     public record Block(

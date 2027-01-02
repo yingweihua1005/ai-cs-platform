@@ -67,4 +67,18 @@ public class SessionController {
                 sessionId, identity.getTenantId(), identity.getUserId());
         return ResponseEntity.ok(ApiResponse.success(closed));
     }
+
+    /**
+     * 按时间读取当前账号的反馈，包含较早会话的延迟反馈。
+     * @param since 起始时间，Unix 毫秒
+     * @param page 一起始页号
+     * @return 本人的反馈页
+     */
+    @GetMapping("/feedback")
+    public ResponseEntity<ApiResponse<SessionHistory.Page<SessionHistory.Feedback>>> feedback(
+            @RequestParam long since, @RequestParam int page) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(historyService.feedback(since, page)));
+    }
+
 }

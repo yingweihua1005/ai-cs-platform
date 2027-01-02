@@ -183,3 +183,10 @@ a:hover { text-decoration: underline; }
 #question:disabled { background: #f5f6f8; }
 .sidebar.collapsed + .main .main-head { padding-left: 68px; }
 .composer textarea { min-width: 0; }
+
+/* 回答评价跟随当前消息，窄屏允许换行。 */
+.answer-feedback {font-size:12px; margin:5px 0; color:#536580}
+.answer-feedback form:not([hidden]) {display:flex;flex-wrap:wrap;gap:6px}
+.answer-feedback button,.answer-feedback select {border:1px solid #cdd7e6;border-radius:6px;background:white;color:#345476;padding:5px 8px;cursor:pointer;font:inherit}
+.answer-feedback button[type=submit] {color:white;background:#245ed9}
+.answer-feedback [hidden] {display:none}

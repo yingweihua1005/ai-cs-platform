@@ -30,6 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @Slf4j
 public class TurnCompletion {
+    /** 成功完成且具有正式答复的轮次。 */
+    private static final String SUCCEEDED = "SUCCEEDED";
     private static final String INTERRUPTED = "INTERRUPTED";
     /** 总等待中给线程唤醒、取消和告警留出十分之一，不能把整个期限交给阻塞等待。 */
     private static final int RELEASE_DIVISOR = 10;
@@ -160,8 +162,15 @@ public class TurnCompletion {
             }
             Turn turn = turns.getById(id);
             // 补偿线程没有原始 HTTP 请求，按实际终态行区分两类轮次。
-            if (config.getEvaluation().isEnabled() && config.getEvaluation().reserved(turn.getTenantId())) {
+            boolean offline = config.getEvaluation().isEnabled() && config.getEvaluation().reserved(turn.getTenantId());
+            if (offline) {
                 evaluationTrials.terminal(turn.getTenantId(), id, status);
+            } else if (trace != null && SUCCEEDED.equals(status)) {
+                // 普通会话证据和成功终态一起提交，评测专用租户仍沿用原签名回执。
+                String evidence = trace.evidence();
+                if (evidence != null) {
+                    turns.storeEvidence(id, evidence);
+                }
             }
             String generation = trace == null ? turn.getExecutionId() : trace.generation();
             repository.register(id, generation, settings.isCapture());

@@ -309,6 +309,51 @@
     return { content: $content, cursor: $cursor };
   }
 
+  /** 每个回答独立保存满意度与是否解决，两项都由本人主动选择。 */
+  function renderFeedback(turnId, link, data) {
+    var box = $('<div class="answer-feedback"></div>').attr('data-turn', turnId).insertAfter(link);
+    var button = $('<button type="button"></button>').appendTo(box);
+    var form = $('<form hidden></form>').appendTo(box);
+    var stars = $('<select required aria-label="满意度"><option value="">满意度</option></select>').appendTo(form);
+    for (var i = 5; i > 0; i--) {
+      stars.append($('<option></option>').val(i).text(i + ' 星'));
+    }
+    var solved = $('<select required aria-label="是否解决"><option value="">是否解决</option><option value="true">已解决</option><option value="false">未解决</option></select>').appendTo(form);
+    form.append('<button type="submit">保存评价</button><button type="button">取消</button>');
+    var message = $('<span role="status"></span>').appendTo(box);
+    /** 回显最后一次成功写入的值，未提交时不作推断。 */
+    function display() {
+      button.text(data.feedbackRating ? data.feedbackRating + ' 星 · ' + (data.feedbackResolved ? '已解决' : '未解决') + ' · 修改评价' : '评价回答');
+      button.prop('hidden', false);
+      form.prop('hidden', true);
+      message.empty();
+    }
+    display();
+    button.on('click', function () {
+      stars.val(data.feedbackRating || '');
+      solved.val(data.feedbackResolved == null ? '' : String(data.feedbackResolved));
+      form.prop('hidden', false);
+      button.prop('hidden', true);
+      stars.trigger('focus');
+    });
+    form.find('button[type=button]').on('click', display);
+    form.on('submit', async function (e) {
+      e.preventDefault();
+      form.find('button').prop('disabled', true);
+      try {
+        var params = new URLSearchParams({stars: stars.val(), solved: solved.val(), version: data.feedbackVersion || 0});
+        var res = await authFetch('/api/turns/' + encodeURIComponent(turnId) + '/feedback?' + params, {method: 'POST'});
+        if (!res.ok) { message.text(res.status === 409 ? '评价已变化，请刷新' : '保存失败，请重试'); return; }
+        data = (await res.json()).data;
+        display();
+      } catch (error) {
+        message.text('网络异常，请重试');
+      } finally {
+        form.find('button').prop('disabled', false);
+      }
+    });
+  }
+
   /**
    * 在 assistant 气泡下展示本轮 token 用量（tasks 3.4）。
    *
@@ -329,6 +374,7 @@
     });
     usage.then(function (j) {
       if (!j || !j.data) { return; }
+      if (j.data.status === 'SUCCEEDED') { renderFeedback(turnId, link, j.data); }
       var total = j.data.totalTokens || 0;
       var calls = j.data.modelCalls || 0;
       if (!total && !calls) { return; }

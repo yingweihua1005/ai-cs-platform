@@ -32,4 +32,15 @@ public interface TurnStreamService {
      * @return SSE 发射器（由 Spring MVC 写回事件流）
      */
     SseEmitter subscribe(long turnId, long after);
+
+    /**
+     * 按修订号保存本人对成功回答的评价，重复内容保持幂等。
+     * @param id 来源轮次
+     * @param stars 用户主动选择的一至五星
+     * @param solved 是否解决
+     * @param version 修改前的版本
+     * @return 保存后的轮次和最新反馈
+     * @throws com.ai.common.BizException 轮次不可用、输入错误或并发修改
+     */
+    TurnView feedback(long id, int stars, boolean solved, long version);
 }
