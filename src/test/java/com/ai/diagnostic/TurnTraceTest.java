@@ -195,11 +195,14 @@ class TurnTraceTest {
         rag.blocks(List.of(new KnowledgePackResult.Block(1, null, "doc", "chunk", null, null,
                 1, 0, 0, "正文", null)));
         String text = "编号 [1]\n正文\n";
-        rag.returned(text);
+        rag.returned(text, "正文");
         rag.finish("OK", "返回");
         var converted = new io.agentscope.core.tool.DefaultToolResultConverter().convert(text, String.class);
         var output = ((io.agentscope.core.message.TextBlock)converted.getOutput().getFirst()).getText();
+        trace.visible("previous", output, 2);
+        org.junit.jupiter.api.Assertions.assertNull(trace.evidence());
         trace.visible("current", output, 3);
+        assertEquals("正文", trace.evidence());
         trace.visible("previous", output, 4);
         trace.visible("current", output + "changed", 5);
         var snapshot = trace.seal("SUCCEEDED", "[1]");

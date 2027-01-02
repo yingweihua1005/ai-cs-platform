@@ -614,9 +614,9 @@ public final class TurnTrace {
             returned(text, null);
         }
 
-        /** 暂存可作答的原文，只有后续模型确实收到完整返回时才采纳。
+        /** 暂存检索实际返回的原文，只有后续模型确实收到完整返回时才采纳。
          * @param text 完整工具输出
-         * @param packed 原始带编号知识正文，拒答或无结果时为空
+         * @param packed 原始带编号知识正文，被拦截或无结果时为空
          */
         public void returned(String text, String packed) {
             if (trace != null) {
