@@ -100,10 +100,11 @@ public class VersionCatalogServiceImpl implements VersionCatalogService {
                     .map(key -> current.diff(key, baseline))
                     .map(d -> new VersionCatalog.Entry(d.key(), Reference.from(d.left()),
                             Reference.from(d.right()), d.configuration())).toList();
+            // contentReadable 沿用已校验的版本可见范围。跨通道评测仍需独立授权。
             return new VersionCatalog.Detail(Long.toString(id), current.header().manifestId(),
                     current.header().format(), against == null ? null : against.toString(),
                     baseline == null ? null : baseline.header().manifestId(),
-                    new Page<>(items, keys.size(), page, size), settings.authorized(caller),
+                    new Page<>(items, keys.size(), page, size), true,
                     properties.getEvaluation().isEnabled() && settings.evaluationsAllowed(caller));
         });
     }
@@ -112,9 +113,6 @@ public class VersionCatalogServiceImpl implements VersionCatalogService {
     @Override
     public ComponentView content(long id, Long against, String key) {
         return access.catalogRead(id, against, true, caller -> {
-            if (!settings.authorized(caller)) {
-                throw new BizException(ErrorCode.FORBIDDEN);
-            }
             long tenant = caller.getTenantId();
             var right = visible(tenant, id);
             var left = against == null ? null : visible(tenant, against);

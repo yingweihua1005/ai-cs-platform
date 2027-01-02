@@ -27,7 +27,7 @@ public class RuntimeVersionController {
         return ApiResponse.success(service.read(id, null, page, size));
     }
 
-    /** @return 单独授权的组件正文，禁止从请求指定摘要、租户或来源。 */
+    /** @return 可见轮次所引用的组件正文，禁止从请求指定摘要、租户或来源。 */
     @GetMapping("/component-content")
     public ApiResponse<com.ai.dto.ComponentView> content(@PathVariable long id,
             @RequestParam(required = false) Long against, @RequestParam String key) {

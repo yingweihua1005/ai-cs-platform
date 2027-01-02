@@ -44,7 +44,7 @@ public interface VersionCatalogService {
      * @param id 排查快照
      * @param against 可选对照快照
      * @param key 逻辑键
-     * @return 双侧可见且获正文授权后才能读取的内容
+     * @return 双侧可见时按组件读取的脱敏内容
      */
     ComponentView content(long id, Long against, String key);
 

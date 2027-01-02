@@ -105,14 +105,14 @@
         open.textContent='收起正文';
       }catch(e){
         if(signal.aborted)return;
-        body.textContent=e.message==='403'?'没有组件正文权限':'正文读取失败，请重新查询。';
+        body.textContent=e.message==='401'?'登录已失效，请重新登录。':'正文读取失败，请重新查询。';
         open.textContent='关闭提示';
       }finally{open.disabled=false;}
     });
     box.append(open,body);
     return box;
   }
-  function versionRow(row,id,against,readable,signal){
+  function versionRow(row,id,against,signal){
     const compare=Boolean(against);
     const item=node('details'), title=node('summary');
     const text=compare ? versionLabel(row.left)+' → '+versionLabel(row.right) : versionLabel(row.right);
@@ -126,7 +126,7 @@
       if(side.observed.length)item.append(node('div','', '实际观察  '+side.observed.join('、')));
       if(side.firstCall)item.append(node('small','dim','首次调用 #'+side.firstCall));
     }
-    if(readable && (row.left?.digest || row.right?.digest || row.key==='guard.dictionary')){
+    if(row.left?.digest || row.right?.digest || row.key==='guard.dictionary'){
       item.append(contentControl(row,id,against,signal));
     }
     return item;
@@ -171,7 +171,6 @@
         output.append(line);
       }
       if(v.components.length)output.append(node('h3','',against?'组件差异 · 对照 → 排查':'组件版本'));
-      if(!v.contentReadable)output.append(node('small','dim','当前账号可查看版本摘要，正文仅向获授权的账号开放。'));
       // 排查时优先展示本页中配置或执行有差异的组件，保持服务端分页边界。
       const changed=row=>['CHANGED','ADDED','REMOVED'].includes(row.configuration)
         || ['CHANGED','DRIFT','PATH_CHANGED'].includes(row.execution);
@@ -181,7 +180,7 @@
         v.components.sort((a,b)=>Number(changed(b))-Number(changed(a)));
       }
       for(const row of v.components){
-        const item=versionRow(row,id,against,v.contentReadable,controller.signal);
+        const item=versionRow(row,id,against,controller.signal);
         if(against && changed(row))item.classList.add('rv-changed');
         output.append(item);
       }

@@ -11,18 +11,14 @@ import static org.junit.jupiter.api.Assertions.*;
 /** 只核对权限、计分分母和比较规则，外部工作台、数据库与原件另做真实联调。 */
 class VersionEvaluationTest {
 
-    /** AT-RV-22。两个权限不能相互替代，同一账号号换租户后无效。 */
+    /** AT-RV-22。普通登录默认不能读取评测，评测授权不能跨租户。 */
     @Test
     void atRv22SeparatePermission() {
         var config = new RuntimeVersionSettings();
         var principal = new TenantContext.Identity(1L, "12");
-        config.setReaders(Set.of("1:12"));
-        assertTrue(config.authorized(principal));
         assertFalse(config.evaluationsAllowed(principal));
-        config.setReaders(Set.of());
         config.setEvaluationReaders(Set.of("1:12"));
         assertTrue(config.evaluationsAllowed(principal));
-        assertFalse(config.authorized(principal));
         assertFalse(config.evaluationsAllowed(new TenantContext.Identity(2L, "12")));
     }
 

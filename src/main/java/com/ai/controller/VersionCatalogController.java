@@ -50,7 +50,7 @@ public class VersionCatalogController {
         return ApiResponse.success(service.detail(id, against, key, page, size));
     }
 
-    /** @return 逐项复核正文访问权限后的受控内容。 */
+    /** @return 逐项复核版本归属后的受控内容。 */
     @GetMapping("/{id}/content")
     public ApiResponse<ComponentView> content(@PathVariable long id, @RequestParam String key,
             @RequestParam(required = false) Long against) {

@@ -1,4 +1,4 @@
-"""在真实的普通轮次上检查 V20 内容。两个副本使用同一数据库，首个账号仅在第一副本获正文权限。
+"""在真实的普通轮次上检查 V20 内容。两个副本使用同一数据库，普通登录账号在两侧均可查正文。
 沿用 verify_live 的账号和地址，AICS_COMPONENT_BEFORE/AFTER 分别指定只变更过订单模板与 focusTurns
 的两个轮次。本脚本不写库、不发布配置、不输出内部正文。
 """
@@ -15,10 +15,11 @@ def check(fetch, before, after):
         return fetch(path, **options)
 
     key = 'prompt.role.ORDER'
-    content(before, key, denied=True, status=403)
+    other_copy = content(before, key, replica=True)
     content(after, key, '999999999999999999', status=404)
     content(before, 'prompt.not_available', status=404)
     original = content(before, key)
+    assert original == other_copy
     assert original['result'] == 'AVAILABLE'
     text = original['right'][0]['content']
     assert text and text not in json.dumps(fetch('diagnostics/turns/' + before + '/versions?size=100'),
@@ -36,7 +37,7 @@ def check(fetch, before, after):
     assert route['changes'][0]['before'] != route['changes'][0]['after']
     assert content(after, 'model.primary', before)['result'] == 'SAME'
     assert 'apiKey' not in content(after, 'model.primary')['right'][0]['content']
-    print('AT-RV-15/16/17 授权与拒绝、元数据隔离、双向模板和配置字段差异通过', flush=True)
+    print('AT-RV-15/16/17 跨副本正文与不可见轮次拒绝、元数据隔离、双向模板和配置字段差异通过', flush=True)
 
 
 if __name__ == '__main__':
@@ -44,7 +45,7 @@ if __name__ == '__main__':
     account = json.loads(os.environ['AICS_TRACE_ACCOUNTS'])[0]
     token = request(FIRST, 'auth/login', body=account)['token']
 
-    def read(path, denied=False, status=200):
-        return request(SECOND if denied else FIRST, path, token, expect=status)
+    def read(path, replica=False, status=200):
+        return request(SECOND if replica else FIRST, path, token, expect=status)
 
     check(read, os.environ['AICS_COMPONENT_BEFORE'], os.environ['AICS_COMPONENT_AFTER'])

@@ -33,7 +33,7 @@ public interface RuntimeVersionService {
      * @param turn 排查轮次
      * @param against 对照轮次，可空
      * @param key 组件逻辑键
-     * @return 已通过租户及正文权限验证的内容
+     * @return 已通过租户及轮次归属验证的内容
      */
     com.ai.dto.ComponentView content(long turn, Long against, String key);
 }

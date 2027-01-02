@@ -155,12 +155,11 @@
     const count=entries.items.filter(changed).length;
     view.append(group('intro',node('h2','','组件清单 · '+entries.total),
       node('p','',base?'本页 '+count+' 项装配变化，实际调用见运行记录。':'查看内容摘要、引用历史及实际使用情况。')));
-    if(!data.contentReadable)view.append(node('p','muted','当前账号仅可查看版本元数据。'));
     if(!entries.items.length)view.append(empty('暂无可显示的组件','请检查历史清单格式或页码。'));
     const side=s=>!s?node('span','muted','—'):group('',digest(s.digest),s.revision?node('small','mono',s.revision):null);
     const rows=entries.items.sort((a,b)=>Number(changed(b))-Number(changed(a))).map(r=>{
       const actions=group('actions');
-      if(data.contentReadable&&(r.left?.digest||r.right?.digest))
+      if(r.left?.digest||r.right?.digest)
         actions.append(action(base?'查看差异':'查看内容',()=>content(id,r.key,base)));
       actions.append(link('历史',url('components',{key:r.key})));
       if(r.right)actions.append(link('运行',url('runs',{id,key:r.key})));

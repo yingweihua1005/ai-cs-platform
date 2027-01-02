@@ -33,7 +33,6 @@ public class RuntimeVersionServiceImpl implements RuntimeVersionService {
     private final RuntimeVersionRepository repository;
     private final DiagnosticQueryService access;
     private final MeterRegistry metrics;
-    private final com.ai.config.RuntimeVersionSettings settings;
 
     /** 只有成功取得执行权的工作线程可以绑定。旧执行模式缺少诊断代次时独立生成。 */
     @Override
@@ -94,17 +93,14 @@ public class RuntimeVersionServiceImpl implements RuntimeVersionService {
             if (right == null || hidden) {
                 throw new BizException(ErrorCode.NOT_FOUND);
             }
-            return compare(tenant, right, left, page, size, settings.authorized(caller));
+            return compare(tenant, right, left, page, size);
         });
     }
 
-    /** 两条记录均验证后才访问组件表。正文授权独立于临时模型消息调试。 */
+    /** 两条记录均验证后才访问组件表。组件正文与普通轮次的可见范围一致。 */
     @Override
     public com.ai.dto.ComponentView content(long turn, Long against, String key) {
         return access.versionRead(turn, against, true, caller -> {
-            if (!settings.authorized(caller)) {
-                throw new BizException(ErrorCode.FORBIDDEN);
-            }
             long tenant = caller.getTenantId();
             var current = visible(tenant, turn);
             var baseline = against == null ? null : visible(tenant, against);
@@ -127,8 +123,7 @@ public class RuntimeVersionServiceImpl implements RuntimeVersionService {
     }
 
     /** 按两侧逻辑键并集分页。比较组件与单轮执行列表各用独立的总数。 */
-    private VersionView compare(long tenant, StoredVersion right, StoredVersion left, int page, int size,
-                                boolean readable) {
+    private VersionView compare(long tenant, StoredVersion right, StoredVersion left, int page, int size) {
         var current = new VersionProjection(right);
         var baseline = left == null ? null : new VersionProjection(left);
         var keys = new TreeSet<>(current.keys());
@@ -139,7 +134,8 @@ public class RuntimeVersionServiceImpl implements RuntimeVersionService {
                 .map(key -> current.diff(key, baseline)).toList();
         List<VersionView.Call> calls = right.bindingId() == null || current.callCount() == 0 ? List.of()
                 : repository.calls(tenant, right.bindingId(), page, size).stream().map(VersionProjection::call).toList();
+        // 对旧客户端保留 contentReadable，当前查询已经校验两侧可见性。
         return new VersionView(current.header(), baseline == null ? null : baseline.header(),
-                differences, calls, page, size, keys.size(), current.callCount(), readable);
+                differences, calls, page, size, keys.size(), current.callCount(), true);
     }
 }

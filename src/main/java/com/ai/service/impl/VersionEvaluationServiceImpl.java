@@ -33,7 +33,7 @@ public class VersionEvaluationServiceImpl implements VersionEvaluationService {
     private final RuntimeVersionRepository repository;
     private final EvaluationReportClient client;
 
-    /** @return 服务端固定目标。普通版本查看权限和正文权限均不能替代本项授权。 */
+    /** @return 服务端固定目标。查看普通版本不能替代评测授权。 */
     private Evaluation authorize(TenantContext.Identity caller) {
         Evaluation scope = properties.getEvaluation();
         if (!scope.isEnabled() || !settings.evaluationsAllowed(caller) || !repository.evaluationGrant(scope)) {

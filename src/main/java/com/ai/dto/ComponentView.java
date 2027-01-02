@@ -3,7 +3,7 @@ package com.ai.dto;
 import java.util.List;
 
 /**
- * 仅限正文授权接口。JSON 变化值采用 JSON 字面量，Java null 表示字段不存在。
+ * 仅用于按需读取的组件正文接口。JSON 变化值采用 JSON 字面量，Java null 表示字段不存在。
  * @author ai-cs-platform
  */
 public record ComponentView(String key, String result, List<Part> left, List<Part> right, List<Delta> changes) {

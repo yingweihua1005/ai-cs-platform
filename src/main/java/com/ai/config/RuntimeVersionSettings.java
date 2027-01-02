@@ -19,19 +19,11 @@ import org.springframework.validation.annotation.Validated;
 public class RuntimeVersionSettings {
     private boolean enabled;
 
-    /** 受控源码与内部规则的额外权限，必须同时匹配认证租户和账号。 */
-    private java.util.Set<@Pattern(regexp = "[0-9]+:[0-9]+") String> readers = java.util.Set.of();
-
-    /** @return 配置为空时仅能查看原有版本元数据。 */
-    public boolean authorized(com.ai.common.TenantContext.Identity caller) {
-        return readers.contains(caller.getTenantId() + ":" + caller.getUserId());
-    }
-
     /** 仅接受流水线声明的完整提交号，开发目录不猜测 HEAD。 */
     @Pattern(regexp = "[a-f0-9]{40}")
     private String revision;
 
-    /** 跨通道只读汇总授权与正文授权独立，默认均不开放。 */
+    /** 跨通道评测汇总仍需独立授权，普通登录默认不可读。 */
     private java.util.Set<@Pattern(regexp = "[0-9]+:[0-9]+") String> evaluationReaders = java.util.Set.of();
 
     /** @return 是否获准查看当前配置的专用评测目标。 */

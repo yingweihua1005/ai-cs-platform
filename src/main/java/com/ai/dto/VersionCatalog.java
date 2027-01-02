@@ -36,7 +36,7 @@ public final class VersionCatalog {
     /** 静态版本差异不包含任何假想的运行路径。 */
     public record Entry(String key, Reference left, Reference right, String configuration) { }
 
-    /** 单快照或双快照的元数据，正文需单独申请。 */
+    /** 单快照或双快照的元数据，正文按需读取。 */
     public record Detail(String id, String manifest, String format, String against, String baselineManifest,
                          Page<Entry> entries, boolean contentReadable, boolean evaluationReadable) { }
 }
