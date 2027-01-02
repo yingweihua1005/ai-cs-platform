@@ -48,10 +48,8 @@ td small{display:block;font-weight:400;font-size:12px}
 .empty a{display:inline-block;margin-top:14px}
 dialog{border:1px solid var(--line);border-radius:14px;color:inherit;width:min(840px,94vw);max-height:88dvh;padding:0 20px 20px}
 dialog::backdrop{background:#15283c66}.dochead{position:sticky;top:0;background:white;padding:15px 0;border-bottom:1px solid var(--line);margin-bottom:12px}
-.rv-patch,details{margin-top:12px}summary{cursor:pointer;color:#35577e}
-pre,.rv-path{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.75 ui-monospace,monospace;background:#f1f5fa;margin:0;padding:8px 12px}
-.rv-plus{background:#e2f8ed;color:#095b45;border-left:3px solid #42996c}
-.rv-minus{background:#ffefec;color:#8c3125;border-left:3px solid #d96961}
+summary{cursor:pointer;color:#35577e}
+.dochead{z-index:1}
 @media(max-width:850px){
 thead,.crumb{display:none}
 table,tbody,tr,td{display:block}

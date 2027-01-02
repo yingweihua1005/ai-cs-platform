@@ -101,11 +101,11 @@
         const data=await get('turns/'+encodeURIComponent(id)+'/component-content?'+params,signal);
         if(signal.aborted || !box.isConnected || !versions.open)return;
         body.replaceChildren();
-        window.renderVersionContent(body,data,id,against,node);
-        open.textContent='收起正文';
+        window.renderVersionContent(body,data,id,against,node,'轮次');
+        open.textContent='收起内容';
       }catch(e){
         if(signal.aborted)return;
-        body.textContent=e.message==='401'?'登录已失效，请重新登录。':'正文读取失败，请重新查询。';
+        body.textContent=e.message==='401'?'登录已失效，请重新登录。':'内容读取失败，请重新查询。';
         open.textContent='关闭提示';
       }finally{open.disabled=false;}
     });
@@ -116,12 +116,12 @@
     const compare=Boolean(against);
     const item=node('details'), title=node('summary');
     const text=compare ? versionLabel(row.left)+' → '+versionLabel(row.right) : versionLabel(row.right);
-    title.append(node('b','',row.key),node('span','',text),node('span','',
+    title.append(node('b','',window.versionComponentName(row.key)),node('span','',row.key),node('span','',text),node('span','',
       (compare?'装配 '+conclusions[row.configuration]+' · ':'')+(row.key.startsWith('build.')?'运行环境':conclusions[row.execution])));
     item.append(title);
     for(const [label,side] of [['对照',row.left],['排查',row.right]]){
       if(!side)continue;
-      item.append(node('div','',label+' · '+side.source+' · '+side.count+' 次 · '+(side.digest || '无静态摘要')));
+      item.append(node('div','',label+' · '+window.versionSourceName(side.source)+' · '+side.count+' 次 · '+(side.digest || '无静态摘要')));
       if(side.revision)item.append(node('div','','修订标识  '+side.revision));
       if(side.observed.length)item.append(node('div','', '实际观察  '+side.observed.join('、')));
       if(side.firstCall)item.append(node('small','dim','首次调用 #'+side.firstCall));

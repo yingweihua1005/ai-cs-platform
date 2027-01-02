@@ -5,14 +5,7 @@
   const token=localStorage.getItem('aics_token'), revision=document.body.dataset.revision;
   const state={SAME:'相同',CHANGED:'已变化',ADDED:'新增',REMOVED:'移除',UNKNOWN:'证据不足',
     COMPLETE:'完整',PARTIAL:'未完整封存',SUCCEEDED:'成功',FAILED:'失败',RUNNING:'执行中',CANCELLED:'取消',INTERRUPTED:'中断'};
-  const titles={'prompt.common':'公共提示词','prompt.decision':'决策提示词','prompt.summary':'汇总提示词',
-    'prompt.instructions':'操作指令','prompt.capabilities':'可用能力','prompt.knowledge':'知识引用说明',
-    'prompt.domain.constraint':'领域通用约束','prompt.review':'注入复核模板','prompt.content':'内容复核模板',
-    'model.primary':'主模型','model.small':'小模型','build.jar':'运行制品','build.commit':'代码提交',
-    'rag.strategy':'检索策略','routing.policy':'路由策略','memory.policy':'记忆策略',
-    'memory.compaction':'上下文压缩','context.policy':'历史恢复','guard.input':'输入守卫','guard.output':'输出守卫'};
-  const label=k=>titles[k]||({'prompt.domain':'领域提示词','prompt.role':'角色配置','routing.domain':'领域契约'}[k.split('.').slice(0,2).join('.')]
-    || (k.startsWith('tool.')?'MCP 工具':'组件'))+' · '+k.split('.').at(-1);
+  const label=window.versionComponentName;
   let request,detailRequest;
   function node(tag,cls,text){
     const el=document.createElement(tag);
@@ -163,7 +156,7 @@
         actions.append(action(base?'查看差异':'查看内容',()=>content(id,r.key,base)));
       actions.append(link('历史',url('components',{key:r.key})));
       if(r.right)actions.append(link('运行',url('runs',{id,key:r.key})));
-      return [keyCell(r.key),...(base?[side(r.left),side(r.right),tag(r.configuration)]:[r.right.source,side(r.right)]),actions];
+      return [keyCell(r.key),...(base?[side(r.left),side(r.right),tag(r.configuration)]:[window.versionSourceName(r.right.source),side(r.right)]),actions];
     });
     if(rows.length)view.append(table(base?['组件','对照版本','排查版本','装配差异','操作']:['组件','来源','版本摘要','操作'],rows));
     pager(entries,mode,args);

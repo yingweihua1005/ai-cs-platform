@@ -254,24 +254,15 @@ header a{color:inherit;text-decoration:none;font-size:13px}
 #versionQuery input{width:100%;min-width:0;padding:8px;border:1px solid var(--line);border-radius:7px}
 #versionData{overflow-wrap:anywhere}
 #versionData h3{font-size:15px;margin:18px 0 6px}
-#versionData details{padding:8px 4px;border-bottom:1px solid var(--line)}
-#versionData details[open]{background:#f5f8fd}
+#versionData >details{padding:8px 4px;border-bottom:1px solid var(--line)}
+#versionData >details[open]{background:#f5f8fd}
 #versionData summary{cursor:pointer}
-#versionData summary span{display:inline-block;color:var(--mute);margin-left:14px}
-#versionData details div,.rv-id{font:13px/1.65 ui-monospace,monospace;color:var(--mute);padding:4px 0}
+#versionData >details>summary span{display:inline-block;color:var(--mute);margin-left:14px}
+#versionData >details>div,.rv-id{font:13px/1.65 ui-monospace,monospace;color:var(--mute);padding:4px 0}
 #versionData .rv-id{background:#f1f6ff;padding:8px;margin-bottom:6px;border-radius:6px}
-@media(max-width:600px){#versions{padding:12px}#versionQuery{gap:6px}#versionData summary span{display:block;margin-left:16px}}
+@media(max-width:600px){#versions{padding:12px}#versionQuery{gap:6px}#versionData >details>summary span{display:block;margin-left:16px}}
 
 /* 差异方向与对照选择顺序一致，色彩之外保留符号及行号。 */
 #versionData .rv-content{margin:8px 0;padding:10px;background:white;border-radius:8px}
-.rv-content strong{display:block;font-size:13px;margin:10px 0 6px}
-.rv-content pre,.rv-path{display:block;font:13px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:6px 9px}
-.rv-path{background:#edf2fa;color:#254476}
-.rv-minus{background:#ffefed;color:#922a2b;border-left:3px solid #d36b66}
-.rv-plus{background:#e4f8ef;color:#115d46;border-left:3px solid #3c9972}
-.rv-patch{max-height:42vh;overflow:auto}
-#versionData .rv-full{font-size:13px;border:0;margin:6px 0}
-.rv-full pre{max-height:42vh;overflow:auto;background:white;margin-top:6px;tab-size:4}
-
 #versionData .rv-count{display:block;color:var(--mute);margin:6px 0}
 #versionData details.rv-changed{border-left:3px solid #cc801c;padding-left:10px}
